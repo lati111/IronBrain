@@ -69,6 +69,38 @@ return new class extends Migration
             $this->addLink($table, 'action_effect_link_2', 'effect_uuid', 'effect');
         });
 
+        Schema::create('dnd__compendium_attack', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->string('name', 64);
+            // The formula determining the to hit of the attack
+            $table->text('formula');
+            // A comma separated list
+            $table->text('tags')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('dnd__compendium_attack_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->foreignUuid('attack_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'attack_effect_link_1', 'effect_uuid', 'effect');
+            $this->addLink($table, 'attack_effect_link_2', 'attack_uuid', 'attack');
+        });
+
+        Schema::create('dnd__compendium_attack_result_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('attack_uuid');
+            $table->foreignUuid('effect_uuid');
+            // 0=miss, 1=hit, 2=crit
+            $table->integer('result_type');
+            $table->timestamps();
+
+            $this->addLink($table, 'attack_result_effect_link_1', 'attack_uuid', 'attack');
+            $this->addLink($table, 'attack_result_effect_link_2', 'effect_uuid', 'effect');
+        });
+
         //| Effects
         Schema::create('dnd__compendium_damage_effect', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
@@ -268,6 +300,9 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_damage_effect');
 
         //| Action logic
+        Schema::dropIfExists('dnd__compendium_attack_result_effect');
+        Schema::dropIfExists('dnd__compendium_attack_effect');
+        Schema::dropIfExists('dnd__compendium_attack');
         Schema::dropIfExists('dnd__compendium_action_effect');
 
         //| Data parts
