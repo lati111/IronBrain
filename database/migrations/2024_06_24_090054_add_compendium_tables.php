@@ -165,6 +165,36 @@ return new class extends Migration
             $this->addLink($table, 'opposed_check_result_effect_link_2', 'effect_uuid', 'effect');
         });
 
+        Schema::create('dnd__compendium_check', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->text('check');
+            // A comma separated list
+            $table->text('tags')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('dnd__compendium_check_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->foreignUuid('check_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'check_effect_link_1', 'effect_uuid', 'effect');
+            $this->addLink($table, 'check_effect_link_2', 'check_uuid', 'check');
+        });
+
+        Schema::create('dnd__compendium_check_result_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('check_uuid');
+            $table->foreignUuid('effect_uuid');
+            // 0=failure, 1=success
+            $table->integer('result_type');
+            $table->timestamps();
+
+            $this->addLink($table, 'check_result_effect_link_1', 'check_uuid', 'check');
+            $this->addLink($table, 'check_result_effect_link_2', 'effect_uuid', 'effect');
+        });
+
         //| Effects
         Schema::create('dnd__compendium_damage_effect', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
@@ -364,6 +394,9 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_damage_effect');
 
         //| Action logic
+        Schema::dropIfExists('dnd__compendium_check_result_effect');
+        Schema::dropIfExists('dnd__compendium_check_effect');
+        Schema::dropIfExists('dnd__compendium_check');
         Schema::dropIfExists('dnd__compendium_opposed_check_result_effect');
         Schema::dropIfExists('dnd__compendium_opposed_check_effect');
         Schema::dropIfExists('dnd__compendium_opposed_check');
