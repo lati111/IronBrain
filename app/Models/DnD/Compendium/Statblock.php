@@ -1,15 +1,15 @@
 <?php
 
-namespace App\Models\Compendium;
+namespace App\Models\DnD\Compendium;
 
 use App\Models\AbstractModel;
-use App\Models\Compendium\Traits\ActionTrait;
-use App\Models\Compendium\Traits\CompendiumTrait;
-use App\Models\Compendium\Traits\ProficiencyTrait;
-use App\Models\Compendium\Traits\ResistanceModifierTrait;
-use App\Models\Compendium\Traits\ResourceTrait;
-use App\Models\Compendium\Traits\RollModifierTrait;
-use App\Models\Compendium\Traits\StatTrait;
+use App\Models\DnD\Compendium\Traits\ActionTrait;
+use App\Models\DnD\Compendium\Traits\CompendiumTrait;
+use App\Models\DnD\Compendium\Traits\ProficiencyTrait;
+use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
+use App\Models\DnD\Compendium\Traits\ResourceTrait;
+use App\Models\DnD\Compendium\Traits\RollModifierTrait;
+use App\Models\DnD\Compendium\Traits\StatTrait;
 use Illuminate\Database\Eloquent\Concerns\HasTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Relations\HasMany;

@@ -1,8 +1,8 @@
 <?php
 
-namespace App\Models\Compendium\Traits;
+namespace App\Models\DnD\Compendium\Traits;
 
-use App\Models\Compendium\Interfaces\AbstractTrait;
+use App\Models\DnD\Compendium\Interfaces\AbstractTrait;
 
 /**
  * @inheritDoc

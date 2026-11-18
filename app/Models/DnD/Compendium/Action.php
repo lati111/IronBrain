@@ -1,9 +1,9 @@
 <?php
 
-namespace App\Models\Compendium;
+namespace App\Models\DnD\Compendium;
 
 use App\Models\AbstractModel;
-use App\Models\Compendium\Traits\CompendiumTrait;
+use App\Models\DnD\Compendium\Traits\CompendiumTrait;
 use Illuminate\Database\Eloquent\Concerns\HasTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Relations\HasMany;

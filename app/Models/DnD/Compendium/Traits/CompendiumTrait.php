@@ -1,11 +1,11 @@
 <?php
 
-namespace App\Models\Compendium\Traits;
+namespace App\Models\DnD\Compendium\Traits;
 
 use App\Models\AbstractModel;
-use App\Models\Compendium\Action;
-use App\Models\Compendium\ResistanceModifier;
-use App\Models\Compendium\Resource;
+use App\Models\DnD\Compendium\Action;
+use App\Models\DnD\Compendium\ResistanceModifier;
+use App\Models\DnD\Compendium\Resource;
 use Illuminate\Database\Eloquent\Concerns\HasTimestamps;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Models\Compendium\Interfaces;
+namespace App\Models\DnD\Compendium\Interfaces;
 
 use App\Models\AbstractModel;
 use Illuminate\Database\Eloquent\Concerns\HasTimestamps;
