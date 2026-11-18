@@ -8,12 +8,7 @@ use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\CreatureTemplate;
 use App\Models\DnD\Compendium\Resource;
 use App\Models\DnD\Compendium\Statblock;
-use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
-use App\Models\DnD\Compendium\Traits\ProficiencyTrait;
-use App\Models\DnD\Compendium\Traits\ResourceTrait;
-use App\Models\DnD\Compendium\Traits\RollModifierTrait;
-use App\Models\DnD\Compendium\Traits\StatTrait;
 use App\Service\DnD\Compendium\CompendiumFactory;
 use Illuminate\Console\Command;
 
@@ -32,7 +27,7 @@ class DebugInfo extends Command
         $statblock = new Statblock();
         $statblock->name = 'River Serpent';
         $statblock->base_ac = 10;
-        $statblock->base_hp = '16';
+        $statblock->base_hp = 16;
         $statblock->base_strength = 8;
         $statblock->base_dexterity = 14;
         $statblock->base_constitution = 13;
