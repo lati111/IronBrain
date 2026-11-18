@@ -27,6 +27,14 @@ class Action extends DndCompendiumModel
     //| Relationships
 
     /**
+     * The relationship for the effect links of this action
+     * @return HasMany
+     */
+    public function Effects(): HasMany {
+        return $this->hasMany(ActionEffect::class, 'action_uuid', 'uuid');
+    }
+
+    /**
      * The relationship used to retrieve the action costs
      * @return HasMany The action cost relationship
      */

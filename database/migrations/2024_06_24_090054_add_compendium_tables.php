@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations. The compendium module's tables: actions and resources, creature templates, traits
-     * and the statblocks they are applied to
+     * Run the migrations. The compendium module's tables: actions and resources, the effects an action can trigger,
+     * creature templates, traits and the statblocks they are applied to
      */
     public function up(): void
     {
@@ -19,6 +19,11 @@ return new class extends Migration
             // 0=free action, 1=action, 2=bonus action, 3=reaction, 4=legendary action
             $table->integer('type')->default(1);
             $table->text('description');
+            $table->timestamps();
+        });
+
+        Schema::create('dnd__compendium_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
             $table->timestamps();
         });
 
@@ -51,6 +56,38 @@ return new class extends Migration
             // Whether the modifier is the base value of the creature, applied before the other modifiers
             $table->boolean('is_base')->default(false);
             $table->timestamps();
+        });
+
+        //| Action logic
+        Schema::create('dnd__compendium_action_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('action_uuid');
+            $table->foreignUuid('effect_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'action_effect_link_1', 'action_uuid', 'action');
+            $this->addLink($table, 'action_effect_link_2', 'effect_uuid', 'effect');
+        });
+
+        //| Effects
+        Schema::create('dnd__compendium_damage_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->text('formula');
+            // When the user should choose the element, the options are separated by a comma
+            $table->string('element');
+            $table->timestamps();
+
+            $this->addLink($table, 'damage_effect_link', 'effect_uuid', 'effect');
+        });
+
+        Schema::create('dnd__compendium_heal_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->text('formula');
+            $table->timestamps();
+
+            $this->addLink($table, 'heal_effect_link', 'effect_uuid', 'effect');
         });
 
         //| Creature template parts
@@ -226,10 +263,18 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_creature_template_resistance_modifier');
         Schema::dropIfExists('dnd__compendium_creature_template');
 
+        //| Effects
+        Schema::dropIfExists('dnd__compendium_heal_effect');
+        Schema::dropIfExists('dnd__compendium_damage_effect');
+
+        //| Action logic
+        Schema::dropIfExists('dnd__compendium_action_effect');
+
         //| Data parts
         Schema::dropIfExists('dnd__compendium_resistance_modifier');
         Schema::dropIfExists('dnd__compendium_action_cost');
         Schema::dropIfExists('dnd__compendium_resource');
+        Schema::dropIfExists('dnd__compendium_effect');
         Schema::dropIfExists('dnd__compendium_action');
     }
 };
