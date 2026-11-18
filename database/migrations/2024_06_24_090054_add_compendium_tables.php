@@ -112,6 +112,28 @@ return new class extends Migration
             $table->timestamps();
         });
 
+        Schema::create('dnd__compendium_saving_throw_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->foreignUuid('saving_throw_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'saving_throw_effect_link_1', 'effect_uuid', 'effect');
+            $this->addLink($table, 'saving_throw_effect_link_2', 'saving_throw_uuid', 'saving_throw');
+        });
+
+        Schema::create('dnd__compendium_on_saving_throw_result_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('saving_throw_uuid');
+            $table->foreignUuid('effect_uuid');
+            // 0=failure, 1=success
+            $table->integer('result_type');
+            $table->timestamps();
+
+            $this->addLink($table, 'saving_throw_result_effect_link_1', 'saving_throw_uuid', 'saving_throw');
+            $this->addLink($table, 'saving_throw_result_effect_link_2', 'effect_uuid', 'effect');
+        });
+
         //| Effects
         Schema::create('dnd__compendium_damage_effect', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
@@ -311,6 +333,8 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_damage_effect');
 
         //| Action logic
+        Schema::dropIfExists('dnd__compendium_on_saving_throw_result_effect');
+        Schema::dropIfExists('dnd__compendium_saving_throw_effect');
         Schema::dropIfExists('dnd__compendium_saving_throw');
         Schema::dropIfExists('dnd__compendium_attack_result_effect');
         Schema::dropIfExists('dnd__compendium_attack_effect');
