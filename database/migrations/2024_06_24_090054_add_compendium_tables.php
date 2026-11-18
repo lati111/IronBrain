@@ -101,6 +101,17 @@ return new class extends Migration
             $this->addLink($table, 'attack_result_effect_link_2', 'effect_uuid', 'effect');
         });
 
+        Schema::create('dnd__compendium_saving_throw', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->string('name', 64);
+            $table->text('dc_formula');
+            // The stat used in the saving throw
+            $table->string('stat');
+            // A comma separated list
+            $table->text('tags')->nullable();
+            $table->timestamps();
+        });
+
         //| Effects
         Schema::create('dnd__compendium_damage_effect', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
@@ -300,6 +311,7 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_damage_effect');
 
         //| Action logic
+        Schema::dropIfExists('dnd__compendium_saving_throw');
         Schema::dropIfExists('dnd__compendium_attack_result_effect');
         Schema::dropIfExists('dnd__compendium_attack_effect');
         Schema::dropIfExists('dnd__compendium_attack');
