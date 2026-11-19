@@ -152,7 +152,11 @@ Route::prefix('/dnd/timeline')
 
 //| dnd compendium
 Route::prefix('/dnd/compendium')
+    ->middleware('auth:sanctum')
     ->group(function() {
+        Route::get('/', [StatblockController::class, 'overview'])
+            ->name('dnd.compendium.overview');
+
         Route::get('/test', [StatblockController::class, 'showStatblock'])
             ->name("dnd.compendium.test");
 

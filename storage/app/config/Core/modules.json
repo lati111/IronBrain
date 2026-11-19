@@ -43,7 +43,7 @@
                 "description": "A compendium of statblocks, creature templates and traits for your Dungeons & Dragons campaign.",
                 "thumbnail": null,
                 "order": 1,
-                "route": "dnd.compendium.test",
+                "route": "dnd.compendium.overview",
                 "permission": null,
                 "in_overview": true
             },

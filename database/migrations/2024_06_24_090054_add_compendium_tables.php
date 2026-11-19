@@ -220,6 +220,8 @@ return new class extends Migration
         Schema::create('dnd__compendium_creature_template', function (Blueprint $table) {
             $table->string('code', 64)->primary();
             $table->string('name', 64);
+            // Whether the template is a creature type, and which kind. Null for templates that are not a type
+            $table->string('type_rank', 8)->nullable();
             $table->timestamps();
         });
 
@@ -307,18 +309,25 @@ return new class extends Migration
         Schema::create('dnd__compendium_statblock', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->string('name', 64);
-            $table->string('alignment', 32)->nullable();
             // The size before any modifications, where 0 is medium
             $table->integer('base_size')->default(0);
             $table->integer('base_ac')->default(10);
             $table->integer('base_hp')->default(1);
             $table->integer('temp_hp')->default(0);
+            $table->integer('proficiency_bonus')->default(2);
             $table->integer('base_strength')->default(10);
             $table->integer('base_dexterity')->default(10);
             $table->integer('base_constitution')->default(10);
             $table->integer('base_intelligence')->default(10);
             $table->integer('base_wisdom')->default(10);
             $table->integer('base_charisma')->default(10);
+            // Saving throw proficiency per ability: 0 for none, 0.5 for half proficient, 1 for proficient and 2 for expertise
+            $table->double('save_strength')->default(0);
+            $table->double('save_dexterity')->default(0);
+            $table->double('save_constitution')->default(0);
+            $table->double('save_intelligence')->default(0);
+            $table->double('save_wisdom')->default(0);
+            $table->double('save_charisma')->default(0);
             $table->integer('base_walk_speed')->default(30);
             $table->integer('base_swim_speed')->nullable();
             $table->integer('base_climb_speed')->nullable();

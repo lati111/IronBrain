@@ -1,0 +1,327 @@
+import {openModal} from "../../../../components/modal";
+import {getTemplate, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
+import {getOpenTemplates, toggleTemplate} from "./sheet";
+import {describeResistance} from "./features";
+import {create} from "./dom";
+
+/**
+ * The creature template modal: a searchable list of templates with a preview of what the selected one does, which can
+ * also be edited in place, or swapped for a new template
+ */
+
+const MODAL_ID = 'template-modal';
+
+/** A template being edited, or made when it has no code yet */
+interface TemplateDraft {
+    code: string | null,
+    name: string,
+    type_rank: TypeRank | null,
+    resistances: Resistance[],
+}
+
+const RANK_LABELS: Record<string, string> = {
+    major: 'Major',
+    minor: 'Minor',
+    none: 'Template',
+};
+
+const RANK_ORDER = ['major', 'minor', 'none'];
+
+/** The code of the template that is previewed */
+let selected: string | null = null;
+let editing: TemplateDraft | null = null;
+
+function isOpen(): boolean {
+    return !document.getElementById(MODAL_ID)!.classList.contains('hidden');
+}
+
+function getSearch(): HTMLInputElement {
+    return document.getElementById('template-search') as HTMLInputElement;
+}
+
+/** Opens the modal, previewing the given template if there is one */
+export function openTemplateModal(code: string | null = null): void {
+    selected = code;
+    editing = null;
+    getSearch().value = '';
+    renderTemplateModal();
+    openModal(MODAL_ID);
+    getSearch().focus();
+}
+
+/** Shows the templates and the selected one. Template being edited is left alone, so updates arriving don't undo typing */
+export function renderTemplateModal(): void {
+    if (!isOpen()) return;
+
+    renderTemplateList();
+    if (editing === null) renderDetail();
+}
+
+//| List
+
+export function renderTemplateList(): void {
+    const search = getSearch().value.trim().toLowerCase();
+    const open = getOpenTemplates();
+    const matches = state.compendium.templates
+        .filter((template) => template.name.toLowerCase().includes(search))
+        .sort((a, b) => Number(open?.includes(b.code) ?? false) - Number(open?.includes(a.code) ?? false)
+            || RANK_ORDER.indexOf(a.type_rank ?? 'none') - RANK_ORDER.indexOf(b.type_rank ?? 'none') || a.name.localeCompare(b.name));
+    const list = document.getElementById('template-list')!;
+
+    list.replaceChildren(...matches.map((template) => {
+        const row = create('li', `template-row ${rankClass(template.type_rank)}`);
+        row.dataset.code = template.code;
+        row.classList.toggle('active', template.code === selected);
+        row.tabIndex = 0;
+
+        if (open !== null) {
+            const checkbox = create('input', 'template-assign');
+            checkbox.type = 'checkbox';
+            checkbox.checked = open.includes(template.code);
+            checkbox.title = checkbox.checked ? 'Remove from this creature' : 'Add to this creature';
+            checkbox.addEventListener('click', (event) => event.stopPropagation());
+            checkbox.addEventListener('change', () => {
+                toggleTemplate(template.code);
+                renderTemplateModal();
+            });
+            row.appendChild(checkbox);
+        }
+
+        row.appendChild(create('span', 'truncate flex-1', template.name));
+        row.appendChild(create('span', 'rank-badge', RANK_LABELS[template.type_rank ?? 'none']));
+        row.addEventListener('click', () => select(template.code));
+        row.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && event.target === row) select(template.code);
+        });
+        return row;
+    }));
+
+    if (matches.length === 0) {
+        list.appendChild(create('li', 'template-none', state.compendium.templates.length === 0 ? 'No templates yet' : 'No templates match'));
+    }
+}
+
+/** Asks before leaving a template that is being edited */
+function leaveEdit(): boolean {
+    return editing === null || window.confirm('Discard your changes to this template?');
+}
+
+function select(code: string): void {
+    if (code === selected && editing === null) return;
+    if (!leaveEdit()) return;
+
+    selected = code;
+    editing = null;
+    renderTemplateList();
+    renderDetail();
+}
+
+export function setupTemplateModal(): void {
+    getSearch().addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+
+        event.preventDefault();
+        const first = document.querySelector<HTMLElement>('#template-list .template-row');
+        if (first !== null) select(first.dataset.code!);
+    });
+}
+
+//| Detail
+
+function renderDetail(): void {
+    const detail = document.getElementById('template-detail')!;
+    const template = selected === null ? null : getTemplate(selected);
+
+    if (editing !== null) {
+        detail.replaceChildren(buildEditor(editing));
+        return;
+    }
+
+    if (template === null) {
+        selected = null;
+        detail.replaceChildren(create('p', 'template-none', 'Pick a template to see what it does, or make a new one.'));
+        return;
+    }
+
+    const edit = create('button', 'interactive px-4 py-1 ml-auto', 'Edit');
+    edit.type = 'button';
+    edit.addEventListener('click', () => startEdit({
+        code: template.code,
+        name: template.name,
+        type_rank: template.type_rank,
+        resistances: template.resistances.map((resistance) => ({...resistance})),
+    }));
+    const header = create('div', 'flex items-center gap-2');
+    header.append(create('h3', 'text-xl font-semibold truncate', template.name), edit);
+
+    const users = state.compendium.creatures.filter((other) => other.templates.includes(template.code)).length;
+    const children: HTMLElement[] = [
+        header,
+        create('span', `rank-badge self-start ${rankClass(template.type_rank)}`, RANK_LABELS[template.type_rank ?? 'none']),
+        create('p', 'text-sm text-gray-500', `Used by ${users} ${users === 1 ? 'creature' : 'creatures'}`),
+        create('h4', 'template-heading', 'Resistances'),
+    ];
+
+    if (template.resistances.length === 0) {
+        children.push(create('p', 'text-gray-400', 'This template does not change any resistances.'));
+    } else {
+        const list = create('ul', 'template-effects');
+        for (const resistance of template.resistances) {
+            list.appendChild(create('li', '', describeEffect(resistance)));
+        }
+        children.push(list);
+    }
+
+    detail.replaceChildren(...children);
+}
+
+/** Describes what a resistance does in words, such as "Fire resistance +1" */
+export function describeEffect(resistance: Resistance): string {
+    const text = describeResistance(resistance);
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+//| Editing
+
+export function startNewTemplate(): void {
+    if (!leaveEdit()) return;
+    selected = null;
+    startEdit({code: null, name: '', type_rank: null, resistances: []});
+    renderTemplateList();
+    document.querySelector<HTMLInputElement>('#template-detail input[name="name"]')?.focus();
+}
+
+function startEdit(draft: TemplateDraft): void {
+    editing = draft;
+    renderDetail();
+}
+
+function buildEditor(draft: TemplateDraft): HTMLElement {
+    const form = create('form', 'flex flex-col gap-3 flex-1');
+    form.autocomplete = 'off';
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void saveTemplate();
+    });
+
+    form.appendChild(create('h3', 'text-xl font-semibold', draft.code === null ? 'New template' : 'Edit template'));
+
+    const name = create('input', 'underlined');
+    name.type = 'text';
+    name.name = 'name';
+    name.maxLength = 64;
+    name.required = true;
+    name.placeholder = 'Template name...';
+    name.value = draft.name;
+    name.addEventListener('input', () => draft.name = name.value);
+    form.appendChild(name);
+
+    // A template is a major type, a minor type, or neither, so ticking one clears the other
+    const ranks = create('div', 'flex gap-4');
+    const boxes = (['major', 'minor'] as TypeRank[]).map((rank) => {
+        const label = create('label', 'flex items-center gap-1');
+        const box = create('input');
+        box.type = 'checkbox';
+        box.name = `type_${rank}`;
+        box.checked = draft.type_rank === rank;
+        box.addEventListener('change', () => {
+            draft.type_rank = box.checked ? rank : null;
+            boxes.forEach((other) => other.checked = other.name === `type_${draft.type_rank}`);
+        });
+        label.append(box, RANK_LABELS[rank]);
+        ranks.appendChild(label);
+        return box;
+    });
+    form.appendChild(ranks);
+
+    form.appendChild(create('h4', 'template-heading', 'Resistances'));
+    form.appendChild(create('p', 'text-xs text-gray-500',
+        'A stage shifts the creature\'s resistance to an element. "Set base" makes it the starting stage instead of shifting it.'));
+
+    const rows = create('div', 'flex flex-col gap-2');
+    for (const resistance of draft.resistances) {
+        rows.appendChild(buildResistanceRow(resistance, () => {
+            draft.resistances.splice(draft.resistances.indexOf(resistance), 1);
+            renderDetail();
+        }));
+    }
+    form.appendChild(rows);
+
+    const add = create('button', 'interactive px-3 py-1 self-start', '+ Resistance');
+    add.type = 'button';
+    add.addEventListener('click', () => {
+        draft.resistances.push({element: state.elements[0], stage: 0, is_base: false});
+        renderDetail();
+    });
+    form.appendChild(add);
+
+    const buttons = create('div', 'flex gap-2 mt-auto pt-4');
+    const cancel = create('button', 'cancel_interactive px-4 py-2', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => {
+        if (!leaveEdit()) return;
+        editing = null;
+        renderTemplateModal();
+    });
+    const save = create('button', 'interactive px-4 py-2', 'Save');
+    save.type = 'submit';
+    save.dataset.dusk = 'template-save';
+    buttons.append(save, cancel);
+    form.appendChild(buttons);
+
+    return form;
+}
+
+/** Builds the fields of a resistance modifier, with a button to remove it */
+export function buildResistanceRow(resistance: Resistance, remove: () => void): HTMLElement {
+    const row = create('div', 'template-resistance');
+
+    const element = create('select');
+    for (const code of state.elements) {
+        const option = create('option', '', code.charAt(0) + code.slice(1).toLowerCase());
+        option.value = code;
+        element.appendChild(option);
+    }
+    element.value = resistance.element;
+    element.addEventListener('change', () => resistance.element = element.value);
+
+    const stage = create('input');
+    stage.type = 'number';
+    stage.min = '-10';
+    stage.max = '10';
+    stage.required = true;
+    stage.title = 'Stage';
+    stage.value = String(resistance.stage);
+    stage.addEventListener('input', () => resistance.stage = stage.value === '' ? 0 : Number(stage.value));
+
+    const base = create('label', 'flex items-center gap-1 text-sm whitespace-nowrap');
+    const baseBox = create('input');
+    baseBox.type = 'checkbox';
+    baseBox.checked = resistance.is_base;
+    baseBox.addEventListener('change', () => resistance.is_base = baseBox.checked);
+    base.append(baseBox, 'Set base');
+
+    const removeButton = create('button', 'template-remove', '×');
+    removeButton.type = 'button';
+    removeButton.title = 'Remove';
+    removeButton.addEventListener('click', remove);
+
+    row.append(element, stage, base, removeButton);
+    return row;
+}
+
+async function saveTemplate(): Promise<void> {
+    if (editing === null) return;
+
+    const draft = editing;
+    const name = draft.name.trim();
+    if (name === '') return;
+
+    const url = draft.code === null ? `${state.apiUrl}/template/create` : `${state.apiUrl}/template/${draft.code}/edit`;
+    const data = await postCompendium(url, JSON.stringify({name, type_rank: draft.type_rank, resistances: draft.resistances}));
+    if (data === null) return;
+
+    editing = null;
+    selected = data.code;
+    renderTemplateModal();
+}

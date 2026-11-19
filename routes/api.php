@@ -362,3 +362,30 @@ Route::prefix('/dnd/timeline')
                 ->name('api.dnd.timeline.item.delete');
         });
     });
+
+
+//| DnD Compendium
+
+Route::prefix('/dnd/compendium')
+    ->middleware(['auth:sanctum'])
+    ->group(function() {
+        Route::get('/', [\App\Http\Api\Modules\DnD\Compendium\StatblockApi::class, 'getCompendium'])
+            ->name('api.dnd.compendium.get');
+
+        Route::post('/creature/create', [\App\Http\Api\Modules\DnD\Compendium\StatblockApi::class, 'createStatblock'])
+            ->name('api.dnd.compendium.creature.create');
+        Route::post('/creature/{statblock_uuid}/edit', [\App\Http\Api\Modules\DnD\Compendium\StatblockApi::class, 'editStatblock'])
+            ->name('api.dnd.compendium.creature.edit');
+        Route::post('/creature/{statblock_uuid}/delete', [\App\Http\Api\Modules\DnD\Compendium\StatblockApi::class, 'deleteStatblock'])
+            ->name('api.dnd.compendium.creature.delete');
+
+        Route::post('/template/create', [\App\Http\Api\Modules\DnD\Compendium\CreatureTemplateApi::class, 'createTemplate'])
+            ->name('api.dnd.compendium.template.create');
+        Route::post('/template/{template_code}/edit', [\App\Http\Api\Modules\DnD\Compendium\CreatureTemplateApi::class, 'editTemplate'])
+            ->name('api.dnd.compendium.template.edit');
+
+        Route::post('/trait/create', [\App\Http\Api\Modules\DnD\Compendium\CompendiumTraitApi::class, 'createTrait'])
+            ->name('api.dnd.compendium.trait.create');
+        Route::post('/trait/{trait_uuid}/edit', [\App\Http\Api\Modules\DnD\Compendium\CompendiumTraitApi::class, 'editTrait'])
+            ->name('api.dnd.compendium.trait.edit');
+    });

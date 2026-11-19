@@ -16,11 +16,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * A statblock for a character, monster or NPC
  * @inheritdoc
  * @property string name The display name for this statblock
- * @property string|null alignment The alignment for the creature, if any
  * @property int base_size The base size for this creature before modifications, where 0 is medium
  * @property int base_ac The base AC for this creature
  * @property int base_hp The base HP value for this creature
  * @property int temp_hp The temp HP value for this creature
+ * @property int proficiency_bonus The proficiency bonus for this creature
  * @property int base_strength The base strength stat for this creature
  * @property int base_dexterity The base dexterity stat for this creature
  * @property int base_constitution The base constitution stat for this creature
@@ -28,6 +28,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int base_wisdom The base wisdom stat for this creature
  * @property int base_charisma The base charisma stat for this creature
  * @property int base_walk_speed The base walk speed for this creature
+ * @property float save_strength The saving throw proficiency level for strength, 0 for none, 0.5 for half, 1 for proficient and 2 for expertise
+ * @property float save_dexterity The saving throw proficiency level for dexterity
+ * @property float save_constitution The saving throw proficiency level for constitution
+ * @property float save_intelligence The saving throw proficiency level for intelligence
+ * @property float save_wisdom The saving throw proficiency level for wisdom
+ * @property float save_charisma The saving throw proficiency level for charisma
  * @property int|null base_swim_speed The base swim speed for this creature
  * @property int|null base_climb_speed The base climb speed for this creature
  * @property int|null base_fly_speed The base fly speed for this creature
@@ -39,6 +45,48 @@ class Statblock extends DndCompendiumModel
     public const string TABLE_NAME = 'dnd__compendium_statblock';
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
+
+    /** @var array<int, string> The sizes a creature can have, by their step from medium */
+    public const array SIZES = [
+        -2 => 'Tiny',
+        -1 => 'Small',
+        0 => 'Medium',
+        1 => 'Large',
+        2 => 'Huge',
+        3 => 'Gargantuan',
+    ];
+
+    /** @var array<string, string> The ability scores of a statblock, by column */
+    public const array ABILITIES = [
+        'base_strength' => 'STR',
+        'base_dexterity' => 'DEX',
+        'base_constitution' => 'CON',
+        'base_intelligence' => 'INT',
+        'base_wisdom' => 'WIS',
+        'base_charisma' => 'CHA',
+    ];
+
+    /** @var string[] The saving throw proficiency columns of a statblock, one for each ability */
+    public const array SAVES = [
+        'save_strength',
+        'save_dexterity',
+        'save_constitution',
+        'save_intelligence',
+        'save_wisdom',
+        'save_charisma',
+    ];
+
+    /** @var float[] The proficiency levels a saving throw can have */
+    public const array SAVE_LEVELS = [0, 0.5, 1, 2];
+
+    /** @var array<string, string> The speeds of a statblock, by column. Only walking speed is always set */
+    public const array SPEEDS = [
+        'base_walk_speed' => 'Walk',
+        'base_swim_speed' => 'Swim',
+        'base_climb_speed' => 'Climb',
+        'base_fly_speed' => 'Fly',
+        'base_burrow_speed' => 'Burrow',
+    ];
 
     //| Relationships
 
@@ -88,6 +136,40 @@ class Statblock extends DndCompendiumModel
         $link->save();
 
         return $link;
+    }
+
+    /**
+     * Makes the creature templates of this statblock match the given codes
+     * @param string[] $codes The codes of the creature templates it should have
+     */
+    public function syncCreatureTemplates(array $codes): void
+    {
+        $this->CreatureTemplates()->whereNotIn('creature_template', $codes)->delete();
+
+        $existing = $this->CreatureTemplates()->pluck('creature_template')->all();
+        foreach (array_diff($codes, $existing) as $code) {
+            $link = new StatblockCreatureTemplate();
+            $link->statblock_uuid = $this->uuid;
+            $link->creature_template = $code;
+            $link->save();
+        }
+    }
+
+    /**
+     * Makes the traits of this statblock match the given uuids
+     * @param string[] $uuids The uuids of the traits it should have
+     */
+    public function syncTraits(array $uuids): void
+    {
+        $this->Traits()->whereNotIn('trait_uuid', $uuids)->delete();
+
+        $existing = $this->Traits()->pluck('trait_uuid')->all();
+        foreach (array_diff($uuids, $existing) as $uuid) {
+            $link = new StatblockTrait();
+            $link->statblock_uuid = $this->uuid;
+            $link->trait_uuid = $uuid;
+            $link->save();
+        }
     }
 
     /**

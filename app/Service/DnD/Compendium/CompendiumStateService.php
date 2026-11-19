@@ -1,0 +1,173 @@
+<?php
+
+namespace App\Service\DnD\Compendium;
+
+use App\Models\DnD\Compendium\CreatureTemplate;
+use App\Models\DnD\Compendium\CreatureTemplateResistance;
+use App\Models\DnD\Compendium\ResistanceModifier;
+use App\Models\DnD\Compendium\Statblock;
+use App\Models\DnD\Compendium\StatblockCreatureTemplate;
+use App\Models\DnD\Compendium\StatblockTrait;
+use App\Models\DnD\Compendium\Traits\ActionTrait;
+use App\Models\DnD\Compendium\Traits\CompendiumTrait;
+use App\Models\DnD\Compendium\Traits\ProficiencyTrait;
+use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
+use App\Models\DnD\Compendium\Traits\ResourceTrait;
+use App\Models\DnD\Compendium\Traits\RollModifierTrait;
+use App\Models\DnD\Compendium\Traits\StatTrait;
+use Illuminate\Support\Collection;
+
+/**
+ * Builds the state of the compendium page: every creature, along with the creature templates and traits they can be
+ * given and everything those grant, so the page can show what a creature ends up with without asking again
+ */
+class CompendiumStateService
+{
+    /**
+     * Gets the state of the compendium
+     * @return array The creatures, creature templates and traits
+     */
+    public function getState(): array
+    {
+        return [
+            'creatures' => $this->getCreatures(),
+            'templates' => $this->getTemplates(),
+            'traits' => $this->getTraits(),
+        ];
+    }
+
+    //| Creatures
+
+    /**
+     * Gets every creature with its base stats and the codes and uuids of its creature templates and traits
+     * @return array[] The creatures, by name
+     */
+    private function getCreatures(): array
+    {
+        $templates = StatblockCreatureTemplate::all()->groupBy('statblock_uuid');
+        $traits = StatblockTrait::all()->groupBy('statblock_uuid');
+
+        return Statblock::orderBy('name')->get()
+            ->map(function (Statblock $statblock) use ($templates, $traits) {
+                $creature = [
+                    'uuid' => $statblock->uuid,
+                    'name' => $statblock->name,
+                    'base_size' => (int) $statblock->base_size,
+                    'base_ac' => (int) $statblock->base_ac,
+                    'base_hp' => (int) $statblock->base_hp,
+                    'temp_hp' => (int) $statblock->temp_hp,
+                    'proficiency_bonus' => (int) $statblock->proficiency_bonus,
+                ];
+                foreach (Statblock::SAVES as $column) {
+                    $creature[$column] = (float) $statblock->$column;
+                }
+                foreach (array_keys(Statblock::ABILITIES) as $column) {
+                    $creature[$column] = (int) $statblock->$column;
+                }
+                foreach (array_keys(Statblock::SPEEDS) as $column) {
+                    $creature[$column] = $statblock->$column === null ? null : (int) $statblock->$column;
+                }
+
+                $creature['templates'] = $templates->get($statblock->uuid, collect())->pluck('creature_template')->values()->all();
+                $creature['traits'] = $traits->get($statblock->uuid, collect())->pluck('trait_uuid')->values()->all();
+                return $creature;
+            })
+            ->values()
+            ->all();
+    }
+
+    //| Creature templates
+
+    /**
+     * Gets every creature template with the resistances it grants
+     * @return array[] The creature templates, by name
+     */
+    private function getTemplates(): array
+    {
+        $resistances = CreatureTemplateResistance::with('ResistanceModifier')->get()->groupBy('creature_template');
+
+        return CreatureTemplate::orderBy('name')->get()
+            ->map(fn (CreatureTemplate $template) => [
+                'code' => $template->code,
+                'name' => $template->name,
+                'type_rank' => $template->type_rank,
+                'resistances' => $this->describeResistances($resistances->get($template->code, collect())),
+            ])
+            ->values()
+            ->all();
+    }
+
+    //| Traits
+
+    /**
+     * Gets every trait with everything it grants
+     * @return array[] The traits, by name
+     */
+    private function getTraits(): array
+    {
+        $stats = StatTrait::all()->groupBy('trait_uuid');
+        $rolls = RollModifierTrait::all()->groupBy('trait_uuid');
+        $proficiencies = ProficiencyTrait::all()->groupBy('trait_uuid');
+        $actions = ActionTrait::with('Action')->get()->groupBy('trait_uuid');
+        $resources = ResourceTrait::with('Resource')->get()->groupBy('trait_uuid');
+        $resistances = ResistanceModifierTrait::with('ResistanceModifier')->get()->groupBy('trait_uuid');
+
+        return CompendiumTrait::orderBy('name')->get()
+            ->map(fn (CompendiumTrait $trait) => [
+                'uuid' => $trait->uuid,
+                'name' => $trait->name,
+                'description' => $trait->description,
+                'stats' => $stats->get($trait->uuid, collect())
+                    ->map(fn (StatTrait $stat) => ['stat' => $stat->stat, 'formula' => $stat->formula])
+                    ->values()->all(),
+                'rolls' => $rolls->get($trait->uuid, collect())
+                    ->map(fn (RollModifierTrait $roll) => ['roll_type' => $roll->roll_type, 'formula' => $roll->formula])
+                    ->values()->all(),
+                'proficiencies' => $proficiencies->get($trait->uuid, collect())
+                    ->map(fn (ProficiencyTrait $proficiency) => [
+                        'skill' => $proficiency->skill,
+                        'level' => (float) $proficiency->proficiency_level,
+                    ])
+                    ->values()->all(),
+                'actions' => $actions->get($trait->uuid, collect())
+                    ->filter(fn (ActionTrait $link) => $link->Action !== null)
+                    ->map(fn (ActionTrait $link) => [
+                        'uuid' => $link->Action->uuid,
+                        'name' => $link->Action->name,
+                        'type' => (int) $link->Action->type,
+                        'description' => $link->Action->description,
+                    ])
+                    ->values()->all(),
+                'resources' => $resources->get($trait->uuid, collect())
+                    ->filter(fn (ResourceTrait $link) => $link->Resource !== null)
+                    ->map(fn (ResourceTrait $link) => [
+                        'name' => $link->Resource->name,
+                        'cap_formula' => $link->cap_formula,
+                        'recharge_interval' => (int) $link->Resource->recharge_interval,
+                    ])
+                    ->values()->all(),
+                'resistances' => $this->describeResistances($resistances->get($trait->uuid, collect())),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Describes the resistance modifiers behind a set of links
+     * @param Collection $links Links with a ResistanceModifier relationship
+     * @return array[] The element, stage and whether it sets the base resistance of each modifier
+     */
+    private function describeResistances(Collection $links): array
+    {
+        return $links
+            ->map(fn ($link) => $link->ResistanceModifier)
+            ->filter(fn (?ResistanceModifier $modifier) => $modifier !== null)
+            ->map(fn (ResistanceModifier $modifier) => [
+                'element' => $modifier->element,
+                'stage' => (int) $modifier->stage,
+                'is_base' => (bool) $modifier->is_base,
+            ])
+            ->values()
+            ->all();
+    }
+}

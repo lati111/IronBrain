@@ -1,0 +1,160 @@
+import {postOnce} from "../../restaurant/shared";
+import {renderSidebar} from "./sidebar";
+import {renderSheet} from "./sheet";
+import {renderTemplateModal} from "./templates";
+import {renderTraitModal} from "./traits";
+
+/** The state of the compendium page, as the compendium API responds with it, and which creature is open */
+
+//| Types
+
+export interface Resistance {
+    element: string,
+    stage: number,
+    is_base: boolean,
+}
+
+/** Whether a template is a creature type: a creature has at most one major type and any number of minor ones */
+export type TypeRank = 'major' | 'minor';
+
+export interface CreatureTemplate {
+    code: string,
+    name: string,
+    /** Null for templates that are no creature type */
+    type_rank: TypeRank | null,
+    resistances: Resistance[],
+}
+
+export interface Action {
+    uuid: string,
+    name: string,
+    /** 0 = free action, 1 = action, 2 = bonus action, 3 = reaction, 4 = legendary action */
+    type: number,
+    description: string,
+}
+
+export interface Trait {
+    uuid: string,
+    name: string,
+    description: string | null,
+    stats: {stat: string, formula: string}[],
+    rolls: {roll_type: string, formula: string}[],
+    /** 0.5 for half proficient, 1 for proficient and 2 for expertise */
+    proficiencies: {skill: string, level: number}[],
+    actions: Action[],
+    /** The recharge interval is 0 = never, 1 = short rest, 2 = long rest, 3 = dawn */
+    resources: {name: string, cap_formula: string, recharge_interval: number}[],
+    resistances: Resistance[],
+}
+
+export interface Creature {
+    uuid: string,
+    name: string,
+    base_size: number,
+    base_ac: number,
+    base_hp: number,
+    temp_hp: number,
+    proficiency_bonus: number,
+    base_strength: number,
+    base_dexterity: number,
+    base_constitution: number,
+    base_intelligence: number,
+    base_wisdom: number,
+    base_charisma: number,
+    /** Saving throw proficiency: 0 for none, 0.5 for half proficient, 1 for proficient and 2 for expertise */
+    save_strength: number,
+    save_dexterity: number,
+    save_constitution: number,
+    save_intelligence: number,
+    save_wisdom: number,
+    save_charisma: number,
+    base_walk_speed: number,
+    base_swim_speed: number | null,
+    base_climb_speed: number | null,
+    base_fly_speed: number | null,
+    base_burrow_speed: number | null,
+    /** The codes of its creature templates */
+    templates: string[],
+    /** The uuids of its traits */
+    traits: string[],
+}
+
+export interface Compendium {
+    creatures: Creature[],
+    templates: CreatureTemplate[],
+    traits: Trait[],
+}
+
+//| State
+
+export const state = {
+    apiUrl: '',
+    /** The size names by their step from medium */
+    sizes: {} as Record<string, string>,
+    /** The codes of the elements resistances can be for */
+    elements: [] as string[],
+    compendium: {creatures: [], templates: [], traits: []} as Compendium,
+    /** The uuid of the open creature */
+    selected: null as string | null,
+};
+
+export function getCreature(uuid: string | null): Creature | null {
+    return state.compendium.creatures.find((creature) => creature.uuid === uuid) ?? null;
+}
+
+export function getTemplate(code: string): CreatureTemplate | null {
+    return state.compendium.templates.find((template) => template.code === code) ?? null;
+}
+
+export function getTrait(uuid: string): Trait | null {
+    return state.compendium.traits.find((trait) => trait.uuid === uuid) ?? null;
+}
+
+/** Gets a creature's templates that have the given rank, or the ones that are no type for null, in the order it has them */
+export function getTemplatesOfRank(creature: Creature, rank: TypeRank | null): CreatureTemplate[] {
+    return creature.templates
+        .map((code) => getTemplate(code))
+        .filter((template): template is CreatureTemplate => template !== null && template.type_rank === rank);
+}
+
+/** Describes a creature's types, such as "undead (aquatic, shapechanger)", or "creature" without a major type */
+export function describeType(creature: Creature): string {
+    const major = getTemplatesOfRank(creature, 'major')[0]?.name.toLowerCase() ?? 'creature';
+    const minors = getTemplatesOfRank(creature, 'minor').map((template) => template.name.toLowerCase());
+    return minors.length > 0 ? `${major} (${minors.join(', ')})` : major;
+}
+
+/** The class that makes a template look like what it is: a major type, a minor type or no type */
+export function rankClass(rank: TypeRank | null): string {
+    return `rank-${rank ?? 'none'}`;
+}
+
+export function setCompendium(data: Compendium): void {
+    state.compendium = data;
+    if (getCreature(state.selected) === null) {
+        state.selected = null;
+    }
+
+    renderSidebar();
+    renderSheet();
+    renderTemplateModal();
+    renderTraitModal();
+}
+
+/**
+ * Posts to a compendium endpoint and shows the updated compendium it returns
+ * @return The response data, or null when the request failed
+ */
+export async function postCompendium(url: string, data: FormData | string = new FormData()): Promise<any | null> {
+    try {
+        const response = await postOnce(url, data);
+        if (!response?.ok) return null;
+
+        response.announce();
+        setCompendium(response.data.compendium);
+        return response.data;
+    } catch {
+        // The error has already been shown to the user
+        return null;
+    }
+}

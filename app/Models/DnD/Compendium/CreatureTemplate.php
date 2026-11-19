@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @inheritdoc
  * @property string code The code for this creature template
  * @property string name The display name for this creature template
+ * @property string|null type_rank Whether this template is a major or minor creature type, or null when it is no type
  * @property string created_at The creation date of the model as a string
  * @property string updated_at The date this model was last updated
  */
@@ -19,6 +20,11 @@ class CreatureTemplate extends AbstractModel
     public const string TABLE_NAME = 'dnd__compendium_creature_template';
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
+
+    /** @var string A creature has at most one major type */
+    public const string MAJOR = 'major';
+    /** @var string A creature can have any number of minor types */
+    public const string MINOR = 'minor';
 
     /** @inheritdoc */
     protected $primaryKey = 'code';

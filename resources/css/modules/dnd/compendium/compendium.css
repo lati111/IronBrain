@@ -1,0 +1,552 @@
+/*| Sidebar |*/
+
+.compendium-sidebar {
+    width: 18rem;
+    flex-shrink: 0;
+    background-color: white;
+    position: sticky;
+    top: 1rem;
+}
+
+.compendium-list {
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.compendium-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    border-bottom: 1px solid rgb(243 244 246);
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    outline: none;
+}
+
+.compendium-row:hover,
+.compendium-row:focus-visible {
+    background-color: rgb(249 250 251);
+}
+
+.compendium-row-delete {
+    width: 1.5rem;
+    height: 1.5rem;
+    flex-shrink: 0;
+    border-radius: 0.25rem;
+    line-height: 1;
+    color: rgb(107 114 128);
+    visibility: hidden;
+}
+
+.compendium-row:hover .compendium-row-delete,
+.compendium-row:focus-within .compendium-row-delete {
+    visibility: visible;
+}
+
+.compendium-row-delete:hover {
+    background-color: rgb(254 226 226);
+    color: rgb(220 38 38);
+}
+
+.compendium-row.active {
+    background-color: rgb(254 242 242);
+    border-left-color: rgb(220 38 38);
+}
+
+.compendium-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding: 4rem 1rem;
+    background-color: white;
+}
+
+/*| Statblock |*/
+
+/* Laid out after the statblocks of the monster manual, with red headings and tapered rules. The fields are borderless
+   until hovered or focused, so the statblock reads as one while still being editable in place */
+.statblock {
+    --statblock-red: rgb(122 32 13);
+    max-width: 52rem;
+    padding: 1.25rem 1.5rem;
+    background-color: white;
+}
+
+.statblock input,
+.statblock select {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.25rem;
+    padding: 0 0.25rem;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.statblock input:hover,
+.statblock select:hover {
+    border-color: rgb(209 213 219);
+}
+
+.statblock input:focus,
+.statblock select:focus {
+    outline: none;
+    border-color: var(--statblock-red);
+    background-color: white;
+}
+
+.statblock input:invalid {
+    border-color: rgb(220 38 38);
+    background-color: rgb(254 242 242);
+}
+
+.statblock input[type="number"] {
+    width: 4.5rem;
+    -moz-appearance: textfield;
+}
+
+.statblock input[type="number"]::-webkit-inner-spin-button,
+.statblock input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+}
+
+.statblock-name {
+    width: 100%;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.75rem;
+    font-weight: 700;
+    font-variant: small-caps;
+    color: var(--statblock-red);
+}
+
+.statblock-subtitle {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    font-style: italic;
+}
+
+.statblock-subtitle select,
+.statblock-subtitle input {
+    font-style: italic;
+}
+
+.statblock-subtitle .statblock-chips {
+    display: inline-flex;
+    margin-inline: 0.25rem;
+    font-style: normal;
+}
+
+.statblock-rule {
+    height: 4px;
+    margin-block: 0.625rem;
+    background-color: var(--statblock-red);
+}
+
+.statblock-properties {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    color: var(--statblock-red);
+}
+
+.statblock-properties > div:not(.contents),
+.statblock-properties .contents > div {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+
+.statblock-properties dt {
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.statblock-properties dd {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.375rem;
+    color: rgb(17 24 39);
+}
+
+.statblock-vitals dt + dd + dt {
+    margin-left: 1.5rem;
+}
+
+.statblock-properties dd span[title] {
+    cursor: help;
+}
+
+.statblock-speed {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.125rem;
+    margin-right: 0.5rem;
+}
+
+.statblock-speed input[type="number"] {
+    width: 3.5rem;
+}
+
+.statblock-abilities {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.125rem 1rem;
+    color: var(--statblock-red);
+}
+
+/* One line per ability: name, score and modifier, then the saving throw */
+.statblock-abilities > div {
+    display: flex;
+    align-items: baseline;
+    gap: 0.25rem;
+    white-space: nowrap;
+}
+
+.statblock-abilities > div > span:first-child {
+    width: 2rem;
+}
+
+.statblock-score,
+.statblock-save {
+    display: flex;
+    align-items: baseline;
+    gap: 0.25rem;
+}
+
+.statblock-save {
+    margin-left: auto;
+}
+
+.statblock-abilities input[type="number"] {
+    width: 2.75rem;
+    padding: 0 0.125rem;
+    text-align: center;
+    color: rgb(17 24 39);
+}
+
+.statblock-abilities [data-modifier] {
+    min-width: 2rem;
+    color: rgb(75 85 99);
+}
+
+.statblock-save select {
+    width: 3.5rem;
+    padding: 0 0.125rem;
+    font-size: 0.75rem;
+    color: rgb(75 85 99);
+}
+
+.statblock-abilities [data-save] {
+    min-width: 1.5rem;
+    color: rgb(17 24 39);
+    font-weight: 600;
+}
+
+/*| Creature templates and traits |*/
+
+.statblock-links h4,
+.statblock-section {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-variant: small-caps;
+    color: var(--statblock-red);
+    border-bottom: 1px solid var(--statblock-red);
+    margin-bottom: 0.375rem;
+}
+
+.statblock-section {
+    font-size: 1.25rem;
+    margin-top: 1rem;
+}
+
+.statblock-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+}
+
+.statblock-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.25rem 0.125rem 0.625rem;
+    border-radius: 9999px;
+    background-color: rgb(254 226 226);
+    color: var(--statblock-red);
+    font-size: 0.875rem;
+    cursor: default;
+}
+
+.statblock-chip button {
+    width: 1.25rem;
+    border-radius: 9999px;
+    line-height: 1.25rem;
+}
+
+.statblock-chip button:hover {
+    background-color: rgb(254 202 202);
+}
+
+/*| What templates and traits grant |*/
+
+.statblock-entry {
+    margin-bottom: 0.5rem;
+}
+
+.statblock-entry strong {
+    font-style: italic;
+}
+
+/*| Save status |*/
+
+.save-status {
+    align-self: center;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    color: rgb(107 114 128);
+}
+
+.save-status[data-status="pending"],
+.save-status[data-status="saving"] {
+    color: rgb(180 83 9);
+}
+
+.save-status[data-status="invalid"],
+.save-status[data-status="error"] {
+    color: rgb(220 38 38);
+}
+
+/*| Creature templates modal |*/
+
+.statblock-chip-link {
+    padding-right: 0.625rem;
+    cursor: pointer;
+}
+
+.statblock-chip-link:hover {
+    background-color: rgb(254 202 202);
+}
+
+.statblock-chip-add {
+    padding-right: 0.625rem;
+    background: none;
+    border: 1px dashed rgb(209 213 219);
+    color: rgb(107 114 128);
+    cursor: pointer;
+}
+
+.statblock-chip-add:hover {
+    border-color: var(--statblock-red);
+    color: var(--statblock-red);
+}
+
+/* The button sits beside the heading, rather than in it, so it keeps the font of the other buttons */
+.statblock-links-heading {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    margin-bottom: 0.375rem;
+    border-bottom: 1px solid var(--statblock-red);
+}
+
+.statblock-links-heading h4 {
+    flex: 1;
+    margin-bottom: 0;
+    border-bottom: none;
+}
+
+.statblock-links-add {
+    margin-bottom: 0.125rem;
+}
+
+.template-modal {
+    display: flex;
+    width: min(52rem, 85vw);
+    height: 26rem;
+    text-align: left;
+    border: 1px solid rgb(229 231 235);
+    border-radius: 0.25rem;
+}
+
+.trait-modal {
+    width: min(64rem, 90vw);
+    height: 32rem;
+}
+
+.template-list-pane {
+    display: flex;
+    flex-direction: column;
+    width: 16rem;
+    flex-shrink: 0;
+    border-right: 1px solid rgb(229 231 235);
+}
+
+.template-list {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.template-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+}
+
+.template-row:hover {
+    background-color: rgb(249 250 251);
+}
+
+.template-row.active {
+    background-color: rgb(254 242 242);
+    border-left-color: rgb(220 38 38);
+}
+
+.template-none {
+    padding: 0.75rem;
+    color: rgb(156 163 175);
+}
+
+.template-detail-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    padding: 1rem;
+    overflow-y: auto;
+}
+
+.template-heading {
+    margin-top: 0.75rem;
+    font-weight: 600;
+    color: var(--statblock-red);
+    border-bottom: 1px solid rgb(229 231 235);
+}
+
+.template-effects {
+    list-style: disc inside;
+}
+
+.template-resistance {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.template-resistance input[type="text"] {
+    flex: 1;
+    min-width: 0;
+}
+
+.template-resistance input[type="number"] {
+    width: 4.5rem;
+}
+
+.trait-description {
+    width: 100%;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid rgb(209 213 219);
+    border-radius: 0.25rem;
+    resize: vertical;
+}
+
+.trait-action {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px dashed rgb(229 231 235);
+}
+
+.template-remove {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.25rem;
+    color: rgb(107 114 128);
+}
+
+.template-remove:hover {
+    background-color: rgb(254 226 226);
+    color: rgb(220 38 38);
+}
+
+/*| Creature types |*/
+
+/* Major types are solid, minor types outlined, and templates that are no type plain grey */
+.statblock-chip.rank-major {
+    background-color: var(--statblock-red);
+    color: white;
+    font-weight: 600;
+}
+
+.statblock-chip.rank-major:hover {
+    background-color: rgb(127 29 29);
+}
+
+.statblock-chip.rank-minor {
+    background-color: white;
+    border: 1px solid var(--statblock-red);
+    color: var(--statblock-red);
+}
+
+.statblock-chip.rank-minor:hover {
+    background-color: rgb(254 242 242);
+}
+
+.statblock-chip.rank-none {
+    background-color: rgb(243 244 246);
+    color: rgb(75 85 99);
+    font-style: italic;
+}
+
+.statblock-chip.rank-none:hover {
+    background-color: rgb(229 231 235);
+}
+
+.rank-badge {
+    padding: 0 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+    background-color: rgb(243 244 246);
+    color: rgb(75 85 99);
+}
+
+.rank-major .rank-badge,
+.rank-badge.rank-major {
+    background-color: var(--statblock-red);
+    color: white;
+}
+
+.rank-minor .rank-badge,
+.rank-badge.rank-minor {
+    background-color: white;
+    border: 1px solid var(--statblock-red);
+    color: var(--statblock-red);
+}
+
+.template-row.rank-none {
+    font-style: italic;
+}
+
+.compendium-filters {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border-bottom: 1px solid rgb(229 231 235);
+}
+
+.compendium-filters select {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.8rem;
+    border-radius: 0.25rem;
+}
+
+.compendium-filters select.rank-major {
+    border-color: var(--statblock-red);
+}

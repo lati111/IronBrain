@@ -19,6 +19,9 @@ class ResistanceModifier extends DndCompendiumModel
     protected $table = self::TABLE_NAME;
 
     /** @inheritdoc */
+    protected $fillable = ['element', 'stage', 'is_base'];
+
+    /** @inheritdoc */
     protected $casts = [
         'stage' => 'integer',
         'is_base' => 'boolean',
