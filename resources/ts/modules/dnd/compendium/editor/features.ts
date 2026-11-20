@@ -1,4 +1,5 @@
 import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
+import {describeFormula, fillDescription} from "./variables";
 
 /**
  * What a creature's creature templates and traits grant it, laid out as the lower half of a statblock. Each line
@@ -106,13 +107,13 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         if (trait === null) continue;
         const source = trait.name;
 
-        if (trait.description) traits.push({name: trait.name, description: trait.description});
+        if (trait.description) traits.push({name: trait.name, description: fillDescription(trait.description, creature)});
         proficiencies.push(...trait.proficiencies.map((proficiency) =>
             ({text: `${formatCode(proficiency.skill)} (${describeProficiency(proficiency.level)})`, source})));
-        modifiers.push(...trait.stats.map((stat) => ({text: `${formatCode(stat.stat)} ${stat.formula}`, source})));
-        modifiers.push(...trait.rolls.map((roll) => ({text: `${formatCode(roll.roll_type)} rolls ${roll.formula}`, source})));
+        modifiers.push(...trait.stats.map((stat) => ({text: `${formatCode(stat.stat)} ${describeFormula(stat.formula, creature)}`, source})));
+        modifiers.push(...trait.rolls.map((roll) => ({text: `${formatCode(roll.roll_type)} rolls ${describeFormula(roll.formula, creature)}`, source})));
         resources.push(...trait.resources.map((resource) =>
-            ({text: `${resource.name} (${resource.cap_formula}, ${RECHARGE_LABELS[resource.recharge_interval] ?? 'recharges'})`, source})));
+            ({text: `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${RECHARGE_LABELS[resource.recharge_interval] ?? 'recharges'})`, source})));
         actions.push(...trait.actions.map((action) => ({action, source})));
     }
 
@@ -143,7 +144,7 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         container.appendChild(title);
 
         ofType.forEach(({action, source}) => {
-            const entry = createEntry(action.name, action.description);
+            const entry = createEntry(action.name, fillDescription(action.description, creature));
             entry.title = `From ${source}`;
             container.appendChild(entry);
         });

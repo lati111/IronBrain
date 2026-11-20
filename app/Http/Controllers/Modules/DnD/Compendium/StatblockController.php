@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Modules\DnD\Compendium;
 
 use App\Enum\DnD\Compendium\Elements;
+use App\Enum\DnD\Compendium\Variables;
 use App\Http\Controllers\Controller;
 use App\Models\DnD\Compendium\Statblock;
 use Illuminate\View\View;
@@ -41,6 +42,7 @@ class StatblockController extends Controller
             'abilities' => Statblock::ABILITIES,
             'speeds' => Statblock::SPEEDS,
             'elements' => Elements::all(),
+            'variables' => Variables::all(),
         ]));
     }
 }

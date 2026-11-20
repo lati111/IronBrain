@@ -1,9 +1,8 @@
 import {postOnce} from "../../restaurant/shared";
-import {Creature, getCreature, getTemplate, getTemplatesOfRank, getTrait, rankClass, setCompendium, state} from "./state";
+import {Creature, getCreature, getTemplate, getTemplatesOfRank, rankClass, setCompendium, state} from "./state";
 import {refreshActiveRow, renderSidebar} from "./sidebar";
 import {describeResistance, renderFeatures, renderResistances} from "./features";
 import {openTemplateModal} from "./templates";
-import {openTraitModal} from "./traits";
 
 /**
  * The statblock of the open creature, which is edited in place. Changes save on their own shortly after they are made,
@@ -121,7 +120,6 @@ function renderLinks(): void {
     const creature = draft;
 
     renderTemplateSummary(creature);
-    renderTraitSummary(creature);
 
     renderResistances(document.getElementById('creature-resistances')!, creature);
     renderFeatures(document.getElementById('creature-features')!, creature);
@@ -152,25 +150,6 @@ function renderTemplateSummary(creature: Creature): void {
     add.dataset.dusk = 'template-open';
     add.addEventListener('click', () => openTemplateModal(null));
     container.appendChild(add);
-}
-
-/** Shows the creature's traits as chips that open the trait modal, as they are chosen and edited there */
-function renderTraitSummary(creature: Creature): void {
-    const container = document.getElementById('trait-chips')!;
-    container.replaceChildren();
-
-    for (const uuid of creature.traits) {
-        const trait = getTrait(uuid);
-        if (trait === null) continue;
-
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'statblock-chip statblock-chip-link';
-        chip.textContent = trait.name;
-        chip.title = trait.description ?? '';
-        chip.addEventListener('click', () => openTraitModal(trait.uuid));
-        container.appendChild(chip);
-    }
 }
 
 /** Gets the uuids of the traits of the open creature as they are being edited, or null when none is open */
@@ -225,6 +204,9 @@ export function setupSheet(): void {
             refreshModifiers();
         }
         refreshActiveRow();
+
+        // Traits fill in variables, which take their values from the fields
+        renderFeatures(document.getElementById('creature-features')!, draft);
     });
 
     // Leaving a field saves straight away rather than waiting

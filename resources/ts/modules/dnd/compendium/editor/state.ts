@@ -79,6 +79,16 @@ export interface Creature {
     traits: string[],
 }
 
+export interface Variable {
+    /** The names it can be written as, the first being the usual one */
+    names: string[],
+    group: string,
+    description: string,
+    kind: 'field' | 'modifier' | 'save' | 'text',
+    /** The field of the creature it is worked out from */
+    field: string,
+}
+
 export interface Compendium {
     creatures: Creature[],
     templates: CreatureTemplate[],
@@ -93,6 +103,8 @@ export const state = {
     sizes: {} as Record<string, string>,
     /** The codes of the elements resistances can be for */
     elements: [] as string[],
+    /** The variables formulas and descriptions can use */
+    variables: [] as Variable[],
     compendium: {creatures: [], templates: [], traits: []} as Compendium,
     /** The uuid of the open creature */
     selected: null as string | null,

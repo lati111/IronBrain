@@ -16,7 +16,8 @@
     <div id="compendium" class="flex gap-4 items-start"
          data-api-url="{{route('api.dnd.compendium.get')}}"
          data-sizes="{{json_encode($sizes)}}"
-         data-elements="{{json_encode($elements)}}">
+         data-elements="{{json_encode($elements)}}"
+         data-variables="{{json_encode($variables)}}">
 
         {{--| Sidebar |--}}
         <aside id="compendium-sidebar" class="compendium-sidebar rounded shadow border gray-border">
@@ -120,9 +121,8 @@
                     <div class="statblock-links-heading">
                         <h4>Traits</h4>
                         <button type="button" class="interactive px-2 statblock-links-add" onclick="openTraitModal()"
-                                title="Choose traits" dusk="trait-open">+ Add</button>
+                                title="Choose and edit traits" dusk="trait-open">Edit</button>
                     </div>
-                    <div id="trait-chips" class="statblock-chips"></div>
                 </div>
 
                 {{--| What the templates and traits grant, filled in as they are added |--}}

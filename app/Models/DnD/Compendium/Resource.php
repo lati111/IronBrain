@@ -20,6 +20,11 @@ class Resource extends DndCompendiumModel
     protected $table = self::TABLE_NAME;
 
     /** @inheritdoc */
+    protected $fillable = [
+        'code',
+    ];
+
+    /** @inheritdoc */
     protected $casts = [
         'recharge_interval' => 'integer',
     ];

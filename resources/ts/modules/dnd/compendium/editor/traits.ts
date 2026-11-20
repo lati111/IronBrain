@@ -1,6 +1,8 @@
 import {openModal} from "../../../../components/modal";
 import {Action, getTrait, postCompendium, Resistance, state, Trait} from "./state";
-import {getOpenTraits, toggleTrait} from "./sheet";
+import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
+import {openCheatsheet} from "./cheatsheet";
+import {attachAutofill, describeFormula, fillDescription} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
 import {create} from "./dom";
 
@@ -60,6 +62,15 @@ interface TraitDraft {
     resistances: Resistance[],
 }
 
+/** A category of what a trait grants, in the editor */
+interface FormSection {
+    title: string,
+    element: HTMLElement,
+    /** Adds an empty entry and focuses it */
+    add: () => void,
+    isEmpty: () => boolean,
+}
+
 /** The uuid of the trait that is previewed */
 let selected: string | null = null;
 let editing: TraitDraft | null = null;
@@ -87,8 +98,9 @@ export function openTraitModal(uuid: string | null = null): void {
     selected = uuid;
     editing = null;
     getSearch().value = '';
-    renderTraitModal();
+    // Opened first, as rendering is skipped while the modal is closed
     openModal(MODAL_ID);
+    renderTraitModal();
     getSearch().focus();
 }
 
@@ -195,16 +207,21 @@ function renderDetail(): void {
         header,
         create('p', 'text-sm text-gray-500', `Used by ${users} ${users === 1 ? 'creature' : 'creatures'}`),
     ];
-    if (trait.description) children.push(create('p', 'whitespace-pre-line mt-2', trait.description));
+    // With a creature open, variables show the values they have for it. Otherwise they are shown as written
+    const creature = getDraft(state.selected);
+    if (creature !== null) {
+        children.push(create('p', 'text-sm text-gray-500', `Values are those of ${creature.name}`));
+    }
+    if (trait.description) children.push(create('p', 'whitespace-pre-line mt-2', fillDescription(trait.description, creature)));
 
     const sections: [string, string[]][] = [
         ['Resistances', trait.resistances.map(describeEffect)],
         ['Proficiencies', trait.proficiencies.map((proficiency) => `${formatCode(proficiency.skill)} (${label(PROFICIENCY_LEVELS, proficiency.level).toLowerCase()})`)],
         ['Modifiers', [
-            ...trait.stats.map((stat) => `${formatCode(stat.stat)} ${stat.formula}`),
-            ...trait.rolls.map((roll) => `${formatCode(roll.roll_type)} rolls ${roll.formula}`),
+            ...trait.stats.map((stat) => `${formatCode(stat.stat)} ${describeFormula(stat.formula, creature)}`),
+            ...trait.rolls.map((roll) => `${formatCode(roll.roll_type)} rolls ${describeFormula(roll.formula, creature)}`),
         ]],
-        ['Resources', trait.resources.map((resource) => `${resource.name} (${resource.cap_formula}, ${label(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`)],
+        ['Resources', trait.resources.map((resource) => `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${label(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`)],
     ];
     for (const [heading, lines] of sections) {
         if (lines.length === 0) continue;
@@ -219,12 +236,12 @@ function renderDetail(): void {
         children.push(create('h4', 'template-heading', 'Actions'));
         for (const action of trait.actions) {
             const entry = create('p', 'mt-1');
-            entry.append(create('strong', '', `${action.name} `), create('span', 'text-gray-500', `(${label(ACTION_TYPES, action.type).toLowerCase()}) `), action.description);
+            entry.append(create('strong', '', `${action.name} `), create('span', 'text-gray-500', `(${label(ACTION_TYPES, action.type).toLowerCase()}) `), fillDescription(action.description, creature));
             children.push(entry);
         }
     }
 
-    if (children.length === 2 && !trait.description) {
+    if (children.length === (creature === null ? 2 : 3) && !trait.description) {
         children.push(create('p', 'text-gray-400 mt-2', 'This trait does not grant anything yet.'));
     }
 
@@ -268,14 +285,20 @@ function buildEditor(draft: TraitDraft): HTMLElement {
         void saveTrait();
     });
 
-    form.appendChild(create('h3', 'text-xl font-semibold', draft.uuid === null ? 'New trait' : 'Edit trait'));
+    const heading = create('div', 'flex items-center gap-2');
+    const cheatsheet = create('button', 'interactive ml-auto text-sm', 'Variable cheatsheet');
+    cheatsheet.type = 'button';
+    cheatsheet.addEventListener('click', openCheatsheet);
+    cheatsheet.title = 'Variables such as <CON+PROF> can be used in formulas and descriptions';
+    heading.append(create('h3', 'text-xl font-semibold', draft.uuid === null ? 'New trait' : 'Edit trait'), cheatsheet);
+    form.appendChild(heading);
 
     const name = create('input', 'underlined');
     name.type = 'text';
     name.name = 'name';
     name.maxLength = 64;
     name.required = true;
-    name.placeholder = 'Trait name...';
+    name.placeholder = 'Trait name';
     name.value = draft.name;
     name.addEventListener('input', () => draft.name = name.value);
     form.appendChild(name);
@@ -283,12 +306,13 @@ function buildEditor(draft: TraitDraft): HTMLElement {
     const description = create('textarea', 'trait-description');
     description.rows = 3;
     description.maxLength = 5000;
-    description.placeholder = 'Description...';
+    description.placeholder = 'Description';
     description.value = draft.description;
+    attachAutofill(description);
     description.addEventListener('input', () => draft.description = description.value);
     form.appendChild(description);
 
-    form.append(
+    const sections = [
         buildSection('Resistances', draft.resistances, '+ Resistance',
             () => ({element: state.elements[0], stage: 0, is_base: false}),
             (resistance, remove) => buildResistanceRow(resistance, remove)),
@@ -297,17 +321,37 @@ function buildEditor(draft: TraitDraft): HTMLElement {
             (proficiency, remove) => buildProficiencyRow(proficiency, remove)),
         buildSection('Stat modifiers', draft.stats, '+ Stat',
             () => ({stat: '', formula: ''}),
-            (stat, remove) => buildPairRow(stat, 'stat', 'MAX_HP', '+<10>', remove)),
+            (stat, remove) => buildPairRow(stat, 'stat', 'Stat', remove)),
         buildSection('Roll modifiers', draft.rolls, '+ Roll',
             () => ({roll_type: '', formula: ''}),
-            (roll, remove) => buildPairRow(roll, 'roll_type', 'HEALING', '+<2>', remove)),
+            (roll, remove) => buildPairRow(roll, 'roll_type', 'Roll type', remove)),
         buildSection('Resources', draft.resources, '+ Resource',
             () => ({name: '', cap_formula: '', recharge_interval: 2}),
             (resource, remove) => buildResourceRow(resource, remove)),
         buildSection('Actions', draft.actions, '+ Action',
             () => ({uuid: null, name: '', type: 1, description: ''}),
             (action, remove) => buildActionRow(action, remove)),
-    );
+    ];
+
+    // Categories without anything in them are hidden, and are added through the selector, which starts them off with an empty entry
+    const picker = create('select', 'trait-category-picker');
+    const refreshPicker = () => {
+        const empty = sections.filter((section) => section.isEmpty());
+        picker.replaceChildren(create('option', '', '+ Add a type of change...'), ...empty.map((section) => {
+            const option = create('option', '', section.title);
+            option.value = section.title;
+            return option;
+        }));
+        picker.value = '';
+        picker.style.display = empty.length === 0 ? 'none' : '';
+    };
+    picker.addEventListener('change', () => {
+        sections.find((section) => section.title === picker.value)?.add();
+    });
+    form.addEventListener('sectionchange', refreshPicker);
+    refreshPicker();
+
+    form.append(picker, ...sections.map((section) => section.element));
 
     const buttons = create('div', 'flex gap-2 mt-auto pt-4');
     const cancel = create('button', 'cancel_interactive px-4 py-2', 'Cancel');
@@ -326,34 +370,48 @@ function buildEditor(draft: TraitDraft): HTMLElement {
     return form;
 }
 
-/** Builds a heading, the rows of a list and a button to add a row. Rows are added and removed without redrawing the form */
+/**
+ * Builds a heading, the rows of a list and a button to add a row. Rows are added and removed without redrawing the form.
+ * The section is hidden while it has no rows, and tells the form when that changes
+ */
 function buildSection<T>(title: string, items: T[], addLabel: string, makeItem: () => T,
-                         buildRow: (item: T, remove: () => void) => HTMLElement): HTMLElement {
-    const section = create('div', 'flex flex-col gap-2');
-    section.appendChild(create('h4', 'template-heading', title));
+                         buildRow: (item: T, remove: () => void) => HTMLElement): FormSection {
+    const element = create('div', 'flex flex-col gap-2');
+    element.appendChild(create('h4', 'template-heading', title));
+
+    const refresh = () => {
+        element.style.display = items.length === 0 ? 'none' : '';
+        element.dispatchEvent(new CustomEvent('sectionchange', {bubbles: true}));
+    };
 
     const rows = create('div', 'flex flex-col gap-2');
     const addRow = (item: T) => {
         const row = buildRow(item, () => {
             items.splice(items.indexOf(item), 1);
             row.remove();
+            refresh();
         });
         rows.appendChild(row);
         return row;
     };
     items.forEach(addRow);
-    section.appendChild(rows);
+    element.appendChild(rows);
 
-    const add = create('button', 'interactive px-3 py-1 self-start', addLabel);
-    add.type = 'button';
-    add.addEventListener('click', () => {
+    const add = () => {
         const item = makeItem();
         items.push(item);
-        addRow(item).querySelector<HTMLElement>('input, select, textarea')?.focus();
-    });
-    section.appendChild(add);
+        const row = addRow(item);
+        refresh();
+        row.querySelector<HTMLElement>('input, select, textarea')?.focus();
+    };
 
-    return section;
+    const button = create('button', 'interactive px-3 py-1 self-start', addLabel);
+    button.type = 'button';
+    button.addEventListener('click', add);
+    element.appendChild(button);
+
+    element.style.display = items.length === 0 ? 'none' : '';
+    return {title, element, add, isEmpty: () => items.length === 0};
 }
 
 function textInput(value: string, placeholder: string, onInput: (value: string) => void, maxLength = 255): HTMLInputElement {
@@ -388,17 +446,18 @@ function removeButton(remove: () => void): HTMLButtonElement {
 }
 
 /** A row of a code, such as a stat or a type of roll, and a formula */
-function buildPairRow<T extends {formula: string}>(item: T, field: keyof T & string, codeExample: string, formulaExample: string, remove: () => void): HTMLElement {
+function buildPairRow<T extends {formula: string}>(item: T, field: keyof T & string, codeLabel: string, remove: () => void): HTMLElement {
     const row = create('div', 'template-resistance');
-    const code = textInput(String(item[field]), `Code, such as ${codeExample}`, (value) => (item as any)[field] = value, 64);
-    const formula = textInput(item.formula, `Formula, such as ${formulaExample}`, (value) => item.formula = value);
+    const code = textInput(String(item[field]), codeLabel, (value) => (item as any)[field] = value, 64);
+    const formula = textInput(item.formula, 'Formula', (value) => item.formula = value);
+    attachAutofill(formula);
     row.append(code, formula, removeButton(remove));
     return row;
 }
 
 function buildProficiencyRow(proficiency: {skill: string, level: number}, remove: () => void): HTMLElement {
     const row = create('div', 'template-resistance');
-    const skill = textInput(proficiency.skill, 'Skill, such as STEALTH', (value) => proficiency.skill = value, 64);
+    const skill = textInput(proficiency.skill, 'Skill', (value) => proficiency.skill = value, 64);
     skill.setAttribute('list', 'skill-options');
     if (document.getElementById('skill-options') === null) {
         const list = create('datalist');
@@ -413,9 +472,11 @@ function buildProficiencyRow(proficiency: {skill: string, level: number}, remove
 
 function buildResourceRow(resource: {name: string, cap_formula: string, recharge_interval: number}, remove: () => void): HTMLElement {
     const row = create('div', 'template-resistance');
+    const cap = textInput(resource.cap_formula, 'Resource cap', (value) => resource.cap_formula = value);
+    attachAutofill(cap);
     row.append(
         textInput(resource.name, 'Name', (value) => resource.name = value, 64),
-        textInput(resource.cap_formula, 'Cap, such as <PROFICIENCY>', (value) => resource.cap_formula = value),
+        cap,
         selectInput(RECHARGE_INTERVALS, resource.recharge_interval, (value) => resource.recharge_interval = value),
         removeButton(remove),
     );
@@ -435,8 +496,9 @@ function buildActionRow(action: ActionDraft, remove: () => void): HTMLElement {
     const description = create('textarea', 'trait-description');
     description.rows = 2;
     description.maxLength = 5000;
-    description.placeholder = 'What the action does...';
+    description.placeholder = 'Description';
     description.value = action.description;
+    attachAutofill(description);
     description.addEventListener('input', () => action.description = description.value);
 
     row.append(top, description);
