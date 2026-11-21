@@ -26,7 +26,6 @@ class StatblockController extends Controller
                 'resources',
             ])->first();
 
-        dd($data->toArray());
         return response()->json($data, 200);
     }
 
