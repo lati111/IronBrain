@@ -9,7 +9,7 @@ use App\Models\DnD\Compendium\Interfaces\DndCompendiumModel;
  * @inheritdoc
  * @property string code The internal code used to identify the resource pool
  * @property string name The display name for this resource
- * @property int recharge_interval When the resource recharges. 0=not, 1=short rest, 2=long rest, 3=dawn
+ * @property int recharge_interval When the resource recharges, as one of the intervals below
  * @property string|null recharge_formula The formula used to calculate how much is recharged. When null recharges all
  */
 class Resource extends DndCompendiumModel
@@ -28,4 +28,11 @@ class Resource extends DndCompendiumModel
     protected $casts = [
         'recharge_interval' => 'integer',
     ];
+
+    //| Recharge intervals
+
+    public const int RECHARGE_NEVER = 0;
+    public const int RECHARGE_SHORT_REST = 1;
+    public const int RECHARGE_LONG_REST = 2;
+    public const int RECHARGE_DAWN = 3;
 }

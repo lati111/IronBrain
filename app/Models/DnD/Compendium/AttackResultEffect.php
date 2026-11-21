@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @inheritdoc
  * @property string attack_uuid The uuid of the attack that triggers the effect
  * @property string effect_uuid The uuid of the effect that is triggered
- * @property int result_type The result that triggers the effect. 0=miss, 1=hit, 2=crit
+ * @property int result_type The result that triggers the effect, as one of the results below
  */
 class AttackResultEffect extends DndCompendiumModel
 {
@@ -23,6 +23,12 @@ class AttackResultEffect extends DndCompendiumModel
     protected $casts = [
         'result_type' => 'integer',
     ];
+
+    //| Results
+
+    public const int RESULT_MISS = 0;
+    public const int RESULT_HIT = 1;
+    public const int RESULT_CRIT = 2;
 
     //| Relationships
 

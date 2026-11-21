@@ -16,7 +16,7 @@ return new class extends Migration
         Schema::create('dnd__compendium_action', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->string('name', 64);
-            // 0=free action, 1=action, 2=bonus action, 3=reaction, 4=legendary action
+            // One of the types of the action model
             $table->integer('type')->default(1);
             $table->text('description');
             $table->timestamps();
@@ -31,9 +31,9 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->string('code')->unique();
             $table->string('name', 64);
-            // 0=not, 1=short rest, 2=long rest, 3=dawn
+            // One of the recharge intervals of the resource model
             $table->integer('recharge_interval')->default(0);
-            // When null the resource recharges to full
+            // Null when the resource recharges to full
             $table->text('recharge_formula')->nullable();
             $table->timestamps();
         });
@@ -53,7 +53,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->string('element', 32);
             $table->integer('stage')->default(0);
-            // Whether the modifier is the base value of the creature, applied before the other modifiers
+            // Base modifiers are applied before the others
             $table->boolean('is_base')->default(false);
             $table->timestamps();
         });
@@ -72,9 +72,9 @@ return new class extends Migration
         Schema::create('dnd__compendium_attack', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->string('name', 64);
-            // The formula determining the to hit of the attack
+            // The to hit bonus
             $table->text('formula');
-            // A comma separated list
+            // Comma separated
             $table->text('tags')->nullable();
             $table->timestamps();
         });
@@ -93,7 +93,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignUuid('attack_uuid');
             $table->foreignUuid('effect_uuid');
-            // 0=miss, 1=hit, 2=crit
+            // One of the results of the attack result effect model
             $table->integer('result_type');
             $table->timestamps();
 
@@ -105,9 +105,8 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->string('name', 64);
             $table->text('dc_formula');
-            // The stat used in the saving throw
             $table->string('stat');
-            // A comma separated list
+            // Comma separated
             $table->text('tags')->nullable();
             $table->timestamps();
         });
@@ -122,11 +121,11 @@ return new class extends Migration
             $this->addLink($table, 'saving_throw_effect_link_2', 'saving_throw_uuid', 'saving_throw');
         });
 
-        Schema::create('dnd__compendium_on_saving_throw_result_effect', function (Blueprint $table) {
+        Schema::create('dnd__compendium_saving_throw_result_effect', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->foreignUuid('saving_throw_uuid');
             $table->foreignUuid('effect_uuid');
-            // 0=failure, 1=success
+            // One of the results of the saving throw result effect model
             $table->integer('result_type');
             $table->timestamps();
 
@@ -138,7 +137,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->text('initiator_check_formula');
             $table->text('opposer_check_formula');
-            // A comma separated list
+            // Comma separated
             $table->text('tags')->nullable();
             $table->timestamps();
         });
@@ -157,7 +156,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignUuid('opposed_check_uuid');
             $table->foreignUuid('effect_uuid');
-            // 0=failure, 1=success
+            // One of the results of the opposed check result effect model
             $table->integer('result_type');
             $table->timestamps();
 
@@ -168,7 +167,7 @@ return new class extends Migration
         Schema::create('dnd__compendium_check', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->text('check');
-            // A comma separated list
+            // Comma separated
             $table->text('tags')->nullable();
             $table->timestamps();
         });
@@ -187,7 +186,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignUuid('check_uuid');
             $table->foreignUuid('effect_uuid');
-            // 0=failure, 1=success
+            // One of the results of the check result effect model
             $table->integer('result_type');
             $table->timestamps();
 
@@ -200,7 +199,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignUuid('effect_uuid');
             $table->text('formula');
-            // When the user should choose the element, the options are separated by a comma
+            // Several elements separated by commas when the user chooses one
             $table->string('element');
             $table->timestamps();
 
@@ -220,7 +219,7 @@ return new class extends Migration
         Schema::create('dnd__compendium_creature_template', function (Blueprint $table) {
             $table->string('code', 64)->primary();
             $table->string('name', 64);
-            // Whether the template is a creature type, and which kind. Null for templates that are not a type
+            // Major or minor when the template is a creature type, otherwise null
             $table->string('type_rank', 8)->nullable();
             $table->timestamps();
         });
@@ -278,7 +277,7 @@ return new class extends Migration
             $table->uuid('uuid')->primary();
             $table->foreignUuid('trait_uuid');
             $table->string('skill');
-            // 0.5 for half proficient, 1 for fully proficient and 2 for expertise
+            // 0.5 for half proficient, 1 for proficient and 2 for expertise
             $table->double('proficiency_level')->default(1);
             $table->timestamps();
 
@@ -321,7 +320,7 @@ return new class extends Migration
             $table->integer('base_intelligence')->default(10);
             $table->integer('base_wisdom')->default(10);
             $table->integer('base_charisma')->default(10);
-            // Saving throw proficiency per ability: 0 for none, 0.5 for half proficient, 1 for proficient and 2 for expertise
+            // Saving throw proficiency: 0 for none, 0.5 for half proficient, 1 for proficient and 2 for expertise
             $table->double('save_strength')->default(0);
             $table->double('save_dexterity')->default(0);
             $table->double('save_constitution')->default(0);
@@ -358,13 +357,9 @@ return new class extends Migration
     }
 
     /**
-     * Adds a cascading foreign key to another compendium table. The key is named explicitly, as the generated names
-     * exceed the maximum identifier length
-     * @param Blueprint $table The table to add the key to
-     * @param string $name The name of the foreign key
-     * @param string $column The column holding the key
-     * @param string $reference The name of the referenced table, without the compendium prefix
-     * @param string $referenceColumn The referenced column
+     * Adds a cascading foreign key to another compendium table. Named explicitly, as the generated names exceed MySQL's
+     * 64 character limit
+     * @param string $reference The referenced table, without the compendium prefix
      */
     private function addLink(Blueprint $table, string $name, string $column, string $reference, string $referenceColumn = 'uuid'): void
     {
@@ -409,7 +404,7 @@ return new class extends Migration
         Schema::dropIfExists('dnd__compendium_opposed_check_result_effect');
         Schema::dropIfExists('dnd__compendium_opposed_check_effect');
         Schema::dropIfExists('dnd__compendium_opposed_check');
-        Schema::dropIfExists('dnd__compendium_on_saving_throw_result_effect');
+        Schema::dropIfExists('dnd__compendium_saving_throw_result_effect');
         Schema::dropIfExists('dnd__compendium_saving_throw_effect');
         Schema::dropIfExists('dnd__compendium_saving_throw');
         Schema::dropIfExists('dnd__compendium_attack_result_effect');

@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @inheritdoc
  * @property string check_uuid The uuid of the check that triggers the effect
  * @property string effect_uuid The uuid of the effect that is triggered
- * @property int result_type The result that triggers the effect. 0=failure, 1=success
+ * @property int result_type The result that triggers the effect, as one of the results below
  */
 class CheckResultEffect extends DndCompendiumModel
 {
@@ -23,6 +23,11 @@ class CheckResultEffect extends DndCompendiumModel
     protected $casts = [
         'result_type' => 'integer',
     ];
+
+    //| Results
+
+    public const int RESULT_FAILURE = 0;
+    public const int RESULT_SUCCESS = 1;
 
     //| Relationships
 

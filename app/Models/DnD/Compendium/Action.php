@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * An action that can be taken by a creature
  * @inheritdoc
  * @property string name The display name for this action
- * @property int type What kind of action it is. 0=free action, 1=action, 2=bonus action, 3=reaction, 4=legendary action
+ * @property int type What kind of action it is, as one of the types below
  * @property string description The description for this action
  */
 class Action extends DndCompendiumModel
@@ -23,6 +23,16 @@ class Action extends DndCompendiumModel
     protected $casts = [
         'type' => 'integer',
     ];
+
+    //| Types
+
+    public const int TYPE_FREE = 0;
+    public const int TYPE_ACTION = 1;
+    public const int TYPE_BONUS = 2;
+    /** Taken when its trigger happens, outside of the creature's turn */
+    public const int TYPE_REACTION = 3;
+    /** Spends the creature's legendary actions, which it regains at the start of its turn */
+    public const int TYPE_LEGENDARY = 4;
 
     //| Relationships
 

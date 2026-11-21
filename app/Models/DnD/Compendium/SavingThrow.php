@@ -35,6 +35,6 @@ class SavingThrow extends DndCompendiumModel
      * @return HasMany
      */
     public function ResultEffects(): HasMany {
-        return $this->hasMany(OnSavingThrowResultEffect::class, 'saving_throw_uuid', 'uuid');
+        return $this->hasMany(SavingThrowResultEffect::class, 'saving_throw_uuid', 'uuid');
     }
 }

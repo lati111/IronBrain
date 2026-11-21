@@ -10,12 +10,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @inheritdoc
  * @property string saving_throw_uuid The uuid of the saving throw that triggers the effect
  * @property string effect_uuid The uuid of the effect that is triggered
- * @property int result_type The result that triggers the effect. 0=failure, 1=success
+ * @property int result_type The result that triggers the effect, as one of the results below
  */
-class OnSavingThrowResultEffect extends DndCompendiumModel
+class SavingThrowResultEffect extends DndCompendiumModel
 {
     /** @inheritdoc */
-    public const string TABLE_NAME = 'dnd__compendium_on_saving_throw_result_effect';
+    public const string TABLE_NAME = 'dnd__compendium_saving_throw_result_effect';
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
 
@@ -23,6 +23,11 @@ class OnSavingThrowResultEffect extends DndCompendiumModel
     protected $casts = [
         'result_type' => 'integer',
     ];
+
+    //| Results
+
+    public const int RESULT_FAILURE = 0;
+    public const int RESULT_SUCCESS = 1;
 
     //| Relationships
 

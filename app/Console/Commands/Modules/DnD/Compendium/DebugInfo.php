@@ -93,14 +93,14 @@ class DebugInfo extends Command
 
         $healAction = new Action();
         $healAction->name = 'Heal wounds';
-        $healAction->type = 2;
+        $healAction->type = Action::TYPE_BONUS;
         $healAction->description = "The creature uses it's internal vitality to heal it's wounds";
         $healAction->save();
 
         $vitalityResource = new Resource();
         $vitalityResource->code = 'vitality';
         $vitalityResource->name = 'Vitality';
-        $vitalityResource->recharge_interval = 2;
+        $vitalityResource->recharge_interval = Resource::RECHARGE_LONG_REST;
         $vitalityResource->save();
 
         $healActionCost = new ActionCost();
