@@ -8,7 +8,7 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition
+     * give a condition. Also adds half damage on a successful save
      */
     public function up(): void
     {
@@ -41,6 +41,15 @@ return new class extends Migration
 
             $this->addLink($table, 'condition_effect_link', 'effect_uuid', 'effect');
         });
+
+        // Only a successful saving throw has this effect, which halves the damage of a failed one
+        Schema::create('dnd__compendium_half_damage_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'half_damage_effect_link', 'effect_uuid', 'effect');
+        });
     }
 
     /**
@@ -63,6 +72,7 @@ return new class extends Migration
     public function down(): void
     {
         //| Effects
+        Schema::dropIfExists('dnd__compendium_half_damage_effect');
         Schema::dropIfExists('dnd__compendium_condition_effect');
         Schema::dropIfExists('dnd__compendium_trigger_action_effect');
 

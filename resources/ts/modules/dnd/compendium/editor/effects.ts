@@ -17,6 +17,7 @@ const KIND_LABELS: Record<EffectKind, string> = {
     heal: 'Healing',
     condition: 'Condition',
     trigger: 'Trigger action',
+    half_damage: 'Half damage',
     attack: 'Attack roll',
     saving_throw: 'Saving throw',
     check: 'Check',
@@ -27,6 +28,7 @@ const KIND_LABELS: Record<EffectKind, string> = {
 const ADD_GROUPS: [string, EffectKind[]][] = [
     ['Rolls', ['attack', 'saving_throw', 'check', 'opposed_check']],
     ['Direct effect', ['damage', 'heal', 'condition', 'trigger']],
+    ['Saving throw', ['half_damage']],
 ];
 
 /** The groups damage elements are listed in. Elements in no group are listed after them, under "Other" */
@@ -93,6 +95,9 @@ const RESULTS: Record<RollKind, RollResult[]> = {
         {type: ALWAYS, label: 'Always', short: 'Either way'},
     ],
 };
+
+/** The result type of a successful saving throw, which is where half damage can be added */
+const SAVE_SUCCEEDED = '1';
 
 /**
  * How long a condition can last, by the duration the server stores. Durations with a unit last a number of them, which
@@ -217,6 +222,8 @@ function makeEffect(kind: EffectKind, context: EffectsContext): EffectNode {
             return {kind, condition: state.conditions[0] ?? '', duration: DURATIONS[0].value, duration_amount: null};
         case 'trigger':
             return {kind, action: triggerOptions(context)[0]?.actions[0]?.key ?? ''};
+        case 'half_damage':
+            return {kind};
     }
 
     // New rolls start with their usual result, such as "On a hit" for an attack, ready to fill in
@@ -250,7 +257,7 @@ function announce(element: HTMLElement): void {
  * events of its fields, it sends an "effectschange" event when effects are added, removed or moved
  */
 export function buildEffectsEditor(effects: EffectNode[], context: EffectsContext): HTMLElement {
-    const editor = buildList(effects, 1, context);
+    const editor = buildList(effects, 1, context, false);
     editor.classList.add('effects-editor');
     return editor;
 }
@@ -259,9 +266,10 @@ export function buildEffectsEditor(effects: EffectNode[], context: EffectsContex
  * Builds a list of effects with a dropdown below it to add more. Effects are added, moved and removed without redrawing
  * the list, so focus is kept
  * @param depth How deep the list is, the effects of the action itself being the first level
+ * @param isSuccessfulSave Whether the list is what happens on a successful saving throw, which can halve the damage
  */
-function buildList(effects: EffectNode[], depth: number, context: EffectsContext): HTMLElement {
-    const options = () => kindOptions(depth);
+function buildList(effects: EffectNode[], depth: number, context: EffectsContext, isSuccessfulSave: boolean): HTMLElement {
+    const options = () => kindOptions(depth, isSuccessfulSave && !effects.some((effect) => effect.kind === 'half_damage'));
     const list = create('div', 'effect-list');
     const items = create('div', 'effect-items');
 
@@ -326,10 +334,15 @@ interface AddOption {
     group?: string,
 }
 
-/** The kinds of effect that can be added to a list. Rolls are left out where they would branch too deep */
-function kindOptions(depth: number): AddOption[] {
+/**
+ * The kinds of effect that can be added to a list. Rolls are left out where they would branch too deep, and half
+ * damage outside a successful saving throw
+ * @param halvable Whether half damage can be added, which a successful saving throw can do once
+ */
+function kindOptions(depth: number, halvable: boolean): AddOption[] {
     return ADD_GROUPS.flatMap(([group, kinds]) => kinds
         .filter((kind) => !(isRoll(kind) && depth >= MAX_DEPTH))
+        .filter((kind) => kind !== 'half_damage' || halvable)
         .map((kind) => ({value: kind, label: KIND_LABELS[kind], group})));
 }
 
@@ -422,6 +435,9 @@ function buildCard(effect: EffectNode, depth: number, fresh: boolean, context: E
             break;
         case 'trigger':
             head.appendChild(buildActionSelect(effect, context));
+            break;
+        case 'half_damage':
+            head.appendChild(create('span', 'effect-note', 'of the damage of a failed save'));
             break;
         default:
             buildRoll(effect as RollEffect, depth, context, head, card);
@@ -619,7 +635,8 @@ function buildBranch(effect: RollEffect, result: RollResult, depth: number, cont
     }
     describe();
 
-    branch.append(summary, buildList(effects, depth + 1, context));
+    const isSuccessfulSave = effect.kind === 'saving_throw' && result.type === SAVE_SUCCEEDED;
+    branch.append(summary, buildList(effects, depth + 1, context, isSuccessfulSave));
     return branch;
 }
 
@@ -797,6 +814,8 @@ function describeEffect(effect: EffectNode, creature: Creature | null, siblings:
             return `${formatCode(effect.condition ?? '').toLowerCase()} ${describeDuration(effect)}`;
         case 'trigger':
             return `triggers ${actionName(effect.action, siblings) ?? 'a removed action'}`;
+        case 'half_damage':
+            return 'half as much damage';
     }
 
     const head = describeRollHead(effect as RollEffect, creature);

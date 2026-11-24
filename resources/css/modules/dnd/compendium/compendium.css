@@ -733,6 +733,12 @@
 .effect-heal { --effect-color: rgb(21 128 61); }
 .effect-trigger { --effect-color: rgb(109 40 217); }
 .effect-condition { --effect-color: rgb(180 83 9); }
+.effect-half_damage { --effect-color: rgb(185 28 28); }
+
+.effect-note {
+    font-size: 0.875rem;
+    color: rgb(107 114 128);
+}
 
 .effect-attack,
 .effect-saving_throw,

@@ -28,7 +28,7 @@ export interface CreatureTemplate {
 /** The rolls an effect can make */
 export type RollKind = 'attack' | 'saving_throw' | 'check' | 'opposed_check';
 
-export type EffectKind = 'damage' | 'heal' | 'condition' | 'trigger' | RollKind;
+export type EffectKind = 'damage' | 'heal' | 'condition' | 'trigger' | 'half_damage' | RollKind;
 
 /**
  * Something an action does: damage, healing, a condition, triggering another action, or a roll. A roll has effects of

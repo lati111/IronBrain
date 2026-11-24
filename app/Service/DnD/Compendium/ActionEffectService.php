@@ -15,6 +15,7 @@ use App\Models\DnD\Compendium\CheckResultEffect;
 use App\Models\DnD\Compendium\ConditionEffect;
 use App\Models\DnD\Compendium\DamageEffect;
 use App\Models\DnD\Compendium\Effect;
+use App\Models\DnD\Compendium\HalfDamageEffect;
 use App\Models\DnD\Compendium\HealEffect;
 use App\Models\DnD\Compendium\OpposedCheck;
 use App\Models\DnD\Compendium\OpposedCheckEffect;
@@ -28,7 +29,7 @@ use App\Models\DnD\Compendium\TriggerActionEffect;
  * Stores and describes what an action does, as a tree of effects. An effect deals damage, heals, gives a condition,
  * triggers another action, or makes a roll (an attack roll, saving throw, check or opposed check). A roll has effects of
  * its own for each of its results, which can be rolls in turn, so a hit can force a saving throw that poisons the target
- * on a failure
+ * on a failure. A successful saving throw can also halve the damage of a failed one
  */
 class ActionEffectService
 {
@@ -36,6 +37,11 @@ class ActionEffectService
     public const string HEAL = 'heal';
     public const string CONDITION = 'condition';
     public const string TRIGGER = 'trigger';
+    /** Halves the damage of a failed saving throw, which only a successful one can do */
+    public const string HALF_DAMAGE = 'half_damage';
+
+    /** The kind of roll a saving throw is */
+    private const string SAVING_THROW = 'saving_throw';
 
     /** The result type of the effects of a roll that happen whatever its result */
     public const int ALWAYS = -1;
@@ -120,10 +126,10 @@ class ActionEffectService
     public function validate(mixed $effects, callable $isAction): ?string
     {
         $count = 0;
-        return $this->validateList($effects, $isAction, 1, $count);
+        return $this->validateList($effects, $isAction, false, 1, $count);
     }
 
-    private function validateList(mixed $effects, callable $isAction, int $depth, int &$count): ?string
+    private function validateList(mixed $effects, callable $isAction, bool $isSaved, int $depth, int &$count): ?string
     {
         if ($effects === null) {
             return null;
@@ -135,11 +141,17 @@ class ActionEffectService
             return 'Effects can branch at most ' . self::MAX_DEPTH . ' levels deep';
         }
 
+        // Halving the damage twice would read as a quarter, which isn't what it does
+        $halves = array_filter($effects, fn (mixed $effect) => is_array($effect) && ($effect['kind'] ?? null) === self::HALF_DAMAGE);
+        if (count($halves) > 1) {
+            return 'A successful saving throw can only halve the damage once';
+        }
+
         foreach ($effects as $effect) {
             if (++$count > self::MAX_EFFECTS) {
                 return 'An action can have at most ' . self::MAX_EFFECTS . ' effects';
             }
-            $error = $this->validateEffect($effect, $isAction, $depth, $count);
+            $error = $this->validateEffect($effect, $isAction, $isSaved, $depth, $count);
             if ($error !== null) {
                 return $error;
             }
@@ -148,7 +160,7 @@ class ActionEffectService
         return null;
     }
 
-    private function validateEffect(mixed $effect, callable $isAction, int $depth, int &$count): ?string
+    private function validateEffect(mixed $effect, callable $isAction, bool $isSaved, int $depth, int &$count): ?string
     {
         if (!is_array($effect)) {
             return 'Every effect must be an object';
@@ -180,6 +192,10 @@ class ActionEffectService
             return is_string($action) && $isAction($action) ? null : 'A triggered action must be an existing action';
         }
 
+        if ($kind === self::HALF_DAMAGE) {
+            return $isSaved ? null : 'Half damage can only be an effect of a successful saving throw';
+        }
+
         $config = is_string($kind) ? self::ROLLS[$kind] ?? null : null;
         if ($config === null) {
             return 'Unknown kind of effect';
@@ -200,7 +216,8 @@ class ActionEffectService
             if (!array_key_exists((int) $type, $config['results'])) {
                 return 'Unknown result of a roll';
             }
-            if (($error = $this->validateList($effects, $isAction, $depth + 1, $count)) !== null) {
+            $saved = $kind === self::SAVING_THROW && (int) $type === SavingThrowResultEffect::RESULT_SUCCESS;
+            if (($error = $this->validateList($effects, $isAction, $saved, $depth + 1, $count)) !== null) {
                 return $error;
             }
         }
@@ -329,6 +346,10 @@ class ActionEffectService
             $trigger->effect_uuid = $effect->uuid;
             $trigger->action_uuid = $actions[$data['action']] ?? $data['action'];
             $trigger->save();
+        } elseif ($kind === self::HALF_DAMAGE) {
+            $half = new HalfDamageEffect();
+            $half->effect_uuid = $effect->uuid;
+            $half->save();
         } else {
             $this->createRoll($action, $effect, $kind, $data, $actions);
         }
@@ -425,6 +446,9 @@ class ActionEffectService
         }
         foreach (TriggerActionEffect::whereIn('effect_uuid', $uuids)->get() as $trigger) {
             $nodes[$trigger->effect_uuid] = ['kind' => self::TRIGGER, 'action' => $trigger->action_uuid];
+        }
+        foreach (HalfDamageEffect::whereIn('effect_uuid', $uuids)->pluck('effect_uuid') as $uuid) {
+            $nodes[$uuid] = ['kind' => self::HALF_DAMAGE];
         }
 
         $next = [];
