@@ -89,15 +89,17 @@ class CompendiumTrait extends DndCompendiumModel
     /**
      * Add a resource to the trait
      * @param Resource $resource The resource to add
-     * @param string $formula The formula to determine the resource cap
+     * @param string $formula The formula to determine the resource cap, or how much it is increased by
+     * @param bool $increase Whether the trait adds to the resource as given by another trait, rather than giving it
      * @return ResourceTrait The created link table
      */
-    public function addResource(Resource $resource, string $formula): ResourceTrait
+    public function addResource(Resource $resource, string $formula, bool $increase = false): ResourceTrait
     {
         $trait = new ResourceTrait();
         $trait->trait_uuid = $this->uuid;
         $trait->resource_uuid = $resource->uuid;
         $trait->cap_formula = $formula;
+        $trait->is_increase = $increase;
         $trait->save();
 
         return $trait;

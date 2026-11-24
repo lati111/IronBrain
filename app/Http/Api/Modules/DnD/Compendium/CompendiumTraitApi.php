@@ -81,6 +81,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             'resources.*.name' => 'required|string|max:64',
             'resources.*.cap_formula' => 'required|string|max:255',
             'resources.*.recharge_interval' => 'required|integer|min:0|max:3',
+            'resources.*.increase' => 'boolean',
             'actions' => 'present|array|max:50',
             'actions.*.uuid' => 'nullable|uuid',
             'actions.*.name' => 'required|string|max:64',
@@ -126,6 +127,20 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             }
         }
 
+        // Increases can only be for resources that exist, or that the trait itself gives
+        $given = [];
+        foreach ($request->input('resources') as $resource) {
+            if (empty($resource['increase'])) {
+                $given[] = $this->makeCode($resource['name']);
+            }
+        }
+        $exists = fn (string $code) => in_array($code, $given, true) || Resource::where('code', $code)->exists();
+        foreach ($request->input('resources') as $resource) {
+            if (!empty($resource['increase']) && !$exists($this->makeCode($resource['name']))) {
+                return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "There is no resource called {$resource['name']} to increase");
+            }
+        }
+
         DB::transaction(function () use ($request, $trait) {
             $trait->name = trim($request->get('name'));
             $trait->description = trim((string) $request->get('description'));
@@ -164,9 +179,21 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         }
 
         ResourceTrait::where('trait_uuid', $trait->uuid)->delete();
-        foreach ($request->input('resources') as $entry) {
+        // Resources the trait gives go first, so it can increase a resource it gives itself
+        $entries = collect($request->input('resources'))->sortBy(fn (array $entry) => !empty($entry['increase']));
+        foreach ($entries as $entry) {
+            $code = $this->makeCode($entry['name']);
+            if (!empty($entry['increase'])) {
+                // An increase leaves the resource as the trait that gives it has it
+                $resource = Resource::where('code', $code)->first();
+                if ($resource !== null) {
+                    $trait->addResource($resource, trim($entry['cap_formula']), true);
+                }
+                continue;
+            }
+
             // Resources are shared by their code, so a trait that names an existing one gets that one
-            $resource = Resource::firstOrNew(['code' => $this->makeCode($entry['name'])]);
+            $resource = Resource::firstOrNew(['code' => $code]);
             $resource->name = trim($entry['name']);
             $resource->recharge_interval = (int) $entry['recharge_interval'];
             $resource->save();

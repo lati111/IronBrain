@@ -8,7 +8,7 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds half damage on a successful save
+     * give a condition. Also adds resource increases and half damage on a successful save
      */
     public function up(): void
     {
@@ -50,6 +50,12 @@ return new class extends Migration
 
             $this->addLink($table, 'half_damage_effect_link', 'effect_uuid', 'effect');
         });
+
+        //| Traits
+        Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
+            // Adds to a resource another trait gives, rather than giving the resource itself
+            $table->boolean('is_increase')->default(false)->after('cap_formula');
+        });
     }
 
     /**
@@ -71,6 +77,11 @@ return new class extends Migration
      */
     public function down(): void
     {
+        //| Traits
+        Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
+            $table->dropColumn('is_increase');
+        });
+
         //| Effects
         Schema::dropIfExists('dnd__compendium_half_damage_effect');
         Schema::dropIfExists('dnd__compendium_condition_effect');

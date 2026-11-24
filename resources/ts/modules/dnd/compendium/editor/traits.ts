@@ -1,11 +1,12 @@
 import {openModal} from "../../../../components/modal";
-import {Action, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait} from "./state";
+import {Action, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait, TraitResource} from "./state";
 import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
 import {create, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
+import {codeOfResource, knownResources} from "./resources";
 
 /**
  * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can be edited in
@@ -27,6 +28,12 @@ const RECHARGE_INTERVALS: SelectOption[] = [
     [1, 'Short rest'],
     [2, 'Long rest'],
     [3, 'Dawn'],
+];
+
+/** Whether a resource row gives a resource of its own or increases one another trait gives */
+const RESOURCE_MODES: SelectOption[] = [
+    [0, 'Gives'],
+    [1, 'Increases'],
 ];
 
 /** Skills that can be given proficiency in, offered as suggestions as any code is allowed */
@@ -61,7 +68,7 @@ interface TraitDraft {
     stats: {stat: string, formula: string}[],
     rolls: {roll_type: string, formula: string}[],
     proficiencies: {skill: string, level: number}[],
-    resources: {name: string, cap_formula: string, recharge_interval: number}[],
+    resources: TraitResource[],
     actions: ActionDraft[],
     resistances: Resistance[],
 }
@@ -256,8 +263,12 @@ function buildPreview(trait: Trait): HTMLElement[] {
 function describeGrants(trait: Trait, creature: Creature | null): [string, string[]][] {
     const describeProficiency = (proficiency: {skill: string, level: number}) =>
         `${formatCode(proficiency.skill)} (${optionLabel(PROFICIENCY_LEVELS, proficiency.level).toLowerCase()})`;
-    const describeResource = (resource: {name: string, cap_formula: string, recharge_interval: number}) =>
-        `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${optionLabel(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`;
+    const describeResource = (resource: TraitResource) => {
+        const cap = describeFormula(resource.cap_formula, creature);
+        return resource.increase
+            ? `${resource.name} increased by ${cap}`
+            : `${resource.name} (${cap}, ${optionLabel(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`;
+    };
 
     return [
         ['Resistances', trait.resistances.map(describeEffect)],
@@ -297,7 +308,7 @@ function toDraft(trait: Trait): TraitDraft {
         stats: trait.stats.map((stat) => ({...stat})),
         rolls: trait.rolls.map((roll) => ({...roll})),
         proficiencies: trait.proficiencies.map((proficiency) => ({...proficiency})),
-        resources: trait.resources.map((resource) => ({...resource})),
+        resources: trait.resources.map((resource) => ({...resource, increase: resource.increase ?? false})),
         actions: trait.actions.map(toActionDraft),
         resistances: trait.resistances.map((resistance) => ({...resistance})),
     };
@@ -422,8 +433,8 @@ function buildSections(draft: TraitDraft): FormSection[] {
             () => ({roll_type: '', formula: ''}),
             (roll, remove) => buildFormulaRow(roll, 'roll_type', 'Roll type', remove)),
         buildSection('Resources', draft.resources, '+ Resource',
-            () => ({name: '', cap_formula: '', recharge_interval: 2}),
-            (resource, remove) => buildResourceRow(resource, remove)),
+            () => ({name: '', cap_formula: '', recharge_interval: 2, increase: false}),
+            (resource, remove) => buildResourceRow(resource, draft, remove)),
         buildSection('Actions', draft.actions, '+ Action',
             newAction,
             (action, remove) => buildActionRow(action, draft, remove)),
@@ -537,19 +548,92 @@ function buildProficiencyRow(proficiency: {skill: string, level: number}, remove
     return row;
 }
 
-function buildResourceRow(resource: {name: string, cap_formula: string, recharge_interval: number},
-                          remove: () => void): HTMLElement {
-    const cap = createTextInput(resource.cap_formula, 'Resource cap', (value) => resource.cap_formula = value);
-    attachAutofill(cap, true);
+/**
+ * A select of the resources traits give, by their code, including those of the trait being edited. The options are
+ * filled in again when it is opened, so resources named since show up
+ */
+function buildResourceSelect(code: string, draft: TraitDraft,
+                             onChange: (code: string, name: string) => void): HTMLSelectElement {
+    const select = create('select', 'resource-select');
+    select.required = true;
+
+    const fill = () => {
+        const known = knownResources(draft.resources);
+        const chosen = select.value || code;
+        const placeholder = create('option', '', known.size === 0 ? 'No resources yet' : 'Resource...');
+        placeholder.value = '';
+        placeholder.disabled = true;
+        const options = [...known].map(([value, name]) => {
+            const option = create('option', '', name);
+            option.value = value;
+            return option;
+        });
+        // A resource that no trait gives any more stays chosen, so it isn't lost without notice
+        if (chosen !== '' && !known.has(chosen)) {
+            const option = create('option', '', `${chosen} (not given by any trait)`);
+            option.value = chosen;
+            options.unshift(option);
+        }
+        select.replaceChildren(placeholder, ...options);
+        select.value = chosen;
+    };
+    fill();
+    select.addEventListener('focus', fill);
+    select.addEventListener('mousedown', fill);
+    select.addEventListener('change', () => onChange(select.value, select.selectedOptions[0]?.textContent ?? ''));
+    return select;
+}
+
+/**
+ * A resource the trait gives, with its name, cap and when it recharges, or a resource given by another trait that it
+ * increases by an amount
+ */
+function buildResourceRow(resource: TraitResource, draft: TraitDraft, remove: () => void): HTMLElement {
+    const fields = create('div', 'contents');
+    const renderFields = () => {
+        fields.replaceChildren(...(resource.increase ? buildIncreaseFields(resource, draft) : buildGiveFields(resource)));
+    };
+
+    const mode = createNumberSelect(RESOURCE_MODES, Number(resource.increase), (value) => {
+        resource.increase = value === 1;
+        // An increase picks a resource rather than naming one, so what was typed doesn't carry over
+        resource.name = '';
+        delete resource.code;
+        renderFields();
+    });
+    mode.title = 'Give a resource of its own, or increase a resource another trait gives';
+    mode.classList.add('resource-mode');
+    renderFields();
 
     const row = create('div', 'template-resistance');
-    row.append(
-        createTextInput(resource.name, 'Name', (value) => resource.name = value, 64),
-        cap,
-        createNumberSelect(RECHARGE_INTERVALS, resource.recharge_interval, (value) => resource.recharge_interval = value),
-        createRemoveButton(remove),
-    );
+    row.dataset.dusk = 'resource-row';
+    row.append(mode, fields, createRemoveButton(remove));
     return row;
+}
+
+function buildGiveFields(resource: TraitResource): HTMLElement[] {
+    const name = createTextInput(resource.name, 'Name', (value) => {
+        resource.name = value;
+        delete resource.code;
+    }, 64);
+    const cap = createTextInput(resource.cap_formula, 'Resource cap', (value) => resource.cap_formula = value);
+    attachAutofill(cap, true);
+    const interval = createNumberSelect(RECHARGE_INTERVALS, resource.recharge_interval,
+        (value) => resource.recharge_interval = value);
+    return [name, cap, interval];
+}
+
+function buildIncreaseFields(resource: TraitResource, draft: TraitDraft): HTMLElement[] {
+    const amount = createTextInput(resource.cap_formula, 'Amount', (value) => resource.cap_formula = value);
+    amount.title = 'How much the resource is increased by';
+    attachAutofill(amount, true);
+
+    const code = resource.name.trim() === '' ? '' : codeOfResource(resource);
+    const chosen = buildResourceSelect(code, draft, (value, name) => {
+        resource.code = value;
+        resource.name = name;
+    });
+    return [chosen, create('span', 'text-gray-500 text-sm', 'by'), amount];
 }
 
 function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => void): HTMLElement {

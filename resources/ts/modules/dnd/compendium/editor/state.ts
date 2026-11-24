@@ -70,6 +70,22 @@ export interface Action {
     effects: EffectNode[],
 }
 
+/**
+ * A resource a trait gives, or a resource given by another trait that it increases. Resources are shared by their code,
+ * so traits that give a resource of the same name give the same resource, and their caps are added together
+ */
+export interface TraitResource {
+    /** Made from the name by the server, so a resource that isn't saved yet has none */
+    code?: string,
+    name: string,
+    /** What the cap comes to, or how much it is increased by */
+    cap_formula: string,
+    /** 0 = never, 1 = short rest, 2 = long rest, 3 = dawn. Belongs to the resource, so an increase leaves it as it is */
+    recharge_interval: number,
+    /** Whether it increases a resource given by another trait, which does nothing for creatures without that trait */
+    increase: boolean,
+}
+
 export interface Trait {
     uuid: string,
     name: string,
@@ -79,8 +95,7 @@ export interface Trait {
     /** 0.5 for half proficient, 1 for proficient and 2 for expertise */
     proficiencies: {skill: string, level: number}[],
     actions: Action[],
-    /** The recharge interval is 0 = never, 1 = short rest, 2 = long rest, 3 = dawn */
-    resources: {name: string, cap_formula: string, recharge_interval: number}[],
+    resources: TraitResource[],
     resistances: Resistance[],
 }
 

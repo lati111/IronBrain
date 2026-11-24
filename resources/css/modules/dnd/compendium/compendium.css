@@ -442,6 +442,11 @@
     min-width: 0;
 }
 
+.resource-select {
+    flex: 1;
+    min-width: 0;
+}
+
 .template-resistance input[type="number"] {
     width: 4.5rem;
 }

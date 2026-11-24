@@ -7,6 +7,7 @@ import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
 import {create, formatCode} from "./dom";
 import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
+import {capFormula, creatureResources} from "./resources";
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -106,7 +107,6 @@ function describeProficiency(level: number): string {
 export function renderFeatures(container: HTMLElement, creature: Creature): void {
     const proficiencies: Granted[] = [];
     const modifiers: Granted[] = [];
-    const resources: Granted[] = [];
     const traits: {name: string, description: string}[] = [];
     const actions: GrantedAction[] = [];
 
@@ -127,12 +127,17 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         for (const {roll_type, formula} of trait.rolls) {
             modifiers.push({text: `${formatCode(roll_type)} rolls ${describeFormula(formula, creature)}`, source});
         }
-        for (const {name, cap_formula, recharge_interval} of trait.resources) {
-            const recharge = RECHARGE_LABELS[recharge_interval] ?? 'recharges';
-            resources.push({text: `${name} (${describeFormula(cap_formula, creature)}, ${recharge})`, source});
-        }
         actions.push(...trait.actions.map((action) => ({action, source})));
     }
+
+    // Resources given by several traits, or increased by them, are listed once with their caps added up
+    const resources: Granted[] = [...creatureResources(creature).values()].map((resource) => {
+        const recharge = RECHARGE_LABELS[resource.recharge_interval] ?? 'recharges';
+        return {
+            text: `${resource.name} (${describeFormula(capFormula(resource), creature)}, ${recharge})`,
+            source: resource.parts.map((part) => part.increase ? `${part.source} (increase)` : part.source).join(', '),
+        };
+    });
 
     container.replaceChildren();
 

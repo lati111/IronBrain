@@ -147,9 +147,11 @@ class CompendiumStateService
                 'resources' => $resources->get($trait->uuid, collect())
                     ->filter(fn (ResourceTrait $link) => $link->Resource !== null)
                     ->map(fn (ResourceTrait $link) => [
+                        'code' => $link->Resource->code,
                         'name' => $link->Resource->name,
                         'cap_formula' => $link->cap_formula,
                         'recharge_interval' => (int) $link->Resource->recharge_interval,
+                        'increase' => (bool) $link->is_increase,
                     ])
                     ->values()->all(),
                 'resistances' => $this->describeResistances($resistances->get($trait->uuid, collect())),
