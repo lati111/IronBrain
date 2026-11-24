@@ -143,6 +143,11 @@ class CompendiumStateService
                         'name' => $link->Action->name,
                         'type' => (int) $link->Action->type,
                         'description' => $link->Action->description,
+                        'limit_type' => (int) $link->Action->limit_type,
+                        'limit_uses' => $link->Action->limit_uses,
+                        'recharge_min' => $link->Action->recharge_min,
+                        'recharge_max' => $link->Action->recharge_max,
+                        'recharge_die' => $link->Action->recharge_die,
                         'effects' => $effects[$link->Action->uuid] ?? [],
                         'costs' => $costs->get($link->Action->uuid, collect())
                             ->filter(fn (ActionCost $cost) => $cost->Resource !== null)

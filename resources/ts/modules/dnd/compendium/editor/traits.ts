@@ -7,6 +7,7 @@ import {describeEffect, buildResistanceRow} from "./templates";
 import {create, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
 import {codeOfResource, describeCosts, knownResources} from "./resources";
+import {buildUsageEditor, copyUsage, describeUsage, Usage} from "./usage";
 
 /**
  * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can be edited in
@@ -50,7 +51,7 @@ const PROFICIENCY_LEVELS: SelectOption[] = [
 ];
 
 /** An action of a trait being edited, which has no uuid until it is saved */
-interface ActionDraft {
+interface ActionDraft extends Usage {
     /** What effects refer to the action by: its uuid, or a made up key until it has one */
     key: string,
     uuid: string | null,
@@ -282,11 +283,12 @@ function describeGrants(trait: Trait, creature: Creature | null): [string, strin
     ];
 }
 
-/** An action as a statblock writes it: its name, what kind of action it is and its costs */
+/** An action as a statblock writes it: its name, what kind of action it is, how often it can be used and its costs */
 function buildActionPreview(action: Action, creature: Creature | null): HTMLElement {
     const costs = describeCosts(action, creature);
     const notes = [
         optionLabel(ACTION_TYPES, action.type).toLowerCase(),
+        describeUsage(action, creature),
         costs === '' ? '' : `costs ${costs}`,
     ].filter((note) => note !== '');
     const about = create('span', 'text-gray-500');
@@ -328,6 +330,7 @@ function toActionDraft(action: Action): ActionDraft {
         name: action.name,
         type: action.type,
         description: action.description,
+        ...copyUsage(action),
         effects: copyEffects(action.effects),
         costs: (action.costs ?? []).map((cost) => ({...cost})),
     };
@@ -340,6 +343,7 @@ function newAction(): ActionDraft {
         name: '',
         type: 1,
         description: '',
+        ...copyUsage({}),
         effects: [],
         costs: [],
     };
@@ -656,6 +660,7 @@ function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => vo
     const row = create('div', 'trait-action');
     row.append(
         top,
+        buildUsageEditor(action),
         buildDescriptionInput(action.description, 2, (value) => action.description = value),
         buildCostsEditor(action, draft),
         buildEffectsFold(action, draft),

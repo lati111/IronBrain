@@ -8,6 +8,7 @@ import {create, formatCode} from "./dom";
 import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
 import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
+import {describeUsage} from "./usage";
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -176,7 +177,9 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
 
 function createActionEntry({action, source}: GrantedAction, creature: Creature): HTMLElement {
     const costs = describeCosts(action, creature);
-    const name = costs === '' ? action.name : `${action.name} (costs ${costs})`;
+    const notes = [describeUsage(action, creature), costs === '' ? '' : `costs ${costs}`]
+        .filter((note) => note !== '');
+    const name = notes.length === 0 ? action.name : `${action.name} (${notes.join(', ')})`;
 
     // A written description says it all, so what is read out from the effects is only shown without one
     let description = fillDescription(action.description ?? '', creature).trim();

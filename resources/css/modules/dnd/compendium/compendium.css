@@ -486,6 +486,23 @@
     border-bottom: 1px dashed rgb(229 231 235);
 }
 
+.action-usage,
+.action-usage-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+}
+
+.action-usage-uses {
+    width: 10rem;
+}
+
+.action-usage-number {
+    width: 3.5rem;
+}
+
 .template-remove {
     width: 1.5rem;
     height: 1.5rem;

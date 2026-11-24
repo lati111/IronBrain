@@ -11,6 +11,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name for this action
  * @property int type What kind of action it is, as one of the types below
  * @property string description The description for this action
+ * @property int limit_type How often the action can be used, as one of the limits below
+ * @property string|null limit_uses How many times it can be used per rest, as a formula, for limits per rest
+ * @property int|null recharge_min The lowest roll of the die that recharges the action, for actions that recharge
+ * @property int|null recharge_max The highest roll of the die that recharges the action, for actions that recharge
+ * @property int|null recharge_die The sides of the die rolled to recharge the action, such as 6 for a d6
  */
 class Action extends DndCompendiumModel
 {
@@ -22,6 +27,10 @@ class Action extends DndCompendiumModel
     /** @inheritdoc */
     protected $casts = [
         'type' => 'integer',
+        'limit_type' => 'integer',
+        'recharge_min' => 'integer',
+        'recharge_max' => 'integer',
+        'recharge_die' => 'integer',
     ];
 
     //| Types
@@ -33,6 +42,20 @@ class Action extends DndCompendiumModel
     public const int TYPE_REACTION = 3;
     /** Spends the creature's legendary actions, which it regains at the start of its turn */
     public const int TYPE_LEGENDARY = 4;
+
+    //| Limits
+
+    /** The action can be used as often as the creature likes */
+    public const int LIMIT_NONE = 0;
+    /** The action can be used a number of times, and comes back on a short or long rest */
+    public const int LIMIT_SHORT_REST = 1;
+    /** The action can be used a number of times, and comes back on a long rest */
+    public const int LIMIT_LONG_REST = 2;
+    /** The action can be used once, and comes back when a roll at the start of the creature's turn is high enough */
+    public const int LIMIT_RECHARGE = 3;
+
+    /** The dice that can be rolled to recharge an action */
+    public const array RECHARGE_DICE = [2, 4, 6, 8, 10, 12, 20, 100];
 
     //| Relationships
 

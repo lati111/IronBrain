@@ -8,7 +8,7 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds resource increases and half damage on a successful save
+     * give a condition. Also adds resource increases, usage limits and half damage on a successful save
      */
     public function up(): void
     {
@@ -51,6 +51,18 @@ return new class extends Migration
             $this->addLink($table, 'half_damage_effect_link', 'effect_uuid', 'effect');
         });
 
+        //| Actions
+        Schema::table('dnd__compendium_action', function (Blueprint $table) {
+            // One of the limits of the action model
+            $table->unsignedTinyInteger('limit_type')->default(0)->after('description');
+            // A formula, for limits per rest
+            $table->string('limit_uses')->nullable()->after('limit_type');
+            // Recharges when a roll of the die lands between min and max, for actions that recharge
+            $table->unsignedTinyInteger('recharge_min')->nullable()->after('limit_uses');
+            $table->unsignedTinyInteger('recharge_max')->nullable()->after('recharge_min');
+            $table->unsignedTinyInteger('recharge_die')->nullable()->after('recharge_max');
+        });
+
         //| Traits
         Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
             // Adds to a resource another trait gives, rather than giving the resource itself
@@ -80,6 +92,11 @@ return new class extends Migration
         //| Traits
         Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
             $table->dropColumn('is_increase');
+        });
+
+        //| Actions
+        Schema::table('dnd__compendium_action', function (Blueprint $table) {
+            $table->dropColumn(['limit_type', 'limit_uses', 'recharge_min', 'recharge_max', 'recharge_die']);
         });
 
         //| Effects

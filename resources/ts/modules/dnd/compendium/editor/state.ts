@@ -67,6 +67,14 @@ export interface Action {
     /** 0 = free action, 1 = action, 2 = bonus action, 3 = reaction, 4 = legendary action */
     type: number,
     description: string,
+    /** How often it can be used: 0 = unlimited, 1 = per short rest, 2 = per long rest, 3 = recharges on a roll */
+    limit_type: number,
+    /** How many times it can be used per rest, as a formula, for limits per rest */
+    limit_uses: string | null,
+    /** The range of the die that recharges it, and the sides of that die, for actions that recharge */
+    recharge_min: number | null,
+    recharge_max: number | null,
+    recharge_die: number | null,
     effects: EffectNode[],
     /** The resources it spends, without which it can't be used */
     costs: Cost[],

@@ -88,6 +88,11 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             'actions.*.name' => 'required|string|max:64',
             'actions.*.type' => 'required|integer|min:0|max:4',
             'actions.*.description' => 'nullable|string|max:5000',
+            'actions.*.limit_type' => 'nullable|integer|min:0|max:3',
+            'actions.*.limit_uses' => 'nullable|string|max:255',
+            'actions.*.recharge_min' => 'nullable|integer|min:1|max:100',
+            'actions.*.recharge_max' => 'nullable|integer|min:1|max:100',
+            'actions.*.recharge_die' => ['nullable', 'integer', Rule::in(Action::RECHARGE_DICE)],
             // What the action is called by when another action triggers it, which new actions have no uuid for yet
             'actions.*.key' => 'nullable|string|max:64',
             'actions.*.effects' => 'nullable|array',
@@ -103,6 +108,12 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         // Effects branch as deep as they are made to, so they are checked by hand
         $keys = $this->actionKeys($request->input('actions'));
         $isAction = fn (string $key) => isset($keys[$key]) || Action::where('uuid', $key)->exists();
+        foreach ($request->input('actions') as $entry) {
+            $message = $this->validateLimit($entry);
+            if ($message !== null) {
+                return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "{$entry['name']}: $message");
+            }
+        }
         foreach ($request->input('actions') as $entry) {
             $message = $this->effectService->validate($entry['effects'] ?? [], $isAction);
             if ($message !== null) {
@@ -250,6 +261,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             $action->name = trim($entry['name']);
             $action->type = (int) $entry['type'];
             $action->description = trim((string) ($entry['description'] ?? ''));
+            $this->applyLimit($action, $entry);
             $action->save();
 
             $saved[$index] = $action;
@@ -298,5 +310,50 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             $cost->cost_formula = trim($entry['formula']);
             $cost->save();
         }
+    }
+
+    /**
+     * Checks how often an action can be used: limits per rest need a number of uses, and the range that recharges an
+     * action needs to be on the die
+     * @param array $entry The action as given in the request
+     * @return string|null What is wrong, or null when nothing is
+     */
+    private function validateLimit(array $entry): ?string
+    {
+        $type = (int) ($entry['limit_type'] ?? Action::LIMIT_NONE);
+        if ($type === Action::LIMIT_SHORT_REST || $type === Action::LIMIT_LONG_REST) {
+            if (trim((string) ($entry['limit_uses'] ?? '')) === '') {
+                return 'actions limited per rest need a number of uses';
+            }
+        } elseif ($type === Action::LIMIT_RECHARGE) {
+            $die = (int) ($entry['recharge_die'] ?? 0);
+            $min = (int) ($entry['recharge_min'] ?? 0);
+            $max = (int) ($entry['recharge_max'] ?? 0);
+            if ($die === 0 || $min === 0 || $max === 0) {
+                return 'actions that recharge need a range and a die';
+            }
+            if ($min > $max || $max > $die) {
+                return "the recharge range needs to go from low to high and fit on a d$die";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Sets how often an action can be used, leaving out what doesn't apply to the kind of limit
+     * @param Action $action The action to set it on
+     * @param array $entry The action as given in the request
+     */
+    private function applyLimit(Action $action, array $entry): void
+    {
+        $type = (int) ($entry['limit_type'] ?? Action::LIMIT_NONE);
+        $perRest = $type === Action::LIMIT_SHORT_REST || $type === Action::LIMIT_LONG_REST;
+        $recharge = $type === Action::LIMIT_RECHARGE;
+
+        $action->limit_type = $type;
+        $action->limit_uses = $perRest ? trim((string) $entry['limit_uses']) : null;
+        $action->recharge_min = $recharge ? (int) $entry['recharge_min'] : null;
+        $action->recharge_max = $recharge ? (int) $entry['recharge_max'] : null;
+        $action->recharge_die = $recharge ? (int) $entry['recharge_die'] : null;
     }
 }
