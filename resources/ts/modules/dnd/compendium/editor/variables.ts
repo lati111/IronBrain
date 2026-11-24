@@ -1,4 +1,5 @@
 import {Creature, state} from "./state";
+import {create} from "./dom";
 
 /**
  * Variables in the formulas and descriptions of traits, written between angle brackets such as <CON+PROF>. They take
@@ -91,7 +92,44 @@ function format(value: number): string {
     return String(Math.round(value * 100) / 100);
 }
 
-/** Fills in the variables of a description, so "<CON+PROF> charges" becomes "4 (CON+PROF) charges" */
+//| Calculated values
+
+/**
+ * Calculated values are marked in the text they are part of, with the formula behind them, so the text can still be
+ * put together as a string. richText turns the marks into bold values that show their formula when hovered
+ */
+const CALC_START = String.fromCharCode(0xE000);
+const CALC_SPLIT = String.fromCharCode(0xE001);
+const CALC_END = String.fromCharCode(0xE002);
+const CALCULATED = new RegExp(`${CALC_START}([^${CALC_SPLIT}]*)${CALC_SPLIT}([^${CALC_END}]*)${CALC_END}`, 'g');
+
+/** Marks a value as calculated from a formula */
+function calculated(value: string, formula: string): string {
+    return `${CALC_START}${value}${CALC_SPLIT}${formula}${CALC_END}`;
+}
+
+/** Turns text with calculated values into nodes, the values bold with their formula shown when hovered */
+export function richText(text: string): (string | Node)[] {
+    const nodes: (string | Node)[] = [];
+    let last = 0;
+    for (const match of text.matchAll(CALCULATED)) {
+        if (match.index! > last) nodes.push(text.slice(last, match.index));
+
+        const value = create('strong', 'calculated', match[1]);
+        value.title = match[2];
+        nodes.push(value);
+        last = match.index! + match[0].length;
+    }
+    if (last < text.length) nodes.push(text.slice(last));
+    return nodes;
+}
+
+/** Gets text with calculated values as plain text, showing only the values */
+export function plainText(text: string): string {
+    return text.replace(CALCULATED, '$1');
+}
+
+/** Fills in the variables of a description, so "<CON+PROF> charges" becomes "4 charges" with the 4 marked calculated */
 export function fillDescription(text: string, creature: Creature | null): string {
     if (creature === null) return text;
 
@@ -103,11 +141,11 @@ export function fillDescription(text: string, creature: Creature | null): string
         if (value === null) return token;
 
         const plain = /^\s*\d+(\.\d+)?\s*$/.test(expression);
-        return plain ? format(value) : `${format(value)} (${expression.trim()})`;
+        return plain ? format(value) : calculated(format(value), expression.trim());
     });
 }
 
-/** Describes a formula with what it comes to, so "<CON>+<PROF>" becomes "4 (CON+PROF)" */
+/** Describes a formula by what it comes to, so "<CON>+<PROF>" becomes 4, calculated from CON+PROF */
 export function describeFormula(formula: string, creature: Creature | null): string {
     const written = formula.replace(/[<>]/g, '').trim();
     if (creature === null) return formula;
@@ -117,13 +155,15 @@ export function describeFormula(formula: string, creature: Creature | null): str
 
     // A formula that starts with a plus adds something, which the sign shows
     const sign = written.startsWith('+') && value >= 0 ? '+' : '';
-    return `${sign}${format(value)} (${written})`;
+    return calculated(`${sign}${format(value)}`, written);
 }
 
 //| Autofill
 
 /** What is being typed as a variable ahead of the caret: the fragment of the name, and where it starts */
 const TYPING = /<[^<>]*?([A-Za-z_]*)$/;
+/** In formulas variables need no brackets, so any word is one. A letter after a digit is a die, such as the d in 2d6 */
+const TYPING_FORMULA = /(?:^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z_0-9]*)$/;
 const MAX_OPTIONS = 8;
 
 let options: HTMLUListElement | null = null;
@@ -137,8 +177,14 @@ function getOptions(): HTMLUListElement {
     return options;
 }
 
-/** Suggests variables while one is being typed after a "<" in the field, completed with Enter or Tab */
-export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement): void {
+/**
+ * Suggests variables while one is being typed, completed with Enter or Tab. In text, variables are typed after a "<".
+ * In formulas, which are all numbers and variables, any word is taken as a variable being typed
+ * @param field The field to suggest variables in
+ * @param formula Whether the field holds a formula
+ */
+export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, formula = false): void {
+    const typing = formula ? TYPING_FORMULA : TYPING;
     let matches: string[] = [];
     let active = 0;
 
@@ -150,15 +196,15 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement): v
     const accept = (name: string) => {
         const caret = field.selectionStart ?? field.value.length;
         const before = field.value.slice(0, caret);
-        const fragment = TYPING.exec(before)?.[1] ?? '';
+        const fragment = typing.exec(before)?.[1] ?? '';
         const start = caret - fragment.length;
 
-        // The bracket is closed unless it already is, and the caret goes after it
+        // The bracket is closed unless it already is or there is none, and the caret goes after it
         const after = field.value.slice(caret);
-        const closed = after.startsWith('>') ? 1 : 0;
-        const insert = closed === 1 ? name : `${name}>`;
+        const bracketed = !formula || /<[^<>]*$/.test(field.value.slice(0, start));
+        const insert = !bracketed || after.startsWith('>') ? name : `${name}>`;
         field.value = field.value.slice(0, start) + insert + after;
-        const end = start + name.length + 1;
+        const end = start + name.length + (bracketed ? 1 : 0);
         field.setSelectionRange(end, end);
         field.dispatchEvent(new Event('input', {bubbles: true}));
         hide();
@@ -166,10 +212,11 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement): v
 
     const show = () => {
         const caret = field.selectionStart ?? field.value.length;
-        const typing = TYPING.exec(field.value.slice(0, caret));
-        if (typing === null) return hide();
+        const typed = typing.exec(field.value.slice(0, caret));
+        // A formula only suggests once a letter is typed, as it would otherwise suggest after every number
+        if (typed === null || (formula && typed[1] === '')) return hide();
 
-        const fragment = typing[1].toUpperCase();
+        const fragment = typed[1].toUpperCase();
         const names = state.variables.flatMap((variable) => variable.names.map((name) => ({name, description: variable.description})));
         const found = [
             ...names.filter((entry) => entry.name.startsWith(fragment)),

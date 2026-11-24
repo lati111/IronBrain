@@ -1,10 +1,12 @@
-import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
-import {describeFormula, fillDescription} from "./variables";
-
 /**
- * What a creature's creature templates and traits grant it, laid out as the lower half of a statblock. Each line
- * names where it comes from when hovered
+ * What a creature's creature templates and traits grant it, laid out as the lower half of a statblock. Each line names
+ * where it comes from when hovered
  */
+
+import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
+import {create, formatCode} from "./dom";
+import {describeFormula, fillDescription, richText} from "./variables";
+import {describeEffects} from "./effects";
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -23,17 +25,25 @@ const RECHARGE_LABELS: Record<number, string> = {
     3: 'recharges at dawn',
 };
 
+/** What a resistance score of 1, 2 or 3 is called */
+const STRENGTHS = ['', 'lesser', 'medium', 'greater'];
+
 /** Something granted, along with what grants it */
 interface Granted {
     text: string,
     source: string,
 }
 
-/** Formats a code such as "SLEIGHT_OF_HAND" for display, as "Sleight of hand" */
-function formatCode(code: string): string {
-    const words = code.replace(/_/g, ' ').toLowerCase();
-    return words.charAt(0).toUpperCase() + words.slice(1);
+interface GrantedAction {
+    action: Action,
+    source: string,
 }
+
+function unique<T>(values: T[]): T[] {
+    return [...new Set(values)];
+}
+
+//| Resistances
 
 /** Describes a resistance modifier, such as "fire +1", or "fire set to 2" when it sets the base resistance */
 export function describeResistance(resistance: Resistance): string {
@@ -43,17 +53,6 @@ export function describeResistance(resistance: Resistance): string {
     }
     return `${element} ${resistance.stage >= 0 ? '+' : '−'}${Math.abs(resistance.stage)}`;
 }
-
-/** Describes a proficiency level, such as "expertise" for 2 */
-function describeProficiency(level: number): string {
-    if (level === 0.5) return 'half proficient';
-    if (level === 1) return 'proficient';
-    if (level === 2) return 'expertise';
-    return `×${level}`;
-}
-
-/** What a resistance score of 1, 2 or 3 is called */
-const STRENGTHS = ['', 'lesser', 'medium', 'greater'];
 
 /**
  * Works out the resistance of the creature to each element and lists what it resists and is vulnerable to. The base
@@ -72,59 +71,75 @@ export function renderResistances(container: HTMLElement, creature: Creature): v
     }
 
     const scores: {element: string, score: number, from: string[]}[] = [];
-    for (const element of new Set(sources.map((entry) => entry.resistance.element))) {
+    for (const element of unique(sources.map((entry) => entry.resistance.element))) {
         const own = sources.filter((entry) => entry.resistance.element === element);
         const total = own.reduce((sum, entry) => sum + entry.resistance.stage, 0);
 
         const score = Math.max(-3, Math.min(3, total));
-        if (score !== 0) scores.push({element, score, from: [...new Set(own.map((entry) => entry.source))]});
+        if (score !== 0) scores.push({element, score, from: unique(own.map((entry) => entry.source))});
     }
 
     const list = (positive: boolean): Granted[] => scores
         .filter((entry) => entry.score > 0 === positive)
         .sort((a, b) => Math.abs(b.score) - Math.abs(a.score) || a.element.localeCompare(b.element))
-        .map((entry) => ({text: `${entry.element.toLowerCase()} (${STRENGTHS[Math.abs(entry.score)]})`, source: entry.from.join(', ')}));
+        .map((entry) => ({
+            text: `${entry.element.toLowerCase()} (${STRENGTHS[Math.abs(entry.score)]})`,
+            source: entry.from.join(', '),
+        }));
 
     container.replaceChildren();
     appendProperty(container, 'Resistances', list(true));
     appendProperty(container, 'Vulnerabilities', list(false));
 }
 
+//| Features
+
+/** Describes a proficiency level, such as "expertise" for 2 */
+function describeProficiency(level: number): string {
+    if (level === 0.5) return 'half proficient';
+    if (level === 1) return 'proficient';
+    if (level === 2) return 'expertise';
+    return `×${level}`;
+}
+
+/** Lays out the properties, traits and actions a creature's traits give it */
 export function renderFeatures(container: HTMLElement, creature: Creature): void {
     const proficiencies: Granted[] = [];
     const modifiers: Granted[] = [];
     const resources: Granted[] = [];
     const traits: {name: string, description: string}[] = [];
-    const actions: {action: Action, source: string}[] = [];
-
-    for (const code of creature.templates) {
-        const template = getTemplate(code);
-        if (template === null) continue;
-    }
+    const actions: GrantedAction[] = [];
 
     for (const uuid of creature.traits) {
         const trait = getTrait(uuid);
         if (trait === null) continue;
         const source = trait.name;
 
-        if (trait.description) traits.push({name: trait.name, description: fillDescription(trait.description, creature)});
-        proficiencies.push(...trait.proficiencies.map((proficiency) =>
-            ({text: `${formatCode(proficiency.skill)} (${describeProficiency(proficiency.level)})`, source})));
-        modifiers.push(...trait.stats.map((stat) => ({text: `${formatCode(stat.stat)} ${describeFormula(stat.formula, creature)}`, source})));
-        modifiers.push(...trait.rolls.map((roll) => ({text: `${formatCode(roll.roll_type)} rolls ${describeFormula(roll.formula, creature)}`, source})));
-        resources.push(...trait.resources.map((resource) =>
-            ({text: `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${RECHARGE_LABELS[resource.recharge_interval] ?? 'recharges'})`, source})));
+        if (trait.description) {
+            traits.push({name: trait.name, description: fillDescription(trait.description, creature)});
+        }
+        for (const {skill, level} of trait.proficiencies) {
+            proficiencies.push({text: `${formatCode(skill)} (${describeProficiency(level)})`, source});
+        }
+        for (const {stat, formula} of trait.stats) {
+            modifiers.push({text: `${formatCode(stat)} ${describeFormula(formula, creature)}`, source});
+        }
+        for (const {roll_type, formula} of trait.rolls) {
+            modifiers.push({text: `${formatCode(roll_type)} rolls ${describeFormula(formula, creature)}`, source});
+        }
+        for (const {name, cap_formula, recharge_interval} of trait.resources) {
+            const recharge = RECHARGE_LABELS[recharge_interval] ?? 'recharges';
+            resources.push({text: `${name} (${describeFormula(cap_formula, creature)}, ${recharge})`, source});
+        }
         actions.push(...trait.actions.map((action) => ({action, source})));
     }
 
     container.replaceChildren();
 
-    const properties = document.createElement('dl');
-    properties.className = 'statblock-properties';
+    const properties = create('dl', 'statblock-properties');
     appendProperty(properties, 'Proficiencies', proficiencies);
     appendProperty(properties, 'Modifiers', modifiers);
     appendProperty(properties, 'Resources', resources);
-
     if (properties.childElementCount > 0) {
         container.append(createRule(), properties);
     }
@@ -143,54 +158,61 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         title.textContent = heading;
         container.appendChild(title);
 
-        ofType.forEach(({action, source}) => {
-            const entry = createEntry(action.name, fillDescription(action.description, creature));
-            entry.title = `From ${source}`;
-            container.appendChild(entry);
-        });
+        ofType.forEach((entry) => container.appendChild(createActionEntry(entry, creature)));
     }
 
     if (container.childElementCount === 0) {
-        const hint = document.createElement('p');
-        hint.className = 'text-sm text-gray-400 text-center pt-4';
-        hint.textContent = 'Add creature templates and traits to give this creature resistances, proficiencies, resources and actions.';
-        container.appendChild(hint);
+        container.appendChild(create('p', 'text-sm text-gray-400 text-center pt-4',
+            'Add creature templates and traits to give this creature resistances, proficiencies, resources and actions.'));
     }
 }
+
+//| Actions
+
+function createActionEntry({action, source}: GrantedAction, creature: Creature): HTMLElement {
+    // A written description says it all, so what is read out from the effects is only shown without one
+    let description = fillDescription(action.description ?? '', creature).trim();
+    if (description === '') {
+        description = describeEffects(action.effects, creature);
+    }
+
+    const entry = createEntry(action.name, description);
+    entry.title = `From ${source}`;
+    return entry;
+}
+
+//| Elements
 
 /** Adds a line such as "Resistances fire +1, cold +1" to a statblock's properties, if anything is granted */
 function appendProperty(properties: HTMLElement, label: string, granted: Granted[]): void {
     if (granted.length === 0) return;
 
-    const row = document.createElement('div');
-    const term = document.createElement('dt');
-    term.textContent = label;
     const values = document.createElement('dd');
-
     granted.forEach((item, index) => {
         const value = document.createElement('span');
-        value.textContent = item.text + (index < granted.length - 1 ? ',' : '');
+        value.append(...richText(item.text + (index < granted.length - 1 ? ',' : '')));
         value.title = `From ${item.source}`;
         values.appendChild(value);
     });
 
+    const term = document.createElement('dt');
+    term.textContent = label;
+
+    const row = document.createElement('div');
     row.append(term, values);
     properties.appendChild(row);
 }
 
 /** Creates an entry such as "Pack Tactics. The creature has advantage..." */
 function createEntry(name: string, description: string): HTMLElement {
-    const entry = document.createElement('p');
-    entry.className = 'statblock-entry';
-
     const title = document.createElement('strong');
-    title.textContent = `${name}. `;
-    entry.append(title, description);
+    title.append(...richText(`${name}. `));
+
+    const entry = create('p', 'statblock-entry');
+    entry.append(title, ...richText(description));
     return entry;
 }
 
 function createRule(): HTMLElement {
-    const rule = document.createElement('div');
-    rule.className = 'statblock-rule';
-    return rule;
+    return create('div', 'statblock-rule');
 }

@@ -2,7 +2,7 @@ import {openModal} from "../../../../components/modal";
 import {getTemplate, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
 import {getOpenTemplates, toggleTemplate} from "./sheet";
 import {describeResistance} from "./features";
-import {create} from "./dom";
+import {create, createRemoveButton} from "./dom";
 
 /**
  * The creature template modal: a searchable list of templates with a preview of what the selected one does, which can
@@ -292,6 +292,7 @@ export function buildResistanceRow(resistance: Resistance, remove: () => void): 
     stage.required = true;
     stage.title = 'Stage';
     stage.value = String(resistance.stage);
+
     stage.addEventListener('input', () => resistance.stage = stage.value === '' ? 0 : Number(stage.value));
 
     const base = create('label', 'flex items-center gap-1 text-sm whitespace-nowrap');
@@ -301,12 +302,7 @@ export function buildResistanceRow(resistance: Resistance, remove: () => void): 
     baseBox.addEventListener('change', () => resistance.is_base = baseBox.checked);
     base.append(baseBox, 'Set base');
 
-    const removeButton = create('button', 'template-remove', '×');
-    removeButton.type = 'button';
-    removeButton.title = 'Remove';
-    removeButton.addEventListener('click', remove);
-
-    row.append(element, stage, base, removeButton);
+    row.append(element, stage, base, createRemoveButton(remove));
     return row;
 }
 

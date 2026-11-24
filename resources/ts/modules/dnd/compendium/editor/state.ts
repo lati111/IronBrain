@@ -25,12 +25,49 @@ export interface CreatureTemplate {
     resistances: Resistance[],
 }
 
+/** The rolls an effect can make */
+export type RollKind = 'attack' | 'saving_throw' | 'check' | 'opposed_check';
+
+export type EffectKind = 'damage' | 'heal' | 'condition' | 'trigger' | RollKind;
+
+/**
+ * Something an action does: damage, healing, a condition, triggering another action, or a roll. A roll has effects of
+ * its own for each of its results, which can be rolls in turn. Only the fields of its kind are used
+ */
+export interface EffectNode {
+    kind: EffectKind,
+    /** The amount of damage or healing, or the to hit of an attack */
+    formula?: string,
+    /** The element of damage, or several to choose from, separated by commas */
+    element?: string,
+    condition?: string,
+    /** How long the condition lasts, as one of the condition durations */
+    duration?: number,
+    /** How many rounds, minutes or hours the condition lasts, for durations that are counted */
+    duration_amount?: number | null,
+    /** The uuid of the triggered action, or the key of an action of the trait being edited that is not saved yet */
+    action?: string,
+    /** The name of an attack or saving throw, which falls back to the name of the action */
+    name?: string,
+    /** Separated by commas */
+    tags?: string,
+    dc_formula?: string,
+    /** The stat a saving throw is made with */
+    stat?: string,
+    check?: string,
+    initiator_check_formula?: string,
+    opposer_check_formula?: string,
+    /** The effects of a roll for each of its results, by result type */
+    results?: Record<string, EffectNode[]>,
+}
+
 export interface Action {
     uuid: string,
     name: string,
     /** 0 = free action, 1 = action, 2 = bonus action, 3 = reaction, 4 = legendary action */
     type: number,
     description: string,
+    effects: EffectNode[],
 }
 
 export interface Trait {
@@ -103,6 +140,8 @@ export const state = {
     sizes: {} as Record<string, string>,
     /** The codes of the elements resistances can be for */
     elements: [] as string[],
+    /** The codes of the conditions effects can give */
+    conditions: [] as string[],
     /** The variables formulas and descriptions can use */
     variables: [] as Variable[],
     compendium: {creatures: [], templates: [], traits: []} as Compendium,

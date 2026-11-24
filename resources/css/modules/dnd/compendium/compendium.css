@@ -554,7 +554,8 @@
 /* The suggestions shown while typing a variable, which sit on the body so they appear above modals */
 .variable-options {
     position: fixed;
-    z-index: 1000;
+    /* Above the cheatsheet and the effects modal as well */
+    z-index: 1200;
     max-width: 28rem;
     margin: 0;
     padding: 0.25rem 0;
@@ -635,4 +636,363 @@
 .cheatsheet-names {
     display: flex;
     flex-direction: column;
+}
+
+/*| Effects |*/
+
+/* Effects are edited below each action of the trait modal, one compact line each with a coloured edge by what they
+   do. Rolls list the branches of their results below their line, indented along a line so it is clear which roll a
+   branch belongs to */
+.effects-editor {
+    --statblock-red: rgb(122 32 13);
+    font-size: 0.8125rem;
+}
+
+/* The fold below an action that holds its effects, which reads them out in its summary */
+.action-effects {
+    --statblock-red: rgb(122 32 13);
+    border: 1px solid rgb(229 231 235);
+    border-radius: 0.375rem;
+    background-color: rgb(249 250 251);
+}
+
+.action-effects[open] {
+    padding-bottom: 0.375rem;
+}
+
+.action-effects > .effects-editor {
+    padding: 0 0.5rem;
+}
+
+.action-effects-summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8125rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.action-effects-summary::-webkit-details-marker,
+.effect-branch-head::-webkit-details-marker {
+    display: none;
+}
+
+.action-effects-summary::before,
+.effect-branch-head::before {
+    content: '▸';
+    flex: none;
+    color: rgb(156 163 175);
+}
+
+.action-effects[open] > .action-effects-summary::before,
+.effect-branch[open] > .effect-branch-head::before {
+    content: '▾';
+}
+
+.action-effects-title {
+    flex: none;
+    font-weight: 600;
+    color: var(--statblock-red);
+}
+
+.action-effects-text {
+    min-width: 0;
+    color: rgb(107 114 128);
+}
+
+/* Read out on one line while folded, and in full once open */
+.action-effects:not([open]) .action-effects-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.effect-list,
+.effect-items {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.effect-node {
+    --effect-color: rgb(107 114 128);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.125rem 0.25rem 0.125rem 0.5rem;
+    background-color: white;
+    border: 1px solid rgb(229 231 235);
+    border-left: 3px solid var(--effect-color);
+    border-radius: 0.25rem;
+}
+
+.effect-damage { --effect-color: rgb(185 28 28); }
+.effect-heal { --effect-color: rgb(21 128 61); }
+.effect-trigger { --effect-color: rgb(109 40 217); }
+.effect-condition { --effect-color: rgb(180 83 9); }
+
+.effect-attack,
+.effect-saving_throw,
+.effect-check,
+.effect-opposed_check {
+    --effect-color: rgb(29 78 216);
+    background-color: rgb(248 250 252);
+}
+
+.effect-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+}
+
+/* Keeps the optional fields of a roll in their place in the line without boxing them in */
+.effect-head > .contents {
+    display: contents;
+}
+
+.effect-head input[type="text"],
+.effect-head select {
+    min-width: 0;
+    padding-top: 0.0625rem;
+    padding-bottom: 0.0625rem;
+    font-size: 0.8125rem;
+}
+
+.effect-head input[type="text"] {
+    flex: 1 1 6rem;
+}
+
+.effect-head > select.effect-field {
+    flex: 1 1 8rem;
+}
+
+.effect-head > .effect-amount {
+    width: 4rem;
+    padding-top: 0.0625rem;
+    padding-bottom: 0.0625rem;
+    font-size: 0.8125rem;
+}
+
+.effect-kind {
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--effect-color);
+}
+
+/* A field with its short label in front of it */
+label.effect-field {
+    display: flex;
+    flex: 1 1 7rem;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    color: rgb(107 114 128);
+    white-space: nowrap;
+}
+
+/* Only the label and empty fields are greyed out, what is filled in is shown as normal text */
+label.effect-field > input,
+label.effect-field > select {
+    flex: 1;
+    color: rgb(17 24 39);
+}
+
+label.effect-field > input::placeholder {
+    color: rgb(156 163 175);
+}
+
+.effect-field-remove {
+    padding: 0 0.25rem;
+    border-radius: 0.25rem;
+    color: rgb(156 163 175);
+}
+
+.effect-field-remove:hover {
+    background-color: rgb(254 226 226);
+    color: rgb(220 38 38);
+}
+
+.effect-tools {
+    display: flex;
+    margin-left: auto;
+}
+
+.effect-tools button {
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 0.25rem;
+    color: rgb(107 114 128);
+}
+
+.effect-tools button:hover:not(:disabled) {
+    background-color: rgb(243 244 246);
+    color: rgb(17 24 39);
+}
+
+.effect-tools button.effect-remove:hover {
+    background-color: rgb(254 226 226);
+    color: rgb(220 38 38);
+}
+
+.effect-tools button:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.effect-elements {
+    padding: 0 0.5rem;
+    border: 1px solid rgb(229 231 235);
+    border-radius: 9999px;
+    white-space: nowrap;
+    color: var(--effect-color);
+}
+
+.effect-elements:hover {
+    border-color: var(--effect-color);
+}
+
+/* The elements to choose from by their group, which are lit while they are chosen */
+.effect-chips {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.effect-chips[hidden] {
+    display: none;
+}
+
+.effect-chip-group {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+
+.effect-chip-group-label {
+    flex: none;
+    width: 4.5rem;
+    font-weight: 600;
+    color: rgb(107 114 128);
+}
+
+
+.effect-chips .statblock-chip {
+    opacity: 0.55;
+}
+
+.effect-chips .statblock-chip.active {
+    opacity: 1;
+    font-weight: 600;
+    border-color: var(--statblock-red);
+}
+
+.effect-branches {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.effect-branches:empty {
+    display: none;
+}
+
+
+/* A result of a roll, which folds open to its effects */
+.effect-branch {
+    margin-left: 0.125rem;
+    padding: 0 0 0.125rem 0.5rem;
+    border-left: 2px solid rgb(209 213 219);
+}
+
+.effect-branch[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.effect-branch-head {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.effect-branch-label {
+    flex: none;
+    font-weight: 600;
+    color: rgb(55 65 81);
+}
+
+.effect-branch-text {
+    flex: 1;
+    min-width: 0;
+    color: rgb(107 114 128);
+}
+
+.effect-branch:not([open]) .effect-branch-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A dropdown of what can be added, with the button that adds it */
+.effect-add-row {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.effect-add-row[hidden] {
+    display: none;
+}
+
+.effect-add-row select {
+    min-width: 0;
+    max-width: 14rem;
+    padding: 0.0625rem 1.75rem 0.0625rem 0.375rem;
+    font-size: 0.8125rem;
+    background-position: right 0.25rem center;
+    border-color: rgb(209 213 219);
+    border-radius: 0.25rem;
+}
+
+.effect-add-button {
+    padding: 0.0625rem 0.5rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    color: rgb(75 85 99);
+    border: 1px dashed rgb(209 213 219);
+    border-radius: 0.25rem;
+}
+
+.effect-add-button:hover,
+.effect-add-button:focus-visible {
+    color: var(--statblock-red);
+    border-color: var(--statblock-red);
+}
+
+/* What a roll can still add sits under its results, a little smaller than the list's own */
+.effect-result-row select {
+    max-width: 11rem;
+}
+
+/* Fields that stay side by side when the line of an effect wraps, such as the name and tags of a saving throw */
+.effect-field-group {
+    display: flex;
+    flex: 1 1 16rem;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+/* A value calculated from a formula, which shows the formula when hovered */
+.calculated {
+    font-weight: 700;
+    cursor: help;
 }

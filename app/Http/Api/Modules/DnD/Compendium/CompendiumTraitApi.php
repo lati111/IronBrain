@@ -2,8 +2,6 @@
 namespace App\Http\Api\Modules\DnD\Compendium;
 
 use App\Models\DnD\Compendium\Action;
-use App\Models\DnD\Compendium\ActionCost;
-use App\Models\DnD\Compendium\ActionEffect;
 use App\Models\DnD\Compendium\Resource;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
@@ -12,6 +10,8 @@ use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
 use App\Models\DnD\Compendium\Traits\ResourceTrait;
 use App\Models\DnD\Compendium\Traits\RollModifierTrait;
 use App\Models\DnD\Compendium\Traits\StatTrait;
+use App\Service\DnD\Compendium\ActionEffectService;
+use App\Service\DnD\Compendium\CompendiumStateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +25,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class CompendiumTraitApi extends AbstractCompendiumApi
 {
+    public function __construct(CompendiumStateService $stateService, private readonly ActionEffectService $effectService)
+    {
+        parent::__construct($stateService);
+    }
+
     /**
      * Creates a trait
      * @param Request $request The request parameters as given by Laravel
@@ -81,9 +86,22 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             'actions.*.name' => 'required|string|max:64',
             'actions.*.type' => 'required|integer|min:0|max:4',
             'actions.*.description' => 'nullable|string|max:5000',
+            // What the action is called by when another action triggers it, which new actions have no uuid for yet
+            'actions.*.key' => 'nullable|string|max:64',
+            'actions.*.effects' => 'nullable|array',
         ] + $this->resistanceRules());
         if ($error !== null) {
             return $error;
+        }
+
+        // Effects branch as deep as they are made to, so they are checked by hand
+        $keys = $this->actionKeys($request->input('actions'));
+        $isAction = fn (string $key) => isset($keys[$key]) || Action::where('uuid', $key)->exists();
+        foreach ($request->input('actions') as $entry) {
+            $message = $this->effectService->validate($entry['effects'] ?? [], $isAction);
+            if ($message !== null) {
+                return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "{$entry['name']}: $message");
+            }
         }
 
         if ($trait_uuid !== null) {
@@ -160,6 +178,24 @@ class CompendiumTraitApi extends AbstractCompendiumApi
     }
 
     /**
+     * Gets the keys the actions of a request can be triggered by, which are their uuid and the key they are given
+     * @param array $entries The actions as given in the request
+     * @return array<string, int> The index of the action by each of its keys
+     */
+    private function actionKeys(array $entries): array
+    {
+        $keys = [];
+        foreach (array_values($entries) as $index => $entry) {
+            foreach ([$entry['key'] ?? null, $entry['uuid'] ?? null] as $key) {
+                if (is_string($key) && $key !== '') {
+                    $keys[$key] = $index;
+                }
+            }
+        }
+        return $keys;
+    }
+
+    /**
      * Replaces the actions of the trait. Actions that were already there are updated in place so what hangs off them
      * stays, and actions that were removed are deleted unless another trait or an effect still uses them
      * @param array $entries The actions as given in the request, with the uuid of those that exist already
@@ -168,28 +204,37 @@ class CompendiumTraitApi extends AbstractCompendiumApi
     {
         $linked = ActionTrait::where('trait_uuid', $trait->uuid)->pluck('action_uuid')->all();
 
-        $kept = [];
-        foreach ($entries as $entry) {
+        $entries = array_values($entries);
+        $saved = [];
+        foreach ($entries as $index => $entry) {
             $action = !empty($entry['uuid']) && in_array($entry['uuid'], $linked, true) ? Action::find($entry['uuid']) : new Action();
             $action->name = trim($entry['name']);
             $action->type = (int) $entry['type'];
             $action->description = trim((string) ($entry['description'] ?? ''));
             $action->save();
 
-            $kept[] = $action->uuid;
+            $saved[$index] = $action;
             if (!in_array($action->uuid, $linked, true)) {
                 $trait->addAction($action);
             }
         }
 
+        // The effects are saved once every action exists, as they can trigger actions that were only just created
+        $uuids = array_map(fn (int $index) => $saved[$index]->uuid, $this->actionKeys($entries));
+        foreach ($entries as $index => $entry) {
+            $this->effectService->save($saved[$index], $entry['effects'] ?? [], $uuids);
+        }
+        $kept = array_map(fn (Action $action) => $action->uuid, $saved);
+
         foreach (array_diff($linked, $kept) as $uuid) {
             ActionTrait::where('trait_uuid', $trait->uuid)->where('action_uuid', $uuid)->delete();
 
-            $used = ActionTrait::where('action_uuid', $uuid)->exists()
-                || ActionEffect::where('action_uuid', $uuid)->exists()
-                || ActionCost::where('action_uuid', $uuid)->exists();
-            if (!$used) {
-                Action::where('uuid', $uuid)->delete();
+            // What the action does belongs to it, and goes along with it
+            $used = ActionTrait::where('action_uuid', $uuid)->exists();
+            $action = $used ? null : Action::find($uuid);
+            if ($action !== null) {
+                $this->effectService->clear($action);
+                $action->delete();
             }
         }
     }

@@ -1,19 +1,20 @@
 import {openModal} from "../../../../components/modal";
-import {Action, getTrait, postCompendium, Resistance, state, Trait} from "./state";
+import {Action, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait} from "./state";
 import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
-import {attachAutofill, describeFormula, fillDescription} from "./variables";
+import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
-import {create} from "./dom";
+import {create, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
+import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
 
 /**
- * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can also be
- * edited in place, or swapped for a new trait
+ * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can be edited in
+ * place, or a new trait made
  */
 
 const MODAL_ID = 'trait-modal';
 
-const ACTION_TYPES: [number, string][] = [
+const ACTION_TYPES: SelectOption[] = [
     [1, 'Action'],
     [2, 'Bonus action'],
     [3, 'Reaction'],
@@ -21,21 +22,21 @@ const ACTION_TYPES: [number, string][] = [
     [0, 'Free action'],
 ];
 
-const RECHARGE_INTERVALS: [number, string][] = [
+const RECHARGE_INTERVALS: SelectOption[] = [
     [0, 'Does not recharge'],
     [1, 'Short rest'],
     [2, 'Long rest'],
     [3, 'Dawn'],
 ];
 
-/** Skills and abilities that can be given proficiency in, offered as suggestions as any code is allowed */
+/** Skills that can be given proficiency in, offered as suggestions as any code is allowed */
 const SKILLS = [
     'ACROBATICS', 'ANIMAL_HANDLING', 'ARCANA', 'ATHLETICS', 'DECEPTION', 'HISTORY', 'INSIGHT', 'INTIMIDATION',
     'INVESTIGATION', 'MEDICINE', 'NATURE', 'PERCEPTION', 'PERFORMANCE', 'PERSUASION', 'RELIGION', 'SLEIGHT_OF_HAND',
     'STEALTH', 'SURVIVAL',
 ];
 
-const PROFICIENCY_LEVELS: [number, string][] = [
+const PROFICIENCY_LEVELS: SelectOption[] = [
     [0.5, 'Half proficient'],
     [1, 'Proficient'],
     [2, 'Expertise'],
@@ -43,13 +44,16 @@ const PROFICIENCY_LEVELS: [number, string][] = [
 
 /** An action of a trait being edited, which has no uuid until it is saved */
 interface ActionDraft {
+    /** What effects refer to the action by: its uuid, or a made up key until it has one */
+    key: string,
     uuid: string | null,
     name: string,
     type: number,
     description: string,
+    effects: EffectNode[],
 }
 
-/** A trait being edited, or made when it has no uuid yet */
+/** A trait being edited, which has no uuid until it is saved */
 interface TraitDraft {
     uuid: string | null,
     name: string,
@@ -75,6 +79,9 @@ interface FormSection {
 let selected: string | null = null;
 let editing: TraitDraft | null = null;
 
+/** Counts the actions made while editing, to give each a key */
+let newActions = 0;
+
 function isOpen(): boolean {
     return !document.getElementById(MODAL_ID)!.classList.contains('hidden');
 }
@@ -83,13 +90,7 @@ function getSearch(): HTMLInputElement {
     return document.getElementById('trait-search') as HTMLInputElement;
 }
 
-/** Formats a code such as "SLEIGHT_OF_HAND" for display, as "Sleight of hand" */
-function formatCode(code: string): string {
-    const words = code.replace(/_/g, ' ').toLowerCase();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-function label(options: [number, string][], value: number): string {
+function optionLabel(options: SelectOption[], value: number): string {
     return options.find(([key]) => key === value)?.[1] ?? String(value);
 }
 
@@ -112,14 +113,26 @@ export function renderTraitModal(): void {
     if (editing === null) renderDetail();
 }
 
+export function setupTraitModal(): void {
+    getSearch().addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+
+        event.preventDefault();
+        const first = document.querySelector<HTMLElement>('#trait-list .template-row');
+        if (first !== null) select(first.dataset.uuid!);
+    });
+}
+
 //| List
 
+/** Lists the traits matching the search, those of the open creature first */
 export function renderTraitList(): void {
     const search = getSearch().value.trim().toLowerCase();
     const open = getOpenTraits();
+    const isAssigned = (uuid: string) => open?.includes(uuid) ?? false;
     const matches = state.compendium.traits
         .filter((trait) => trait.name.toLowerCase().includes(search))
-        .sort((a, b) => Number(open?.includes(b.uuid) ?? false) - Number(open?.includes(a.uuid) ?? false) || a.name.localeCompare(b.name));
+        .sort((a, b) => Number(isAssigned(b.uuid)) - Number(isAssigned(a.uuid)) || a.name.localeCompare(b.name));
     const list = document.getElementById('trait-list')!;
 
     list.replaceChildren(...matches.map((trait) => {
@@ -128,18 +141,7 @@ export function renderTraitList(): void {
         row.classList.toggle('active', trait.uuid === selected);
         row.tabIndex = 0;
 
-        if (open !== null) {
-            const checkbox = create('input', 'template-assign');
-            checkbox.type = 'checkbox';
-            checkbox.checked = open.includes(trait.uuid);
-            checkbox.title = checkbox.checked ? 'Remove from this creature' : 'Add to this creature';
-            checkbox.addEventListener('click', (event) => event.stopPropagation());
-            checkbox.addEventListener('change', () => {
-                toggleTrait(trait.uuid);
-                renderTraitModal();
-            });
-            row.appendChild(checkbox);
-        }
+        if (open !== null) row.appendChild(buildAssignCheckbox(trait, open.includes(trait.uuid)));
 
         row.appendChild(create('span', 'truncate flex-1', trait.name));
         row.addEventListener('click', () => select(trait.uuid));
@@ -150,8 +152,23 @@ export function renderTraitList(): void {
     }));
 
     if (matches.length === 0) {
-        list.appendChild(create('li', 'template-none', state.compendium.traits.length === 0 ? 'No traits yet' : 'No traits match'));
+        const text = state.compendium.traits.length === 0 ? 'No traits yet' : 'No traits match';
+        list.appendChild(create('li', 'template-none', text));
     }
+}
+
+/** The checkbox that adds a trait to the open creature, or takes it away */
+function buildAssignCheckbox(trait: Trait, assigned: boolean): HTMLInputElement {
+    const checkbox = create('input', 'template-assign');
+    checkbox.type = 'checkbox';
+    checkbox.checked = assigned;
+    checkbox.title = assigned ? 'Remove from this creature' : 'Add to this creature';
+    checkbox.addEventListener('click', (event) => event.stopPropagation());
+    checkbox.addEventListener('change', () => {
+        toggleTrait(trait.uuid);
+        renderTraitModal();
+    });
+    return checkbox;
 }
 
 /** Asks before leaving a trait that is being edited */
@@ -169,83 +186,107 @@ function select(uuid: string): void {
     renderDetail();
 }
 
-export function setupTraitModal(): void {
-    getSearch().addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter') return;
-
-        event.preventDefault();
-        const first = document.querySelector<HTMLElement>('#trait-list .template-row');
-        if (first !== null) select(first.dataset.uuid!);
-    });
-}
-
 //| Detail
 
 function renderDetail(): void {
     const detail = document.getElementById('trait-detail')!;
-    const trait = selected === null ? null : getTrait(selected);
 
     if (editing !== null) {
         detail.replaceChildren(buildEditor(editing));
         return;
     }
 
+    const trait = selected === null ? null : getTrait(selected);
     if (trait === null) {
         selected = null;
         detail.replaceChildren(create('p', 'template-none', 'Pick a trait to see what it does, or make a new one.'));
         return;
     }
 
+    detail.replaceChildren(...buildPreview(trait));
+}
+
+/** What a trait grants. With a creature open, variables show the values they have for it, otherwise they're as written */
+function buildPreview(trait: Trait): HTMLElement[] {
     const edit = create('button', 'interactive px-4 py-1 ml-auto', 'Edit');
     edit.type = 'button';
     edit.addEventListener('click', () => startEdit(toDraft(trait)));
     const header = create('div', 'flex items-center gap-2');
     header.append(create('h3', 'text-xl font-semibold truncate', trait.name), edit);
 
-    const users = state.compendium.creatures.filter((other) => other.traits.includes(trait.uuid)).length;
+    const users = state.compendium.creatures.filter((creature) => creature.traits.includes(trait.uuid)).length;
     const children: HTMLElement[] = [
         header,
         create('p', 'text-sm text-gray-500', `Used by ${users} ${users === 1 ? 'creature' : 'creatures'}`),
     ];
-    // With a creature open, variables show the values they have for it. Otherwise they are shown as written
+
     const creature = getDraft(state.selected);
     if (creature !== null) {
         children.push(create('p', 'text-sm text-gray-500', `Values are those of ${creature.name}`));
     }
-    if (trait.description) children.push(create('p', 'whitespace-pre-line mt-2', fillDescription(trait.description, creature)));
+    if (trait.description) {
+        const description = create('p', 'whitespace-pre-line mt-2');
+        description.append(...richText(fillDescription(trait.description, creature)));
+        children.push(description);
+    }
 
-    const sections: [string, string[]][] = [
-        ['Resistances', trait.resistances.map(describeEffect)],
-        ['Proficiencies', trait.proficiencies.map((proficiency) => `${formatCode(proficiency.skill)} (${label(PROFICIENCY_LEVELS, proficiency.level).toLowerCase()})`)],
-        ['Modifiers', [
-            ...trait.stats.map((stat) => `${formatCode(stat.stat)} ${describeFormula(stat.formula, creature)}`),
-            ...trait.rolls.map((roll) => `${formatCode(roll.roll_type)} rolls ${describeFormula(roll.formula, creature)}`),
-        ]],
-        ['Resources', trait.resources.map((resource) => `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${label(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`)],
-    ];
-    for (const [heading, lines] of sections) {
-        if (lines.length === 0) continue;
-
-        children.push(create('h4', 'template-heading', heading));
+    const grants = describeGrants(trait, creature).filter(([, lines]) => lines.length > 0);
+    for (const [heading, lines] of grants) {
         const list = create('ul', 'template-effects');
-        lines.forEach((line) => list.appendChild(create('li', '', line)));
-        children.push(list);
+        for (const line of lines) {
+            const item = create('li');
+            item.append(...richText(line));
+            list.appendChild(item);
+        }
+        children.push(create('h4', 'template-heading', heading), list);
     }
 
     if (trait.actions.length > 0) {
         children.push(create('h4', 'template-heading', 'Actions'));
-        for (const action of trait.actions) {
-            const entry = create('p', 'mt-1');
-            entry.append(create('strong', '', `${action.name} `), create('span', 'text-gray-500', `(${label(ACTION_TYPES, action.type).toLowerCase()}) `), fillDescription(action.description, creature));
-            children.push(entry);
-        }
+        children.push(...trait.actions.map((action) => buildActionPreview(action, creature)));
     }
 
-    if (children.length === (creature === null ? 2 : 3) && !trait.description) {
+    if (!trait.description && grants.length === 0 && trait.actions.length === 0) {
         children.push(create('p', 'text-gray-400 mt-2', 'This trait does not grant anything yet.'));
     }
+    return children;
+}
 
-    detail.replaceChildren(...children);
+/** Lines describing what a trait grants besides its actions, under their heading */
+function describeGrants(trait: Trait, creature: Creature | null): [string, string[]][] {
+    const describeProficiency = (proficiency: {skill: string, level: number}) =>
+        `${formatCode(proficiency.skill)} (${optionLabel(PROFICIENCY_LEVELS, proficiency.level).toLowerCase()})`;
+    const describeResource = (resource: {name: string, cap_formula: string, recharge_interval: number}) =>
+        `${resource.name} (${describeFormula(resource.cap_formula, creature)}, ${optionLabel(RECHARGE_INTERVALS, resource.recharge_interval).toLowerCase()})`;
+
+    return [
+        ['Resistances', trait.resistances.map(describeEffect)],
+        ['Proficiencies', trait.proficiencies.map(describeProficiency)],
+        ['Modifiers', [
+            ...trait.stats.map((stat) => `${formatCode(stat.stat)} ${describeFormula(stat.formula, creature)}`),
+            ...trait.rolls.map((roll) => `${formatCode(roll.roll_type)} rolls ${describeFormula(roll.formula, creature)}`),
+        ]],
+        ['Resources', trait.resources.map(describeResource)],
+    ];
+}
+
+/** An action as a statblock writes it: its name and what kind of action it is */
+function buildActionPreview(action: Action, creature: Creature | null): HTMLElement {
+    const about = create('span', 'text-gray-500', `(${optionLabel(ACTION_TYPES, action.type).toLowerCase()}) `);
+
+    const entry = create('p', 'mt-1');
+    entry.append(create('strong', '', `${action.name} `), about, ...richText(fillDescription(action.description, creature)));
+
+    // A written description says it all, so the effects are only read out without one
+    if ((action.description ?? '').trim() !== '') return entry;
+
+    const effects = describeEffects(action.effects, creature);
+    if (effects !== '') {
+        const line = create('span', 'block text-sm');
+        line.append(...richText(effects));
+        entry.append(line);
+    }
+    return entry;
 }
 
 function toDraft(trait: Trait): TraitDraft {
@@ -257,8 +298,30 @@ function toDraft(trait: Trait): TraitDraft {
         rolls: trait.rolls.map((roll) => ({...roll})),
         proficiencies: trait.proficiencies.map((proficiency) => ({...proficiency})),
         resources: trait.resources.map((resource) => ({...resource})),
-        actions: trait.actions.map((action: Action) => ({uuid: action.uuid, name: action.name, type: action.type, description: action.description})),
+        actions: trait.actions.map(toActionDraft),
         resistances: trait.resistances.map((resistance) => ({...resistance})),
+    };
+}
+
+function toActionDraft(action: Action): ActionDraft {
+    return {
+        key: action.uuid,
+        uuid: action.uuid,
+        name: action.name,
+        type: action.type,
+        description: action.description,
+        effects: copyEffects(action.effects),
+    };
+}
+
+function newAction(): ActionDraft {
+    return {
+        key: `new-${++newActions}`,
+        uuid: null,
+        name: '',
+        type: 1,
+        description: '',
+        effects: [],
     };
 }
 
@@ -266,8 +329,12 @@ function toDraft(trait: Trait): TraitDraft {
 
 export function startNewTrait(): void {
     if (!leaveEdit()) return;
+
     selected = null;
-    startEdit({uuid: null, name: '', description: '', stats: [], rolls: [], proficiencies: [], resources: [], actions: [], resistances: []});
+    startEdit({
+        uuid: null, name: '', description: '', stats: [], rolls: [], proficiencies: [], resources: [], actions: [],
+        resistances: [],
+    });
     renderTraitList();
     document.querySelector<HTMLInputElement>('#trait-detail input[name="name"]')?.focus();
 }
@@ -285,75 +352,33 @@ function buildEditor(draft: TraitDraft): HTMLElement {
         void saveTrait();
     });
 
-    const heading = create('div', 'flex items-center gap-2');
+    const name = createTextInput(draft.name, 'Trait name', (value) => draft.name = value, 64);
+    name.name = 'name';
+
+    const sections = buildSections(draft);
+    form.append(
+        buildEditorHeading(draft),
+        name,
+        buildDescriptionInput(draft.description, 3, (value) => draft.description = value),
+        buildSectionPicker(form, sections),
+        ...sections.map((section) => section.element),
+        buildEditorButtons(),
+    );
+    return form;
+}
+
+function buildEditorHeading(draft: TraitDraft): HTMLElement {
     const cheatsheet = create('button', 'interactive ml-auto text-sm', 'Variable cheatsheet');
     cheatsheet.type = 'button';
     cheatsheet.addEventListener('click', openCheatsheet);
     cheatsheet.title = 'Variables such as <CON+PROF> can be used in formulas and descriptions';
+
+    const heading = create('div', 'flex items-center gap-2');
     heading.append(create('h3', 'text-xl font-semibold', draft.uuid === null ? 'New trait' : 'Edit trait'), cheatsheet);
-    form.appendChild(heading);
+    return heading;
+}
 
-    const name = create('input', 'underlined');
-    name.type = 'text';
-    name.name = 'name';
-    name.maxLength = 64;
-    name.required = true;
-    name.placeholder = 'Trait name';
-    name.value = draft.name;
-    name.addEventListener('input', () => draft.name = name.value);
-    form.appendChild(name);
-
-    const description = create('textarea', 'trait-description');
-    description.rows = 3;
-    description.maxLength = 5000;
-    description.placeholder = 'Description';
-    description.value = draft.description;
-    attachAutofill(description);
-    description.addEventListener('input', () => draft.description = description.value);
-    form.appendChild(description);
-
-    const sections = [
-        buildSection('Resistances', draft.resistances, '+ Resistance',
-            () => ({element: state.elements[0], stage: 0, is_base: false}),
-            (resistance, remove) => buildResistanceRow(resistance, remove)),
-        buildSection('Proficiencies', draft.proficiencies, '+ Proficiency',
-            () => ({skill: '', level: 1}),
-            (proficiency, remove) => buildProficiencyRow(proficiency, remove)),
-        buildSection('Stat modifiers', draft.stats, '+ Stat',
-            () => ({stat: '', formula: ''}),
-            (stat, remove) => buildPairRow(stat, 'stat', 'Stat', remove)),
-        buildSection('Roll modifiers', draft.rolls, '+ Roll',
-            () => ({roll_type: '', formula: ''}),
-            (roll, remove) => buildPairRow(roll, 'roll_type', 'Roll type', remove)),
-        buildSection('Resources', draft.resources, '+ Resource',
-            () => ({name: '', cap_formula: '', recharge_interval: 2}),
-            (resource, remove) => buildResourceRow(resource, remove)),
-        buildSection('Actions', draft.actions, '+ Action',
-            () => ({uuid: null, name: '', type: 1, description: ''}),
-            (action, remove) => buildActionRow(action, remove)),
-    ];
-
-    // Categories without anything in them are hidden, and are added through the selector, which starts them off with an empty entry
-    const picker = create('select', 'trait-category-picker');
-    const refreshPicker = () => {
-        const empty = sections.filter((section) => section.isEmpty());
-        picker.replaceChildren(create('option', '', '+ Add a type of change...'), ...empty.map((section) => {
-            const option = create('option', '', section.title);
-            option.value = section.title;
-            return option;
-        }));
-        picker.value = '';
-        picker.style.display = empty.length === 0 ? 'none' : '';
-    };
-    picker.addEventListener('change', () => {
-        sections.find((section) => section.title === picker.value)?.add();
-    });
-    form.addEventListener('sectionchange', refreshPicker);
-    refreshPicker();
-
-    form.append(picker, ...sections.map((section) => section.element));
-
-    const buttons = create('div', 'flex gap-2 mt-auto pt-4');
+function buildEditorButtons(): HTMLElement {
     const cancel = create('button', 'cancel_interactive px-4 py-2', 'Cancel');
     cancel.type = 'button';
     cancel.addEventListener('click', () => {
@@ -361,18 +386,81 @@ function buildEditor(draft: TraitDraft): HTMLElement {
         editing = null;
         renderTraitModal();
     });
+
     const save = create('button', 'interactive px-4 py-2', 'Save');
     save.type = 'submit';
     save.dataset.dusk = 'trait-save';
-    buttons.append(save, cancel);
-    form.appendChild(buttons);
 
-    return form;
+    const buttons = create('div', 'flex gap-2 mt-auto pt-4');
+    buttons.append(save, cancel);
+    return buttons;
+}
+
+function buildDescriptionInput(value: string, rows: number, onInput: (value: string) => void): HTMLTextAreaElement {
+    const description = create('textarea', 'trait-description');
+    description.rows = rows;
+    description.maxLength = 5000;
+    description.placeholder = 'Description';
+    description.value = value;
+    attachAutofill(description);
+    description.addEventListener('input', () => onInput(description.value));
+    return description;
+}
+
+function buildSections(draft: TraitDraft): FormSection[] {
+    return [
+        buildSection('Resistances', draft.resistances, '+ Resistance',
+            () => ({element: state.elements[0], stage: 0, is_base: false}),
+            buildResistanceRow),
+        buildSection('Proficiencies', draft.proficiencies, '+ Proficiency',
+            () => ({skill: '', level: 1}),
+            buildProficiencyRow),
+        buildSection('Stat modifiers', draft.stats, '+ Stat',
+            () => ({stat: '', formula: ''}),
+            (stat, remove) => buildFormulaRow(stat, 'stat', 'Stat', remove)),
+        buildSection('Roll modifiers', draft.rolls, '+ Roll',
+            () => ({roll_type: '', formula: ''}),
+            (roll, remove) => buildFormulaRow(roll, 'roll_type', 'Roll type', remove)),
+        buildSection('Resources', draft.resources, '+ Resource',
+            () => ({name: '', cap_formula: '', recharge_interval: 2}),
+            (resource, remove) => buildResourceRow(resource, remove)),
+        buildSection('Actions', draft.actions, '+ Action',
+            newAction,
+            (action, remove) => buildActionRow(action, draft, remove)),
+    ];
 }
 
 /**
- * Builds a heading, the rows of a list and a button to add a row. Rows are added and removed without redrawing the form.
- * The section is hidden while it has no rows, and tells the form when that changes
+ * The select that adds a category. Empty categories are hidden, and are added through this select, which starts them
+ * off with an empty entry
+ */
+function buildSectionPicker(form: HTMLElement, sections: FormSection[]): HTMLSelectElement {
+    const picker = create('select', 'trait-category-picker');
+    const refresh = () => {
+        const empty = sections.filter((section) => section.isEmpty());
+        // Without an empty value, the placeholder would take its text as value
+        const placeholder = create('option', '', '+ Add property');
+        placeholder.value = '';
+        picker.replaceChildren(placeholder, ...empty.map((section) => {
+            const option = create('option', '', section.title);
+            option.value = section.title;
+            return option;
+        }));
+        picker.value = '';
+        picker.style.display = empty.length === 0 ? 'none' : '';
+    };
+
+    picker.addEventListener('change', () => {
+        sections.find((section) => section.title === picker.value)?.add();
+    });
+    form.addEventListener('sectionchange', refresh);
+    refresh();
+    return picker;
+}
+
+/**
+ * A heading, the rows of a list and a button to add a row. Rows are added and removed without redrawing the form, and
+ * the section is hidden while it has no rows, which it tells the form about
  */
 function buildSection<T>(title: string, items: T[], addLabel: string, makeItem: () => T,
                          buildRow: (item: T, remove: () => void) => HTMLElement): FormSection {
@@ -414,50 +502,27 @@ function buildSection<T>(title: string, items: T[], addLabel: string, makeItem: 
     return {title, element, add, isEmpty: () => items.length === 0};
 }
 
-function textInput(value: string, placeholder: string, onInput: (value: string) => void, maxLength = 255): HTMLInputElement {
-    const input = create('input', 'underlined');
-    input.type = 'text';
-    input.maxLength = maxLength;
-    input.required = true;
-    input.placeholder = placeholder;
-    input.value = value;
-    input.addEventListener('input', () => onInput(input.value));
-    return input;
-}
-
-function selectInput(options: [number, string][], value: number, onChange: (value: number) => void): HTMLSelectElement {
-    const select = create('select');
-    for (const [key, text] of options) {
-        const option = create('option', '', text);
-        option.value = String(key);
-        select.appendChild(option);
-    }
-    select.value = String(value);
+/** A select of numbered options, which passes the chosen number on */
+function createNumberSelect(options: SelectOption[], value: number, onChange: (value: number) => void): HTMLSelectElement {
+    const select = createSelect(options, value);
     select.addEventListener('change', () => onChange(Number(select.value)));
     return select;
 }
 
-function removeButton(remove: () => void): HTMLButtonElement {
-    const button = create('button', 'template-remove', '×');
-    button.type = 'button';
-    button.title = 'Remove';
-    button.addEventListener('click', remove);
-    return button;
-}
+/** A row of a code, such as a stat or a type of roll, and the formula it is modified by */
+function buildFormulaRow<T extends {formula: string}>(item: T, field: keyof T & string, codeLabel: string,
+                                                      remove: () => void): HTMLElement {
+    const code = createTextInput(String(item[field]), codeLabel, (value) => (item as any)[field] = value, 64);
+    const formula = createTextInput(item.formula, 'Formula', (value) => item.formula = value);
+    attachAutofill(formula, true);
 
-/** A row of a code, such as a stat or a type of roll, and a formula */
-function buildPairRow<T extends {formula: string}>(item: T, field: keyof T & string, codeLabel: string, remove: () => void): HTMLElement {
     const row = create('div', 'template-resistance');
-    const code = textInput(String(item[field]), codeLabel, (value) => (item as any)[field] = value, 64);
-    const formula = textInput(item.formula, 'Formula', (value) => item.formula = value);
-    attachAutofill(formula);
-    row.append(code, formula, removeButton(remove));
+    row.append(code, formula, createRemoveButton(remove));
     return row;
 }
 
 function buildProficiencyRow(proficiency: {skill: string, level: number}, remove: () => void): HTMLElement {
-    const row = create('div', 'template-resistance');
-    const skill = textInput(proficiency.skill, 'Skill', (value) => proficiency.skill = value, 64);
+    const skill = createTextInput(proficiency.skill, 'Skill', (value) => proficiency.skill = value, 64);
     skill.setAttribute('list', 'skill-options');
     if (document.getElementById('skill-options') === null) {
         const list = create('datalist');
@@ -466,43 +531,71 @@ function buildProficiencyRow(proficiency: {skill: string, level: number}, remove
         document.body.appendChild(list);
     }
 
-    row.append(skill, selectInput(PROFICIENCY_LEVELS, proficiency.level, (value) => proficiency.level = value), removeButton(remove));
+    const level = createNumberSelect(PROFICIENCY_LEVELS, proficiency.level, (value) => proficiency.level = value);
+    const row = create('div', 'template-resistance');
+    row.append(skill, level, createRemoveButton(remove));
     return row;
 }
 
-function buildResourceRow(resource: {name: string, cap_formula: string, recharge_interval: number}, remove: () => void): HTMLElement {
+function buildResourceRow(resource: {name: string, cap_formula: string, recharge_interval: number},
+                          remove: () => void): HTMLElement {
+    const cap = createTextInput(resource.cap_formula, 'Resource cap', (value) => resource.cap_formula = value);
+    attachAutofill(cap, true);
+
     const row = create('div', 'template-resistance');
-    const cap = textInput(resource.cap_formula, 'Resource cap', (value) => resource.cap_formula = value);
-    attachAutofill(cap);
     row.append(
-        textInput(resource.name, 'Name', (value) => resource.name = value, 64),
+        createTextInput(resource.name, 'Name', (value) => resource.name = value, 64),
         cap,
-        selectInput(RECHARGE_INTERVALS, resource.recharge_interval, (value) => resource.recharge_interval = value),
-        removeButton(remove),
+        createNumberSelect(RECHARGE_INTERVALS, resource.recharge_interval, (value) => resource.recharge_interval = value),
+        createRemoveButton(remove),
     );
     return row;
 }
 
-function buildActionRow(action: ActionDraft, remove: () => void): HTMLElement {
-    const row = create('div', 'trait-action');
-
+function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => void): HTMLElement {
     const top = create('div', 'template-resistance');
     top.append(
-        textInput(action.name, 'Action name', (value) => action.name = value, 64),
-        selectInput(ACTION_TYPES, action.type, (value) => action.type = value),
-        removeButton(remove),
+        createTextInput(action.name, 'Action name', (value) => action.name = value, 64),
+        createNumberSelect(ACTION_TYPES, action.type, (value) => action.type = value),
+        createRemoveButton(remove),
     );
 
-    const description = create('textarea', 'trait-description');
-    description.rows = 2;
-    description.maxLength = 5000;
-    description.placeholder = 'Description';
-    description.value = action.description;
-    attachAutofill(description);
-    description.addEventListener('input', () => action.description = description.value);
-
-    row.append(top, description);
+    const row = create('div', 'trait-action');
+    row.append(
+        top,
+        buildDescriptionInput(action.description, 2, (value) => action.description = value),
+        buildEffectsFold(action, draft),
+    );
     return row;
+}
+
+/** What the action does, which folds open below it and is read out in the summary while it is closed */
+function buildEffectsFold(action: ActionDraft, draft: TraitDraft): HTMLElement {
+    const title = create('span', 'action-effects-title');
+    const text = create('span', 'action-effects-text');
+    const summary = create('summary', 'action-effects-summary');
+    summary.append(title, text);
+
+    const fold = create('details', 'action-effects');
+    fold.dataset.dusk = 'action-effects';
+    fold.append(summary, buildEffectsEditor(action.effects, {
+        self: action.key,
+        siblings: draft.actions,
+        traitUuid: draft.uuid,
+    }));
+
+    const refresh = () => {
+        const count = countEffects(action.effects);
+        title.textContent = count === 0 ? 'Effects' : `Effects (${count})`;
+        text.replaceChildren(...richText(count === 0
+            ? 'none yet'
+            : describeEffects(action.effects, getDraft(state.selected), draft.actions)));
+    };
+    for (const event of ['input', 'change', 'effectschange']) {
+        fold.addEventListener(event, refresh);
+    }
+    refresh();
+    return fold;
 }
 
 async function saveTrait(): Promise<void> {

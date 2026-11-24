@@ -17,6 +17,7 @@
          data-api-url="{{route('api.dnd.compendium.get')}}"
          data-sizes="{{json_encode($sizes)}}"
          data-elements="{{json_encode($elements)}}"
+         data-conditions="{{json_encode($conditions)}}"
          data-variables="{{json_encode($variables)}}">
 
         {{--| Sidebar |--}}

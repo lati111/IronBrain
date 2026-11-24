@@ -23,6 +23,10 @@ use Illuminate\Support\Collection;
  */
 class CompendiumStateService
 {
+    public function __construct(private readonly ActionEffectService $effectService)
+    {
+    }
+
     /**
      * Gets the state of the compendium
      * @return array The creatures, creature templates and traits
@@ -109,6 +113,7 @@ class CompendiumStateService
         $rolls = RollModifierTrait::all()->groupBy('trait_uuid');
         $proficiencies = ProficiencyTrait::all()->groupBy('trait_uuid');
         $actions = ActionTrait::with('Action')->get()->groupBy('trait_uuid');
+        $effects = $this->effectService->describe($actions->flatten()->pluck('action_uuid')->all());
         $resources = ResourceTrait::with('Resource')->get()->groupBy('trait_uuid');
         $resistances = ResistanceModifierTrait::with('ResistanceModifier')->get()->groupBy('trait_uuid');
 
@@ -136,6 +141,7 @@ class CompendiumStateService
                         'name' => $link->Action->name,
                         'type' => (int) $link->Action->type,
                         'description' => $link->Action->description,
+                        'effects' => $effects[$link->Action->uuid] ?? [],
                     ])
                     ->values()->all(),
                 'resources' => $resources->get($trait->uuid, collect())

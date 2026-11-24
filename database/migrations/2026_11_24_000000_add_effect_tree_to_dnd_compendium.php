@@ -1,0 +1,73 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    /**
+     * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
+     * give a condition
+     */
+    public function up(): void
+    {
+        //| Effects
+        Schema::table('dnd__compendium_effect', function (Blueprint $table) {
+            // The order among the effects it is listed with
+            $table->integer('position')->default(0)->after('uuid');
+        });
+
+        Schema::create('dnd__compendium_trigger_action_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            $table->foreignUuid('action_uuid');
+            $table->timestamps();
+
+            $this->addLink($table, 'trigger_action_effect_link_1', 'effect_uuid', 'effect');
+            $this->addLink($table, 'trigger_action_effect_link_2', 'action_uuid', 'action');
+        });
+
+        Schema::create('dnd__compendium_condition_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            // The code of the condition, such as POISONED
+            $table->string('condition', 64);
+            // One of the durations of the condition effect model
+            $table->unsignedTinyInteger('duration')->default(0);
+            // How many rounds, minutes or hours it lasts, for durations that are counted
+            $table->unsignedSmallInteger('duration_amount')->nullable();
+            $table->timestamps();
+
+            $this->addLink($table, 'condition_effect_link', 'effect_uuid', 'effect');
+        });
+    }
+
+    /**
+     * Adds a cascading foreign key to another compendium table. Named explicitly, as the generated names exceed MySQL's
+     * 64 character limit
+     * @param string $reference The referenced table, without the compendium prefix
+     */
+    private function addLink(Blueprint $table, string $name, string $column, string $reference, string $referenceColumn = 'uuid'): void
+    {
+        $table->foreign($column, $name)
+            ->references($referenceColumn)
+            ->on('dnd__compendium_' . $reference)
+            ->onDelete('cascade')
+            ->onUpdate('no action');
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void
+    {
+        //| Effects
+        Schema::dropIfExists('dnd__compendium_condition_effect');
+        Schema::dropIfExists('dnd__compendium_trigger_action_effect');
+
+        Schema::table('dnd__compendium_effect', function (Blueprint $table) {
+            $table->dropColumn('position');
+        });
+    }
+};

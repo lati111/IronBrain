@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * An effect to apply, the specifics of which are held by the tables linking to it, such as damage or healing
  * @inheritdoc
+ * @property int position The order of the effect among the effects it is listed with
  */
 class Effect extends DndCompendiumModel
 {
