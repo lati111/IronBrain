@@ -93,6 +93,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             'actions.*.recharge_min' => 'nullable|integer|min:1|max:100',
             'actions.*.recharge_max' => 'nullable|integer|min:1|max:100',
             'actions.*.recharge_die' => ['nullable', 'integer', Rule::in(Action::RECHARGE_DICE)],
+            'actions.*.legendary_cost' => 'nullable|integer|min:1|max:' . Action::MAX_LEGENDARY_COST,
             // What the action is called by when another action triggers it, which new actions have no uuid for yet
             'actions.*.key' => 'nullable|string|max:64',
             'actions.*.effects' => 'nullable|array',
@@ -262,6 +263,8 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             $action->type = (int) $entry['type'];
             $action->description = trim((string) ($entry['description'] ?? ''));
             $this->applyLimit($action, $entry);
+            // Only legendary actions spend legendary actions, so the others keep the default
+            $action->legendary_cost = $action->type === Action::TYPE_LEGENDARY ? (int) ($entry['legendary_cost'] ?? 1) : 1;
             $action->save();
 
             $saved[$index] = $action;

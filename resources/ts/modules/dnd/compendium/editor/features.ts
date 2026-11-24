@@ -8,7 +8,7 @@ import {create, formatCode} from "./dom";
 import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
 import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
-import {describeUsage} from "./usage";
+import {describeLegendaryCost, describeUsage, LEGENDARY} from "./usage";
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -177,7 +177,7 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
 
 function createActionEntry({action, source}: GrantedAction, creature: Creature): HTMLElement {
     const costs = describeCosts(action, creature);
-    const notes = [describeUsage(action, creature), costs === '' ? '' : `costs ${costs}`]
+    const notes = [describeLegendaryCost(action), describeUsage(action, creature), costs === '' ? '' : `costs ${costs}`]
         .filter((note) => note !== '');
     const name = notes.length === 0 ? action.name : `${action.name} (${notes.join(', ')})`;
 
@@ -194,6 +194,11 @@ function createActionEntry({action, source}: GrantedAction, creature: Creature):
     if (missing.length > 0) {
         entry.title = `From ${source}. Can't be used, as none of its traits give it ${missing.join(' or ')}`;
         markUnusable(entry, ` Unusable without ${missing.join(' and ')}.`);
+    }
+
+    const cost = action.legendary_cost ?? 1;
+    if (action.type === LEGENDARY && (creature.legendary_actions ?? 0) < cost) {
+        markUnusable(entry, ` Unusable with fewer than ${cost} legendary action${cost === 1 ? '' : 's'}.`);
     }
 
     return entry;

@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int base_hp The base HP value for this creature
  * @property int temp_hp The temp HP value for this creature
  * @property int proficiency_bonus The proficiency bonus for this creature
+ * @property int legendary_actions How many legendary actions the creature can take between its turns, regained at the start of its turn
  * @property int base_strength The base strength stat for this creature
  * @property int base_dexterity The base dexterity stat for this creature
  * @property int base_constitution The base constitution stat for this creature
@@ -45,6 +46,9 @@ class Statblock extends DndCompendiumModel
     public const string TABLE_NAME = 'dnd__compendium_statblock';
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
+
+    /** @var int How many legendary actions a creature can have at most */
+    public const int MAX_LEGENDARY_ACTIONS = 10;
 
     /** @var array<int, string> The sizes a creature can have, by their step from medium */
     public const array SIZES = [

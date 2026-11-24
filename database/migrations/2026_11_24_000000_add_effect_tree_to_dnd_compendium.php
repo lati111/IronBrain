@@ -8,7 +8,8 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds resource increases, usage limits and half damage on a successful save
+     * give a condition. Also adds resource increases, usage limits, half damage on a successful save and legendary
+     * actions
      */
     public function up(): void
     {
@@ -61,12 +62,20 @@ return new class extends Migration
             $table->unsignedTinyInteger('recharge_min')->nullable()->after('limit_uses');
             $table->unsignedTinyInteger('recharge_max')->nullable()->after('recharge_min');
             $table->unsignedTinyInteger('recharge_die')->nullable()->after('recharge_max');
+            // How many of the creature's legendary actions it spends, for legendary actions
+            $table->unsignedTinyInteger('legendary_cost')->default(1)->after('recharge_die');
         });
 
         //| Traits
         Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
             // Adds to a resource another trait gives, rather than giving the resource itself
             $table->boolean('is_increase')->default(false)->after('cap_formula');
+        });
+
+        //| Statblocks
+        Schema::table('dnd__compendium_statblock', function (Blueprint $table) {
+            // Regained at the start of the creature's turn
+            $table->unsignedTinyInteger('legendary_actions')->default(0)->after('proficiency_bonus');
         });
     }
 
@@ -89,6 +98,11 @@ return new class extends Migration
      */
     public function down(): void
     {
+        //| Statblocks
+        Schema::table('dnd__compendium_statblock', function (Blueprint $table) {
+            $table->dropColumn('legendary_actions');
+        });
+
         //| Traits
         Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
             $table->dropColumn('is_increase');
@@ -96,7 +110,7 @@ return new class extends Migration
 
         //| Actions
         Schema::table('dnd__compendium_action', function (Blueprint $table) {
-            $table->dropColumn(['limit_type', 'limit_uses', 'recharge_min', 'recharge_max', 'recharge_die']);
+            $table->dropColumn(['limit_type', 'limit_uses', 'recharge_min', 'recharge_max', 'recharge_die', 'legendary_cost']);
         });
 
         //| Effects

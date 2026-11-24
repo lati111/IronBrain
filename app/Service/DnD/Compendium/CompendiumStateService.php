@@ -62,6 +62,7 @@ class CompendiumStateService
                     'base_hp' => (int) $statblock->base_hp,
                     'temp_hp' => (int) $statblock->temp_hp,
                     'proficiency_bonus' => (int) $statblock->proficiency_bonus,
+                    'legendary_actions' => (int) $statblock->legendary_actions,
                 ];
                 foreach (Statblock::SAVES as $column) {
                     $creature[$column] = (float) $statblock->$column;
@@ -148,6 +149,7 @@ class CompendiumStateService
                         'recharge_min' => $link->Action->recharge_min,
                         'recharge_max' => $link->Action->recharge_max,
                         'recharge_die' => $link->Action->recharge_die,
+                        'legendary_cost' => (int) ($link->Action->legendary_cost ?? 1),
                         'effects' => $effects[$link->Action->uuid] ?? [],
                         'costs' => $costs->get($link->Action->uuid, collect())
                             ->filter(fn (ActionCost $cost) => $cost->Resource !== null)

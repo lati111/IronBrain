@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null recharge_min The lowest roll of the die that recharges the action, for actions that recharge
  * @property int|null recharge_max The highest roll of the die that recharges the action, for actions that recharge
  * @property int|null recharge_die The sides of the die rolled to recharge the action, such as 6 for a d6
+ * @property int legendary_cost How many of the creature's legendary actions it spends, for legendary actions
  */
 class Action extends DndCompendiumModel
 {
@@ -31,6 +32,7 @@ class Action extends DndCompendiumModel
         'recharge_min' => 'integer',
         'recharge_max' => 'integer',
         'recharge_die' => 'integer',
+        'legendary_cost' => 'integer',
     ];
 
     //| Types
@@ -42,6 +44,9 @@ class Action extends DndCompendiumModel
     public const int TYPE_REACTION = 3;
     /** Spends the creature's legendary actions, which it regains at the start of its turn */
     public const int TYPE_LEGENDARY = 4;
+
+    /** How many legendary actions a legendary action can cost at most */
+    public const int MAX_LEGENDARY_COST = 10;
 
     //| Limits
 

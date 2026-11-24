@@ -69,6 +69,7 @@ class StatblockApi extends AbstractCompendiumApi
             'base_hp' => 'required|integer|min:1|max:100000',
             'temp_hp' => 'nullable|integer|min:0|max:100000',
             'proficiency_bonus' => 'required|integer|min:0|max:20',
+            'legendary_actions' => 'nullable|integer|min:0|max:' . Statblock::MAX_LEGENDARY_ACTIONS,
             'templates' => 'present|array',
             'templates.*' => 'string|distinct|exists:' . CreatureTemplate::TABLE_NAME . ',code',
             'traits' => 'present|array',
@@ -106,6 +107,7 @@ class StatblockApi extends AbstractCompendiumApi
             $statblock->base_hp = $request->integer('base_hp');
             $statblock->temp_hp = $request->integer('temp_hp');
             $statblock->proficiency_bonus = $request->integer('proficiency_bonus');
+            $statblock->legendary_actions = $request->integer('legendary_actions');
             foreach (array_keys(Statblock::ABILITIES) as $column) {
                 $statblock->$column = $request->integer($column);
             }

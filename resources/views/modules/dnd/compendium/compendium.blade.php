@@ -73,6 +73,10 @@
                         <dd><input type="number" name="base_ac" min="0" max="100" required></dd>
                         <dt>Proficiency</dt>
                         <dd><input type="number" name="proficiency_bonus" min="0" max="20" required></dd>
+                        <dt>Legendary</dt>
+                        <dd><input type="number" name="legendary_actions" min="0" max="10" placeholder="0"
+                                   title="How many legendary actions the creature can take between its turns, regained at the start of its turn"
+                                   dusk="creature-legendary"></dd>
                     </div>
                     <div>
                         <dt>Speed</dt>

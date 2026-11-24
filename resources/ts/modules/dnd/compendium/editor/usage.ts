@@ -22,6 +22,9 @@ const LIMIT_TYPES: SelectOption[] = [
 /** The dice that can be rolled to recharge an action */
 const RECHARGE_DICE: SelectOption[] = [2, 4, 6, 8, 10, 12, 20, 100].map((sides) => [sides, `d${sides}`]);
 
+/** The type of action that is a legendary action, which spends the creature's legendary actions */
+export const LEGENDARY = 4;
+
 /** What an action keeps about how often it can be used */
 export interface Usage {
     limit_type: number,
@@ -63,6 +66,15 @@ export function describeUsage(usage: Partial<Usage>, creature: Creature | null):
         default:
             return '';
     }
+}
+
+/**
+ * Describes how many legendary actions a legendary action spends as a statblock writes it, such as "Costs 2 Actions",
+ * or an empty string when it is the usual one or isn't a legendary action
+ */
+export function describeLegendaryCost(action: {type: number, legendary_cost?: number}): string {
+    const cost = action.legendary_cost ?? 1;
+    return action.type === LEGENDARY && cost > 1 ? `Costs ${cost} Actions` : '';
 }
 
 /** The fields for how often an action can be used, which show what the chosen kind of limit needs */

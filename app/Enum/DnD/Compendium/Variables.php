@@ -32,6 +32,7 @@ class Variables
             self::make(['PROF', 'PROFICIENCY', 'PROFICIENCY_BONUS'], 'General', 'The proficiency bonus of the creature', self::FIELD, 'proficiency_bonus'),
             self::make(['HP', 'MAX_HP', 'HIT_POINTS'], 'General', 'The hit points of the creature', self::FIELD, 'base_hp'),
             self::make(['AC', 'ARMOR_CLASS'], 'General', 'The armor class of the creature', self::FIELD, 'base_ac'),
+            self::make(['LEGENDARY', 'LEGENDARY_ACTIONS'], 'General', 'How many legendary actions the creature can take between its turns', self::FIELD, 'legendary_actions'),
         ];
 
         foreach (Statblock::ABILITIES as $column => $short) {

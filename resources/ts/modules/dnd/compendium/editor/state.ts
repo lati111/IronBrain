@@ -75,6 +75,8 @@ export interface Action {
     recharge_min: number | null,
     recharge_max: number | null,
     recharge_die: number | null,
+    /** How many of the creature's legendary actions it spends, for legendary actions */
+    legendary_cost: number,
     effects: EffectNode[],
     /** The resources it spends, without which it can't be used */
     costs: Cost[],
@@ -123,6 +125,8 @@ export interface Creature {
     base_hp: number,
     temp_hp: number,
     proficiency_bonus: number,
+    /** How many legendary actions it can take between its turns, regained at the start of its turn */
+    legendary_actions: number,
     base_strength: number,
     base_dexterity: number,
     base_constitution: number,

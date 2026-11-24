@@ -4,10 +4,10 @@ import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
-import {create, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
+import {create, createNumberInput, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
 import {codeOfResource, describeCosts, knownResources} from "./resources";
-import {buildUsageEditor, copyUsage, describeUsage, Usage} from "./usage";
+import {buildUsageEditor, copyUsage, describeLegendaryCost, describeUsage, LEGENDARY, Usage} from "./usage";
 
 /**
  * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can be edited in
@@ -20,7 +20,7 @@ const ACTION_TYPES: SelectOption[] = [
     [1, 'Action'],
     [2, 'Bonus action'],
     [3, 'Reaction'],
-    [4, 'Legendary action'],
+    [LEGENDARY, 'Legendary action'],
     [0, 'Free action'],
 ];
 
@@ -60,6 +60,8 @@ interface ActionDraft extends Usage {
     description: string,
     effects: EffectNode[],
     costs: Cost[],
+    /** Kept while the action isn't a legendary action, but only used for those */
+    legendary_cost: number,
 }
 
 /** A trait being edited, which has no uuid until it is saved */
@@ -288,6 +290,7 @@ function buildActionPreview(action: Action, creature: Creature | null): HTMLElem
     const costs = describeCosts(action, creature);
     const notes = [
         optionLabel(ACTION_TYPES, action.type).toLowerCase(),
+        describeLegendaryCost(action).toLowerCase(),
         describeUsage(action, creature),
         costs === '' ? '' : `costs ${costs}`,
     ].filter((note) => note !== '');
@@ -331,6 +334,7 @@ function toActionDraft(action: Action): ActionDraft {
         type: action.type,
         description: action.description,
         ...copyUsage(action),
+        legendary_cost: action.legendary_cost ?? 1,
         effects: copyEffects(action.effects),
         costs: (action.costs ?? []).map((cost) => ({...cost})),
     };
@@ -344,6 +348,7 @@ function newAction(): ActionDraft {
         type: 1,
         description: '',
         ...copyUsage({}),
+        legendary_cost: 1,
         effects: [],
         costs: [],
     };
@@ -650,22 +655,46 @@ function buildIncreaseFields(resource: TraitResource, draft: TraitDraft): HTMLEl
 }
 
 function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => void): HTMLElement {
+    const legendaryCost = buildLegendaryCostInput(action);
+    const showLegendaryCost = () => {
+        legendaryCost.style.display = action.type === LEGENDARY ? '' : 'none';
+    };
+
+    const type = createNumberSelect(ACTION_TYPES, action.type, (value) => {
+        action.type = value;
+        showLegendaryCost();
+    });
     const top = create('div', 'template-resistance');
     top.append(
         createTextInput(action.name, 'Action name', (value) => action.name = value, 64),
-        createNumberSelect(ACTION_TYPES, action.type, (value) => action.type = value),
+        type,
         createRemoveButton(remove),
     );
+    showLegendaryCost();
 
     const row = create('div', 'trait-action');
     row.append(
         top,
+        legendaryCost,
         buildUsageEditor(action),
         buildDescriptionInput(action.description, 2, (value) => action.description = value),
         buildCostsEditor(action, draft),
         buildEffectsFold(action, draft),
     );
     return row;
+}
+
+/** How many of the creature's legendary actions a legendary action spends */
+function buildLegendaryCostInput(action: ActionDraft): HTMLElement {
+    const cost = createNumberInput(action.legendary_cost,
+        (value) => action.legendary_cost = Math.max(1, Math.round(value ?? 0) || 1), 1, 10);
+    cost.classList.add('action-usage-number');
+    cost.required = true;
+    cost.title = "How many of the creature's legendary actions it spends";
+
+    const element = create('label', 'action-usage');
+    element.append(create('span', 'text-gray-500', 'Costs'), cost, create('span', 'text-gray-500', 'legendary actions'));
+    return element;
 }
 
 /** The resources an action spends, each an amount of a resource, which it can't be used without */
