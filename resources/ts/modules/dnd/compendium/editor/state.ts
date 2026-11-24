@@ -68,6 +68,14 @@ export interface Action {
     type: number,
     description: string,
     effects: EffectNode[],
+    /** The resources it spends, without which it can't be used */
+    costs: Cost[],
+}
+
+/** A resource an action spends: the code of the resource, and a formula of how much of it is spent */
+export interface Cost {
+    resource: string,
+    formula: string,
 }
 
 /**

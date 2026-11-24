@@ -1,12 +1,12 @@
 import {openModal} from "../../../../components/modal";
-import {Action, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait, TraitResource} from "./state";
+import {Action, Cost, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait, TraitResource} from "./state";
 import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
 import {create, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
-import {codeOfResource, knownResources} from "./resources";
+import {codeOfResource, describeCosts, knownResources} from "./resources";
 
 /**
  * The trait modal: a searchable list of traits with a preview of what the selected one grants, which can be edited in
@@ -58,6 +58,7 @@ interface ActionDraft {
     type: number,
     description: string,
     effects: EffectNode[],
+    costs: Cost[],
 }
 
 /** A trait being edited, which has no uuid until it is saved */
@@ -281,9 +282,15 @@ function describeGrants(trait: Trait, creature: Creature | null): [string, strin
     ];
 }
 
-/** An action as a statblock writes it: its name and what kind of action it is */
+/** An action as a statblock writes it: its name, what kind of action it is and its costs */
 function buildActionPreview(action: Action, creature: Creature | null): HTMLElement {
-    const about = create('span', 'text-gray-500', `(${optionLabel(ACTION_TYPES, action.type).toLowerCase()}) `);
+    const costs = describeCosts(action, creature);
+    const notes = [
+        optionLabel(ACTION_TYPES, action.type).toLowerCase(),
+        costs === '' ? '' : `costs ${costs}`,
+    ].filter((note) => note !== '');
+    const about = create('span', 'text-gray-500');
+    about.append(...richText(`(${notes.join(', ')}) `));
 
     const entry = create('p', 'mt-1');
     entry.append(create('strong', '', `${action.name} `), about, ...richText(fillDescription(action.description, creature)));
@@ -322,6 +329,7 @@ function toActionDraft(action: Action): ActionDraft {
         type: action.type,
         description: action.description,
         effects: copyEffects(action.effects),
+        costs: (action.costs ?? []).map((cost) => ({...cost})),
     };
 }
 
@@ -333,6 +341,7 @@ function newAction(): ActionDraft {
         type: 1,
         description: '',
         effects: [],
+        costs: [],
     };
 }
 
@@ -648,9 +657,49 @@ function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => vo
     row.append(
         top,
         buildDescriptionInput(action.description, 2, (value) => action.description = value),
+        buildCostsEditor(action, draft),
         buildEffectsFold(action, draft),
     );
     return row;
+}
+
+/** The resources an action spends, each an amount of a resource, which it can't be used without */
+function buildCostsEditor(action: ActionDraft, draft: TraitDraft): HTMLElement {
+    const rows = create('div', 'flex flex-col gap-1');
+    const addRow = (cost: Cost) => {
+        const amount = createTextInput(cost.formula, 'Amount', (value) => cost.formula = value);
+        amount.classList.add('action-cost-amount');
+        amount.title = 'How much of the resource the action spends';
+        attachAutofill(amount, true);
+
+        const row = create('div', 'template-resistance');
+        row.dataset.dusk = 'action-cost';
+        row.append(
+            create('span', 'text-gray-500 text-sm', 'Costs'),
+            amount,
+            buildResourceSelect(cost.resource, draft, (code) => cost.resource = code),
+            createRemoveButton(() => {
+                action.costs.splice(action.costs.indexOf(cost), 1);
+                row.remove();
+            }),
+        );
+        rows.appendChild(row);
+        return row;
+    };
+    action.costs.forEach(addRow);
+
+    const add = create('button', 'interactive px-2 text-sm self-start', '+ Resource cost');
+    add.type = 'button';
+    add.title = "Make the action spend a resource, without which it can't be used";
+    add.addEventListener('click', () => {
+        const cost = {resource: '', formula: '1'};
+        action.costs.push(cost);
+        addRow(cost).querySelector('select')?.focus();
+    });
+
+    const element = create('div', 'action-costs');
+    element.append(rows, add);
+    return element;
 }
 
 /** What the action does, which folds open below it and is read out in the summary while it is closed */

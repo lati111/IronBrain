@@ -299,6 +299,20 @@
     font-style: italic;
 }
 
+/* An action the creature can't use, as it doesn't have a resource the action spends */
+.statblock-entry-unusable {
+    color: rgb(156 163 175);
+}
+
+.statblock-entry-unusable > strong:first-child {
+    text-decoration: line-through;
+}
+
+.statblock-entry-missing {
+    font-style: italic;
+    color: rgb(185 28 28);
+}
+
 /*| Save status |*/
 
 .save-status {
@@ -440,6 +454,11 @@
 .template-resistance input[type="text"] {
     flex: 1;
     min-width: 0;
+}
+
+/* The amount an action spends is a short formula, so it leaves the room to the resource */
+.template-resistance input.action-cost-amount {
+    flex: 0 1 6rem;
 }
 
 .resource-select {

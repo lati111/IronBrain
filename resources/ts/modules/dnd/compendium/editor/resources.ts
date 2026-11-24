@@ -1,8 +1,9 @@
-import {Creature, getTrait, state, TraitResource} from "./state";
+import {Action, Creature, getTrait, state, TraitResource} from "./state";
+import {describeFormula} from "./variables";
 
 /**
  * The resources of creatures, such as ki points or spell slots. A creature has a resource when one of its traits gives
- * it, and other traits can increase it
+ * it, and other traits can increase it. Actions can spend resources, and can't be used without them
  */
 
 /** A resource as a creature has it, with what its cap is made up of */
@@ -31,7 +32,7 @@ export function codeOfResource(resource: TraitResource): string {
 }
 
 /**
- * The resources that traits give, by their code, to choose from when increasing one
+ * The resources that traits give, by their code, to choose from when increasing or spending one
  * @param extra Resources of a trait being edited, which aren't saved yet
  */
 export function knownResources(extra: TraitResource[] = []): Map<string, string> {
@@ -43,6 +44,11 @@ export function knownResources(extra: TraitResource[] = []): Map<string, string>
         if (code !== '' && !known.has(code)) known.set(code, resource.name.trim());
     }
     return new Map([...known].sort((a, b) => a[1].localeCompare(b[1])));
+}
+
+/** Gets the name of a resource by its code, falling back to the code made readable */
+export function resourceName(code: string, extra: TraitResource[] = []): string {
+    return knownResources(extra).get(code) ?? code.replace(/_/g, ' ').toLowerCase();
 }
 
 /**
@@ -86,4 +92,19 @@ export function capFormula(resource: CreatureResource): string {
     return parts
         .map((formula) => /^[+-]?[^+\-]*$/.test(formula) ? formula.replace(/^\+/, '') : `(${formula})`)
         .join('+');
+}
+
+/** Describes what an action costs, such as "1 ki point and 2 sorcery points", with amounts worked out for a creature */
+export function describeCosts(action: Action, creature: Creature | null): string {
+    return (action.costs ?? [])
+        .map((cost) => `${describeFormula(cost.formula, creature)} ${resourceName(cost.resource)}`)
+        .join(' and ');
+}
+
+/** Gets the names of the resources an action spends that a creature doesn't have, without which it can't use it */
+export function missingResources(action: Action, creature: Creature): string[] {
+    const owned = creatureResources(creature);
+    return (action.costs ?? [])
+        .filter((cost) => !owned.has(cost.resource))
+        .map((cost) => resourceName(cost.resource));
 }

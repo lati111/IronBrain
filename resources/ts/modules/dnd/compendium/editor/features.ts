@@ -7,7 +7,7 @@ import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
 import {create, formatCode} from "./dom";
 import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
-import {capFormula, creatureResources} from "./resources";
+import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -175,15 +175,30 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
 //| Actions
 
 function createActionEntry({action, source}: GrantedAction, creature: Creature): HTMLElement {
+    const costs = describeCosts(action, creature);
+    const name = costs === '' ? action.name : `${action.name} (costs ${costs})`;
+
     // A written description says it all, so what is read out from the effects is only shown without one
     let description = fillDescription(action.description ?? '', creature).trim();
     if (description === '') {
         description = describeEffects(action.effects, creature);
     }
 
-    const entry = createEntry(action.name, description);
+    const entry = createEntry(name, description);
     entry.title = `From ${source}`;
+
+    const missing = missingResources(action, creature);
+    if (missing.length > 0) {
+        entry.title = `From ${source}. Can't be used, as none of its traits give it ${missing.join(' or ')}`;
+        markUnusable(entry, ` Unusable without ${missing.join(' and ')}.`);
+    }
+
     return entry;
+}
+
+function markUnusable(entry: HTMLElement, reason: string): void {
+    entry.classList.add('statblock-entry-unusable');
+    entry.appendChild(create('span', 'statblock-entry-missing', reason));
 }
 
 //| Elements

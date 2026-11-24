@@ -2,6 +2,7 @@
 
 namespace App\Service\DnD\Compendium;
 
+use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\CreatureTemplate;
 use App\Models\DnD\Compendium\CreatureTemplateResistance;
 use App\Models\DnD\Compendium\ResistanceModifier;
@@ -114,6 +115,7 @@ class CompendiumStateService
         $proficiencies = ProficiencyTrait::all()->groupBy('trait_uuid');
         $actions = ActionTrait::with('Action')->get()->groupBy('trait_uuid');
         $effects = $this->effectService->describe($actions->flatten()->pluck('action_uuid')->all());
+        $costs = ActionCost::with('Resource')->get()->groupBy('action_uuid');
         $resources = ResourceTrait::with('Resource')->get()->groupBy('trait_uuid');
         $resistances = ResistanceModifierTrait::with('ResistanceModifier')->get()->groupBy('trait_uuid');
 
@@ -142,6 +144,10 @@ class CompendiumStateService
                         'type' => (int) $link->Action->type,
                         'description' => $link->Action->description,
                         'effects' => $effects[$link->Action->uuid] ?? [],
+                        'costs' => $costs->get($link->Action->uuid, collect())
+                            ->filter(fn (ActionCost $cost) => $cost->Resource !== null)
+                            ->map(fn (ActionCost $cost) => ['resource' => $cost->Resource->code, 'formula' => $cost->cost_formula])
+                            ->values()->all(),
                     ])
                     ->values()->all(),
                 'resources' => $resources->get($trait->uuid, collect())

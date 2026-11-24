@@ -2,6 +2,7 @@
 namespace App\Http\Api\Modules\DnD\Compendium;
 
 use App\Models\DnD\Compendium\Action;
+use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\Resource;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
@@ -90,6 +91,10 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             // What the action is called by when another action triggers it, which new actions have no uuid for yet
             'actions.*.key' => 'nullable|string|max:64',
             'actions.*.effects' => 'nullable|array',
+            // The resources the action spends, by their code, without which it can't be used
+            'actions.*.costs' => 'nullable|array|max:10',
+            'actions.*.costs.*.resource' => 'required|string|max:64',
+            'actions.*.costs.*.formula' => 'required|string|max:255',
         ] + $this->resistanceRules());
         if ($error !== null) {
             return $error;
@@ -127,7 +132,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             }
         }
 
-        // Increases can only be for resources that exist, or that the trait itself gives
+        // Increases and costs can only be for resources that exist, or that the trait itself gives
         $given = [];
         foreach ($request->input('resources') as $resource) {
             if (empty($resource['increase'])) {
@@ -138,6 +143,13 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         foreach ($request->input('resources') as $resource) {
             if (!empty($resource['increase']) && !$exists($this->makeCode($resource['name']))) {
                 return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "There is no resource called {$resource['name']} to increase");
+            }
+        }
+        foreach ($request->input('actions') as $entry) {
+            foreach ($entry['costs'] ?? [] as $cost) {
+                if (!$exists($this->makeCode($cost['resource']))) {
+                    return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "{$entry['name']}: there is no resource called {$cost['resource']} to spend");
+                }
             }
         }
 
@@ -250,6 +262,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         $uuids = array_map(fn (int $index) => $saved[$index]->uuid, $this->actionKeys($entries));
         foreach ($entries as $index => $entry) {
             $this->effectService->save($saved[$index], $entry['effects'] ?? [], $uuids);
+            $this->replaceCosts($saved[$index], $entry['costs'] ?? []);
         }
         $kept = array_map(fn (Action $action) => $action->uuid, $saved);
 
@@ -263,6 +276,27 @@ class CompendiumTraitApi extends AbstractCompendiumApi
                 $this->effectService->clear($action);
                 $action->delete();
             }
+        }
+    }
+
+    /**
+     * Replaces the resources an action spends. The resources are checked to exist before anything is saved
+     * @param array $costs The costs as given in the request, with the code of the resource and the formula of the amount
+     */
+    private function replaceCosts(Action $action, array $costs): void
+    {
+        ActionCost::where('action_uuid', $action->uuid)->delete();
+        foreach ($costs as $entry) {
+            $resource = Resource::where('code', $this->makeCode($entry['resource']))->first();
+            if ($resource === null) {
+                continue;
+            }
+
+            $cost = new ActionCost();
+            $cost->action_uuid = $action->uuid;
+            $cost->resource_uuid = $resource->uuid;
+            $cost->cost_formula = trim($entry['formula']);
+            $cost->save();
         }
     }
 }
