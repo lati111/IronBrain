@@ -133,6 +133,8 @@ return new class extends Migration
 
         //| Statblocks
         Schema::table('dnd__compendium_statblock', function (Blueprint $table) {
+            // A formula, so it can follow the creature's dexterity
+            $table->string('base_ac')->default('10+DEX')->change();
             // Regained at the start of the creature's turn
             $table->unsignedTinyInteger('legendary_actions')->default(0)->after('proficiency_bonus');
         });
@@ -158,8 +160,11 @@ return new class extends Migration
     public function down(): void
     {
         //| Statblocks
+        // Armor classes that are formulas can't be kept as a number, so they go back to the old default
+        DB::table('dnd__compendium_statblock')->whereRaw("base_ac NOT REGEXP '^[0-9]+$'")->update(['base_ac' => '10']);
         Schema::table('dnd__compendium_statblock', function (Blueprint $table) {
             $table->dropColumn('legendary_actions');
+            $table->integer('base_ac')->default(10)->change();
         });
 
         //| Traits

@@ -19,6 +19,8 @@ class Variables
     public const string MODIFIER = 'modifier';
     /** @var string The kind of a variable that is the bonus of an ability's saving throw */
     public const string SAVE = 'save';
+    /** @var string The kind of a variable that is a field of the creature holding a formula, which comes to its value */
+    public const string FORMULA = 'formula';
 
     /**
      * Gets every variable
@@ -31,7 +33,7 @@ class Variables
             self::make(['NAME', 'CREATURE_NAME'], 'General', 'The name of the creature, which only works in descriptions', self::TEXT, 'name'),
             self::make(['PROF', 'PROFICIENCY', 'PROFICIENCY_BONUS'], 'General', 'The proficiency bonus of the creature', self::FIELD, 'proficiency_bonus'),
             self::make(['HP', 'MAX_HP', 'HIT_POINTS'], 'General', 'The hit points of the creature', self::FIELD, 'base_hp'),
-            self::make(['AC', 'ARMOR_CLASS'], 'General', 'The armor class of the creature', self::FIELD, 'base_ac'),
+            self::make(['AC', 'ARMOR_CLASS'], 'General', 'The armor class of the creature', self::FORMULA, 'base_ac'),
             self::make(['LEGENDARY', 'LEGENDARY_ACTIONS'], 'General', 'How many legendary actions the creature can take between its turns', self::FIELD, 'legendary_actions'),
         ];
 

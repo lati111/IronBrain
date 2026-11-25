@@ -17,10 +17,33 @@ function getModifier(score: number): number {
     return Math.floor((score - ABILITY_BASE) / 2);
 }
 
+/**
+ * The formulas of creatures that are being worked out, so a formula that uses itself, directly or through another
+ * formula, can't be worked out rather than going round in circles
+ */
+const resolving = new Set<string>();
+
+/**
+ * Works out a field of a creature that holds a formula, such as its armor class. A formula that uses itself can't be
+ * worked out
+ */
+export function resolveFormula(field: string, creature: Creature): number | null {
+    const key = `${creature.uuid}:${field}`;
+    if (resolving.has(key)) return null;
+
+    resolving.add(key);
+    try {
+        return evaluate(String(creature[field as keyof Creature] ?? ''), creature);
+    } finally {
+        resolving.delete(key);
+    }
+}
+
 /** Gets the value of a variable for a creature, or null when no variable has the name */
 function resolve(name: string, creature: Creature): number | null {
     const variable = findVariable(name);
     if (variable === null || variable.kind === 'text') return null;
+    if (variable.kind === 'formula') return resolveFormula(variable.field, creature);
 
     const value = (creature[variable.field as keyof Creature] as number | null) ?? 0;
     switch (variable.kind) {

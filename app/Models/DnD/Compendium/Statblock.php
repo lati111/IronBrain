@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @inheritdoc
  * @property string name The display name for this statblock
  * @property int base_size The base size for this creature before modifications, where 0 is medium
- * @property int base_ac The base AC for this creature
+ * @property string base_ac The formula of the base AC for this creature, such as 10+DEX
  * @property int base_hp The base HP value for this creature
  * @property int temp_hp The temp HP value for this creature
  * @property int proficiency_bonus The proficiency bonus for this creature
@@ -46,6 +46,9 @@ class Statblock extends DndCompendiumModel
     public const string TABLE_NAME = 'dnd__compendium_statblock';
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
+
+    /** @var string The armor class creatures start with, which follows their dexterity */
+    public const string DEFAULT_AC = '10+DEX';
 
     /** @var int How many legendary actions a creature can have at most */
     public const int MAX_LEGENDARY_ACTIONS = 10;

@@ -173,7 +173,8 @@ export interface Creature {
     uuid: string,
     name: string,
     base_size: number,
-    base_ac: number,
+    /** A formula, such as 10+DEX */
+    base_ac: string,
     base_hp: number,
     temp_hp: number,
     proficiency_bonus: number,
@@ -208,7 +209,7 @@ export interface Variable {
     names: string[],
     group: string,
     description: string,
-    kind: 'field' | 'modifier' | 'save' | 'text',
+    kind: 'field' | 'modifier' | 'save' | 'text' | 'formula',
     /** The field of the creature it is worked out from */
     field: string,
 }

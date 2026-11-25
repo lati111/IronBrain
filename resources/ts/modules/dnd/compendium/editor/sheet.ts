@@ -3,6 +3,7 @@ import {Creature, getCreature, getTemplate, getTemplatesOfRank, rankClass, setCo
 import {refreshActiveRow, renderSidebar} from "./sidebar";
 import {describeResistance, renderFeatures, renderResistances} from "./features";
 import {openTemplateModal} from "./templates";
+import {attachAutofill, resolveFormula} from "./variables";
 
 /**
  * The statblock of the open creature, which is edited in place. Changes save on their own shortly after they are made,
@@ -30,10 +31,12 @@ const STATUS_LABELS: Record<SaveStatus, string> = {
     error: 'Not saved',
 };
 
-/** The fields that are numbers, as opposed to the name */
-const TEXT_FIELDS = ['name'];
+/** The fields that are text, as opposed to numbers */
+const TEXT_FIELDS = ['name', 'base_ac'];
 /** The number fields that may be left empty */
 const OPTIONAL_FIELDS = ['temp_hp', 'base_swim_speed', 'base_climb_speed', 'base_fly_speed', 'base_burrow_speed'];
+/** The fields besides the ability scores that the shown modifiers depend on */
+const MODIFIER_FIELDS = ['proficiency_bonus', 'base_ac', 'base_hp'];
 
 function getForm(): HTMLFormElement {
     return document.getElementById('creature-form') as HTMLFormElement;
@@ -95,23 +98,35 @@ function formatBonus(bonus: number): string {
     return `${bonus >= 0 ? '+' : '−'}${Math.abs(bonus)}`;
 }
 
-/** Shows the modifier of each ability score, such as "+2" for 14, and the saving throw bonus that comes with it */
+/** The modifier of an ability score field such as base_strength, such as +2 for 14 */
+function abilityModifier(creature: Creature, ability: string): number {
+    return Math.floor(((creature[ability as keyof Creature] as number) - 10) / 2);
+}
+
+/** Shows the modifier of each ability score, the saving throw bonus that comes with it, and what the AC comes to */
 function refreshModifiers(): void {
     if (draft === null) return;
+    const creature = draft;
 
     document.querySelectorAll<HTMLElement>('[data-modifier]').forEach((element) => {
-        const score = draft![element.dataset.modifier as keyof Creature] as number;
-        const modifier = Math.floor((score - 10) / 2);
-        element.textContent = `(${formatBonus(modifier)})`;
+        element.textContent = `(${formatBonus(abilityModifier(creature, element.dataset.modifier!))})`;
     });
 
     // Half proficiency rounds down, as it does in the rules
     document.querySelectorAll<HTMLElement>('[data-save]').forEach((element) => {
         const ability = element.dataset.save!;
-        const modifier = Math.floor(((draft![ability as keyof Creature] as number) - 10) / 2);
-        const level = draft![`save_${ability.slice('base_'.length)}` as keyof Creature] as number;
-        element.textContent = formatBonus(modifier + Math.floor(level * draft!.proficiency_bonus));
+        const level = creature[`save_${ability.slice('base_'.length)}` as keyof Creature] as number;
+        const proficiency = Math.floor(level * creature.proficiency_bonus);
+        element.textContent = formatBonus(abilityModifier(creature, ability) + proficiency);
     });
+
+    // The armor class is a formula, so what it comes to is shown beside it
+    const ac = document.querySelector<HTMLElement>('[data-ac]');
+    if (ac !== null) {
+        const value = resolveFormula('base_ac', creature);
+        ac.textContent = value === null ? '(?)' : `(${value})`;
+        ac.title = value === null ? "The formula can't be worked out" : '';
+    }
 }
 
 /** Renders the creature templates and traits of the open creature, and everything they grant */
@@ -192,6 +207,7 @@ export function toggleTemplate(code: string): void {
 
 export function setupSheet(): void {
     const form = getForm();
+    attachAutofill(form.elements.namedItem('base_ac') as HTMLInputElement, true);
 
     form.addEventListener('input', (event) => {
         const input = event.target as HTMLInputElement | HTMLSelectElement;
@@ -200,7 +216,7 @@ export function setupSheet(): void {
         (draft as any)[input.name] = parseField(input);
         markChanged();
 
-        if (input.closest('.statblock-abilities') !== null || input.name === 'proficiency_bonus') {
+        if (input.closest('.statblock-abilities') !== null || MODIFIER_FIELDS.includes(input.name)) {
             refreshModifiers();
         }
         refreshActiveRow();

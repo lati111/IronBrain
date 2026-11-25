@@ -41,7 +41,7 @@ class StatblockApi extends AbstractCompendiumApi
         $statblock = new Statblock();
         $statblock->name = trim($request->get('name'));
         $statblock->base_size = 0;
-        $statblock->base_ac = 10;
+        $statblock->base_ac = Statblock::DEFAULT_AC;
         $statblock->base_hp = 1;
         $statblock->temp_hp = 0;
         foreach (array_keys(Statblock::ABILITIES) as $column) {
@@ -65,7 +65,7 @@ class StatblockApi extends AbstractCompendiumApi
         $rules = [
             'name' => 'required|string|max:64',
             'base_size' => ['required', 'integer', Rule::in(array_keys(Statblock::SIZES))],
-            'base_ac' => 'required|integer|min:0|max:100',
+            'base_ac' => 'required|string|max:255',
             'base_hp' => 'required|integer|min:1|max:100000',
             'temp_hp' => 'nullable|integer|min:0|max:100000',
             'proficiency_bonus' => 'required|integer|min:0|max:20',
@@ -103,7 +103,7 @@ class StatblockApi extends AbstractCompendiumApi
         DB::transaction(function () use ($request, $statblock) {
             $statblock->name = trim($request->get('name'));
             $statblock->base_size = $request->integer('base_size');
-            $statblock->base_ac = $request->integer('base_ac');
+            $statblock->base_ac = trim($request->get('base_ac'));
             $statblock->base_hp = $request->integer('base_hp');
             $statblock->temp_hp = $request->integer('temp_hp');
             $statblock->proficiency_bonus = $request->integer('proficiency_bonus');

@@ -26,7 +26,7 @@ class DebugInfo extends Command
 
         $statblock = new Statblock();
         $statblock->name = 'River Serpent';
-        $statblock->base_ac = 10;
+        $statblock->base_ac = Statblock::DEFAULT_AC;
         $statblock->base_hp = 16;
         $statblock->base_strength = 8;
         $statblock->base_dexterity = 14;

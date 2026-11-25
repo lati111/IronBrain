@@ -71,7 +71,11 @@
                         <dt>Hit Points</dt>
                         <dd><input type="number" name="base_hp" min="1" max="100000" required></dd>
                         <dt>Armor Class</dt>
-                        <dd><input type="number" name="base_ac" min="0" max="100" required></dd>
+                        <dd class="statblock-ac">
+                            <input type="text" name="base_ac" maxlength="255" placeholder="10+DEX" required
+                                   title="A formula, which can use variables such as DEX" dusk="creature-ac">
+                            <span class="text-sm" data-ac></span>
+                        </dd>
                         <dt>Proficiency</dt>
                         <dd><input type="number" name="proficiency_bonus" min="0" max="20" required></dd>
                         <dt>Legendary</dt>

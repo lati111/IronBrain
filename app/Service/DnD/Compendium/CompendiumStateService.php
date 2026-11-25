@@ -59,7 +59,7 @@ class CompendiumStateService
                     'uuid' => $statblock->uuid,
                     'name' => $statblock->name,
                     'base_size' => (int) $statblock->base_size,
-                    'base_ac' => (int) $statblock->base_ac,
+                    'base_ac' => (string) $statblock->base_ac,
                     'base_hp' => (int) $statblock->base_hp,
                     'temp_hp' => (int) $statblock->temp_hp,
                     'proficiency_bonus' => (int) $statblock->proficiency_bonus,
