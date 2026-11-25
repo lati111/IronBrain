@@ -4,6 +4,7 @@ namespace App\Models\DnD\Compendium;
 
 use App\Models\DnD\Compendium\Interfaces\DndCompendiumModel;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * An action that can be taken by a creature
@@ -70,6 +71,14 @@ class Action extends DndCompendiumModel
      */
     public function Effects(): HasMany {
         return $this->hasMany(ActionEffect::class, 'action_uuid', 'uuid');
+    }
+
+    /**
+     * The relationship for what triggers the action, which only reactions have
+     * @return HasOne
+     */
+    public function Trigger(): HasOne {
+        return $this->hasOne(ReactionTrigger::class, 'action_uuid', 'uuid');
     }
 
     /**

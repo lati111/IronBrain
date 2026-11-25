@@ -20,6 +20,7 @@ use App\Models\DnD\Compendium\HealEffect;
 use App\Models\DnD\Compendium\OpposedCheck;
 use App\Models\DnD\Compendium\OpposedCheckEffect;
 use App\Models\DnD\Compendium\OpposedCheckResultEffect;
+use App\Models\DnD\Compendium\ReactionModifierEffect;
 use App\Models\DnD\Compendium\SavingThrow;
 use App\Models\DnD\Compendium\SavingThrowEffect;
 use App\Models\DnD\Compendium\SavingThrowResultEffect;
@@ -29,7 +30,8 @@ use App\Models\DnD\Compendium\TriggerActionEffect;
  * Stores and describes what an action does, as a tree of effects. An effect deals damage, heals, gives a condition,
  * triggers another action, or makes a roll (an attack roll, saving throw, check or opposed check). A roll has effects of
  * its own for each of its results, which can be rolls in turn, so a hit can force a saving throw that poisons the target
- * on a failure. A successful saving throw can also halve the damage of a failed one
+ * on a failure. Reactions can also change the roll that triggered them, such as giving it disadvantage or taking some of
+ * its damage off, and a successful saving throw can halve the damage of a failed one
  */
 class ActionEffectService
 {
@@ -37,6 +39,8 @@ class ActionEffectService
     public const string HEAL = 'heal';
     public const string CONDITION = 'condition';
     public const string TRIGGER = 'trigger';
+    /** Changes the roll that triggered the reaction, which only reactions can do */
+    public const string MODIFY_ROLL = 'modify_roll';
     /** Halves the damage of a failed saving throw, which only a successful one can do */
     public const string HALF_DAMAGE = 'half_damage';
 
@@ -121,15 +125,16 @@ class ActionEffectService
      * Checks the effects of an action as given in a request
      * @param mixed $effects The effects of the action
      * @param callable(string): bool $isAction Whether an action can be triggered by the given key or uuid
+     * @param bool $isReaction Whether the action is a reaction, which can change the roll that triggered it
      * @return string|null What is wrong with them, or null when they are valid
      */
-    public function validate(mixed $effects, callable $isAction): ?string
+    public function validate(mixed $effects, callable $isAction, bool $isReaction = false): ?string
     {
         $count = 0;
-        return $this->validateList($effects, $isAction, false, 1, $count);
+        return $this->validateList($effects, $isAction, $isReaction, false, 1, $count);
     }
 
-    private function validateList(mixed $effects, callable $isAction, bool $isSaved, int $depth, int &$count): ?string
+    private function validateList(mixed $effects, callable $isAction, bool $isReaction, bool $isSaved, int $depth, int &$count): ?string
     {
         if ($effects === null) {
             return null;
@@ -151,7 +156,7 @@ class ActionEffectService
             if (++$count > self::MAX_EFFECTS) {
                 return 'An action can have at most ' . self::MAX_EFFECTS . ' effects';
             }
-            $error = $this->validateEffect($effect, $isAction, $isSaved, $depth, $count);
+            $error = $this->validateEffect($effect, $isAction, $isReaction, $isSaved, $depth, $count);
             if ($error !== null) {
                 return $error;
             }
@@ -160,7 +165,7 @@ class ActionEffectService
         return null;
     }
 
-    private function validateEffect(mixed $effect, callable $isAction, bool $isSaved, int $depth, int &$count): ?string
+    private function validateEffect(mixed $effect, callable $isAction, bool $isReaction, bool $isSaved, int $depth, int &$count): ?string
     {
         if (!is_array($effect)) {
             return 'Every effect must be an object';
@@ -192,6 +197,10 @@ class ActionEffectService
             return is_string($action) && $isAction($action) ? null : 'A triggered action must be an existing action';
         }
 
+        if ($kind === self::MODIFY_ROLL) {
+            return $isReaction ? $this->validateModifier($effect) : 'Only reactions can change the roll that triggered them';
+        }
+
         if ($kind === self::HALF_DAMAGE) {
             return $isSaved ? null : 'Half damage can only be an effect of a successful saving throw';
         }
@@ -217,7 +226,7 @@ class ActionEffectService
                 return 'Unknown result of a roll';
             }
             $saved = $kind === self::SAVING_THROW && (int) $type === SavingThrowResultEffect::RESULT_SUCCESS;
-            if (($error = $this->validateList($effects, $isAction, $saved, $depth + 1, $count)) !== null) {
+            if (($error = $this->validateList($effects, $isAction, $isReaction, $saved, $depth + 1, $count)) !== null) {
                 return $error;
             }
         }
@@ -243,6 +252,33 @@ class ActionEffectService
             }
         }
 
+        return null;
+    }
+
+    private function validateModifier(array $effect): ?string
+    {
+        $modifier = $effect['modifier'] ?? null;
+        if (!is_string($modifier) || !array_key_exists($modifier, ReactionModifierEffect::MODIFIERS)) {
+            return 'A change to a roll must be a known change';
+        }
+
+        $needs = ReactionModifierEffect::MODIFIERS[$modifier];
+        if ($needs === 'formula') {
+            return $this->validateText($effect['formula'] ?? null, 'formula', true, 255);
+        }
+        if ($needs === 'percent') {
+            $amount = filter_var($effect['amount'] ?? null, FILTER_VALIDATE_INT);
+            return $amount === false || $amount < 1 || $amount > 100 ? 'Damage can be reduced by 1 to 100 percent' : null;
+        }
+        if ($needs === 'resistance') {
+            $amount = filter_var($effect['amount'] ?? null, FILTER_VALIDATE_INT);
+            $max = ReactionModifierEffect::MAX_STAGES;
+            if ($amount === false || $amount === 0 || abs($amount) > $max) {
+                return "A resistance change needs a number of stages from -$max to $max, other than 0";
+            }
+            $element = (string) ($effect['element'] ?? '');
+            return $element !== '' && !in_array($element, Elements::all(), true) ? 'The element of a resistance change must be a known element' : null;
+        }
         return null;
     }
 
@@ -346,6 +382,16 @@ class ActionEffectService
             $trigger->effect_uuid = $effect->uuid;
             $trigger->action_uuid = $actions[$data['action']] ?? $data['action'];
             $trigger->save();
+        } elseif ($kind === self::MODIFY_ROLL) {
+            $modifier = new ReactionModifierEffect();
+            $modifier->effect_uuid = $effect->uuid;
+            $modifier->modifier = $data['modifier'];
+            $needs = ReactionModifierEffect::MODIFIERS[$modifier->modifier];
+            $modifier->formula = $needs === 'formula' ? trim((string) $data['formula']) : null;
+            $modifier->amount = $needs === 'percent' || $needs === 'resistance' ? (int) $data['amount'] : null;
+            $element = (string) ($data['element'] ?? '');
+            $modifier->element = $needs === 'resistance' && $element !== '' ? $element : null;
+            $modifier->save();
         } elseif ($kind === self::HALF_DAMAGE) {
             $half = new HalfDamageEffect();
             $half->effect_uuid = $effect->uuid;
@@ -446,6 +492,15 @@ class ActionEffectService
         }
         foreach (TriggerActionEffect::whereIn('effect_uuid', $uuids)->get() as $trigger) {
             $nodes[$trigger->effect_uuid] = ['kind' => self::TRIGGER, 'action' => $trigger->action_uuid];
+        }
+        foreach (ReactionModifierEffect::whereIn('effect_uuid', $uuids)->get() as $modifier) {
+            $nodes[$modifier->effect_uuid] = [
+                'kind' => self::MODIFY_ROLL,
+                'modifier' => $modifier->modifier,
+                'formula' => $modifier->formula ?? '',
+                'element' => $modifier->element ?? '',
+                'amount' => $modifier->amount,
+            ];
         }
         foreach (HalfDamageEffect::whereIn('effect_uuid', $uuids)->pluck('effect_uuid') as $uuid) {
             $nodes[$uuid] = ['kind' => self::HALF_DAMAGE];

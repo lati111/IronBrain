@@ -1,5 +1,5 @@
 import {openModal} from "../../../../components/modal";
-import {Action, Cost, Creature, EffectNode, getTrait, postCompendium, Resistance, state, Trait, TraitResource} from "./state";
+import {Action, Cost, Creature, EffectNode, getTrait, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource} from "./state";
 import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
@@ -7,6 +7,7 @@ import {describeEffect, buildResistanceRow} from "./templates";
 import {create, createNumberInput, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
 import {codeOfResource, describeCosts, knownResources} from "./resources";
+import {buildTriggerEditor, describeTrigger, newTrigger} from "./triggers";
 import {buildUsageEditor, copyUsage, describeLegendaryCost, describeUsage, LEGENDARY, Usage} from "./usage";
 
 /**
@@ -16,10 +17,13 @@ import {buildUsageEditor, copyUsage, describeLegendaryCost, describeUsage, LEGEN
 
 const MODAL_ID = 'trait-modal';
 
+/** The type of action that is a reaction, the only kind with a trigger */
+const REACTION = 3;
+
 const ACTION_TYPES: SelectOption[] = [
     [1, 'Action'],
     [2, 'Bonus action'],
-    [3, 'Reaction'],
+    [REACTION, 'Reaction'],
     [LEGENDARY, 'Legendary action'],
     [0, 'Free action'],
 ];
@@ -60,6 +64,8 @@ interface ActionDraft extends Usage {
     description: string,
     effects: EffectNode[],
     costs: Cost[],
+    /** Kept while the action isn't a reaction, but only saved for reactions */
+    trigger: ReactionTrigger | null,
     /** Kept while the action isn't a legendary action, but only used for those */
     legendary_cost: number,
 }
@@ -300,9 +306,12 @@ function buildActionPreview(action: Action, creature: Creature | null): HTMLElem
     const entry = create('p', 'mt-1');
     entry.append(create('strong', '', `${action.name} `), about, ...richText(fillDescription(action.description, creature)));
 
-    // A written description says it all, so the effects are only read out without one
+    // A written description says it all, so the trigger and effects are only read out without one
     if ((action.description ?? '').trim() !== '') return entry;
 
+    if (action.type === REACTION && action.trigger) {
+        entry.append(create('span', 'block text-sm italic', describeTrigger(action.trigger)));
+    }
     const effects = describeEffects(action.effects, creature);
     if (effects !== '') {
         const line = create('span', 'block text-sm');
@@ -337,6 +346,7 @@ function toActionDraft(action: Action): ActionDraft {
         legendary_cost: action.legendary_cost ?? 1,
         effects: copyEffects(action.effects),
         costs: (action.costs ?? []).map((cost) => ({...cost})),
+        trigger: action.trigger ? {...action.trigger} : action.type === REACTION ? newTrigger() : null,
     };
 }
 
@@ -351,6 +361,7 @@ function newAction(): ActionDraft {
         legendary_cost: 1,
         effects: [],
         costs: [],
+        trigger: null,
     };
 }
 
@@ -655,6 +666,17 @@ function buildIncreaseFields(resource: TraitResource, draft: TraitDraft): HTMLEl
 }
 
 function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => void): HTMLElement {
+    // Only reactions have a trigger, which is made when the action becomes one
+    const trigger = create('div');
+    const showTrigger = () => {
+        if (action.type !== REACTION) {
+            trigger.replaceChildren();
+            return;
+        }
+        action.trigger ??= newTrigger();
+        if (trigger.childElementCount === 0) trigger.appendChild(buildTriggerEditor(action.trigger));
+    };
+
     const legendaryCost = buildLegendaryCostInput(action);
     const showLegendaryCost = () => {
         legendaryCost.style.display = action.type === LEGENDARY ? '' : 'none';
@@ -662,6 +684,7 @@ function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => vo
 
     const type = createNumberSelect(ACTION_TYPES, action.type, (value) => {
         action.type = value;
+        showTrigger();
         showLegendaryCost();
     });
     const top = create('div', 'template-resistance');
@@ -670,11 +693,13 @@ function buildActionRow(action: ActionDraft, draft: TraitDraft, remove: () => vo
         type,
         createRemoveButton(remove),
     );
+    showTrigger();
     showLegendaryCost();
 
     const row = create('div', 'trait-action');
     row.append(
         top,
+        trigger,
         legendaryCost,
         buildUsageEditor(action),
         buildDescriptionInput(action.description, 2, (value) => action.description = value),
@@ -749,6 +774,7 @@ function buildEffectsFold(action: ActionDraft, draft: TraitDraft): HTMLElement {
         self: action.key,
         siblings: draft.actions,
         traitUuid: draft.uuid,
+        isReaction: () => action.type === REACTION,
     }));
 
     const refresh = () => {
@@ -780,7 +806,7 @@ async function saveTrait(): Promise<void> {
         rolls: draft.rolls,
         proficiencies: draft.proficiencies,
         resources: draft.resources,
-        actions: draft.actions,
+        actions: draft.actions.map((action) => ({...action, trigger: action.type === REACTION ? action.trigger : null})),
         resistances: draft.resistances,
     }));
     if (data === null) return;

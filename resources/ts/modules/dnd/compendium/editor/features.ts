@@ -8,7 +8,10 @@ import {create, formatCode} from "./dom";
 import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
 import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
+import {describeTrigger} from "./triggers";
 import {describeLegendaryCost, describeUsage, LEGENDARY} from "./usage";
+
+const REACTION = 3;
 
 /** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
  * would put the free actions first */
@@ -181,10 +184,12 @@ function createActionEntry({action, source}: GrantedAction, creature: Creature):
         .filter((note) => note !== '');
     const name = notes.length === 0 ? action.name : `${action.name} (${notes.join(', ')})`;
 
-    // A written description says it all, so what is read out from the effects is only shown without one
+    // A written description says it all, so what is read out from the trigger and effects is only shown without one.
+    // A reaction says what triggers it first, as a statblock does
     let description = fillDescription(action.description ?? '', creature).trim();
     if (description === '') {
-        description = describeEffects(action.effects, creature);
+        const trigger = action.type === REACTION && action.trigger ? describeTrigger(action.trigger) : '';
+        description = [trigger, describeEffects(action.effects, creature)].filter((text) => text !== '').join(' ');
     }
 
     const entry = createEntry(name, description);

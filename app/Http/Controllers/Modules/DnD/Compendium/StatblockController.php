@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Modules\DnD\Compendium;
 
 use App\Enum\DnD\Compendium\Conditions;
 use App\Enum\DnD\Compendium\Elements;
+use App\Enum\DnD\Compendium\ReactionTriggers;
 use App\Enum\DnD\Compendium\Variables;
 use App\Http\Controllers\Controller;
 use App\Models\DnD\Compendium\Statblock;
@@ -43,6 +44,7 @@ class StatblockController extends Controller
             'speeds' => Statblock::SPEEDS,
             'elements' => Elements::all(),
             'conditions' => Conditions::all(),
+            'reactionTriggers' => ReactionTriggers::all(),
             'variables' => Variables::all(),
         ]));
     }

@@ -19,6 +19,7 @@ async function init(): Promise<void> {
     // The open creature is kept in the url, so reloading or sharing the page opens it again
     state.elements = JSON.parse(root.dataset.elements!);
     state.conditions = JSON.parse(root.dataset.conditions!);
+    state.reactionTriggers = JSON.parse(root.dataset.reactionTriggers!);
     state.variables = JSON.parse(root.dataset.variables!);
     state.selected = new URLSearchParams(window.location.search).get('creature');
 

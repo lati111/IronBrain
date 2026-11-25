@@ -8,8 +8,8 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds resource increases, usage limits, half damage on a successful save and legendary
-     * actions
+     * give a condition. Also adds resource increases, reaction triggers, usage limits, half damage on a successful save
+     * and legendary actions
      */
     public function up(): void
     {
@@ -50,6 +50,43 @@ return new class extends Migration
             $table->timestamps();
 
             $this->addLink($table, 'half_damage_effect_link', 'effect_uuid', 'effect');
+        });
+
+        //| Reactions
+        Schema::create('dnd__compendium_reaction_trigger', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('action_uuid')->unique();
+            // One of the events of the reaction triggers enum, such as HIT, or CUSTOM for triggers used by hand
+            $table->string('event', 32);
+            // Narrows the event down, such as "melee", "athletics" or the code of an element or condition
+            $table->string('tag', 64)->nullable();
+            // SELF, ALLY or ENEMY
+            $table->string('target', 16)->default('SELF');
+            // Null for any distance
+            $table->unsignedSmallInteger('range_ft')->nullable();
+            // When during the roll the reaction happens, for events that come with a roll
+            $table->string('timing', 16)->nullable();
+            // The trigger written out, for CUSTOM triggers
+            $table->string('custom')->nullable();
+            $table->timestamps();
+
+            $this->addLink($table, 'reaction_trigger_link', 'action_uuid', 'action');
+        });
+
+        // Changes the roll that triggered the reaction
+        Schema::create('dnd__compendium_reaction_modifier_effect', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('effect_uuid');
+            // One of the modifiers of the reaction modifier effect model
+            $table->string('modifier', 32);
+            $table->string('formula')->nullable();
+            // The element a resistance change is for, or null for the element of the damage
+            $table->string('element', 32)->nullable();
+            // The percentage of damage taken off, or the stages a resistance changes by
+            $table->smallInteger('amount')->nullable();
+            $table->timestamps();
+
+            $this->addLink($table, 'reaction_modifier_effect_link', 'effect_uuid', 'effect');
         });
 
         //| Actions
@@ -112,6 +149,10 @@ return new class extends Migration
         Schema::table('dnd__compendium_action', function (Blueprint $table) {
             $table->dropColumn(['limit_type', 'limit_uses', 'recharge_min', 'recharge_max', 'recharge_die', 'legendary_cost']);
         });
+
+        //| Reactions
+        Schema::dropIfExists('dnd__compendium_reaction_modifier_effect');
+        Schema::dropIfExists('dnd__compendium_reaction_trigger');
 
         //| Effects
         Schema::dropIfExists('dnd__compendium_half_damage_effect');

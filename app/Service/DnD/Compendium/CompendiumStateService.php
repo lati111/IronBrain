@@ -5,6 +5,7 @@ namespace App\Service\DnD\Compendium;
 use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\CreatureTemplate;
 use App\Models\DnD\Compendium\CreatureTemplateResistance;
+use App\Models\DnD\Compendium\ReactionTrigger;
 use App\Models\DnD\Compendium\ResistanceModifier;
 use App\Models\DnD\Compendium\Statblock;
 use App\Models\DnD\Compendium\StatblockCreatureTemplate;
@@ -117,6 +118,7 @@ class CompendiumStateService
         $actions = ActionTrait::with('Action')->get()->groupBy('trait_uuid');
         $effects = $this->effectService->describe($actions->flatten()->pluck('action_uuid')->all());
         $costs = ActionCost::with('Resource')->get()->groupBy('action_uuid');
+        $triggers = ReactionTrigger::all()->keyBy('action_uuid');
         $resources = ResourceTrait::with('Resource')->get()->groupBy('trait_uuid');
         $resistances = ResistanceModifierTrait::with('ResistanceModifier')->get()->groupBy('trait_uuid');
 
@@ -155,6 +157,7 @@ class CompendiumStateService
                             ->filter(fn (ActionCost $cost) => $cost->Resource !== null)
                             ->map(fn (ActionCost $cost) => ['resource' => $cost->Resource->code, 'formula' => $cost->cost_formula])
                             ->values()->all(),
+                        'trigger' => $this->describeTrigger($triggers->get($link->Action->uuid)),
                     ])
                     ->values()->all(),
                 'resources' => $resources->get($trait->uuid, collect())
@@ -171,6 +174,27 @@ class CompendiumStateService
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Describes what triggers a reaction
+     * @param ReactionTrigger|null $trigger The trigger, if the action has one
+     * @return array|null The event, tag, target, range, timing and custom condition, or null without a trigger
+     */
+    private function describeTrigger(?ReactionTrigger $trigger): ?array
+    {
+        if ($trigger === null) {
+            return null;
+        }
+
+        return [
+            'event' => $trigger->event,
+            'tag' => $trigger->tag,
+            'target' => $trigger->target,
+            'range_ft' => $trigger->range_ft,
+            'timing' => $trigger->timing,
+            'custom' => $trigger->custom,
+        ];
     }
 
     /**

@@ -17,6 +17,7 @@ const KIND_LABELS: Record<EffectKind, string> = {
     heal: 'Healing',
     condition: 'Condition',
     trigger: 'Trigger action',
+    modify_roll: 'Change the roll',
     half_damage: 'Half damage',
     attack: 'Attack roll',
     saving_throw: 'Saving throw',
@@ -29,7 +30,24 @@ const ADD_GROUPS: [string, EffectKind[]][] = [
     ['Rolls', ['attack', 'saving_throw', 'check', 'opposed_check']],
     ['Direct effect', ['damage', 'heal', 'condition', 'trigger']],
     ['Saving throw', ['half_damage']],
+    ['Reaction', ['modify_roll']],
 ];
+
+/** What a reaction can change about the roll that triggered it, with the kind of value each needs */
+const MODIFIERS: {code: string, label: string, needs: 'formula' | 'percent' | 'resistance' | null, placeholder?: string}[] = [
+    {code: 'DISADVANTAGE', label: 'Disadvantage', needs: null},
+    {code: 'ADVANTAGE', label: 'Advantage', needs: null},
+    {code: 'ROLL_BONUS', label: 'Bonus to the roll', needs: 'formula', placeholder: '1d4, or -1d4 to take off'},
+    {code: 'AC_BONUS', label: 'Bonus to AC', needs: 'formula', placeholder: '5, or -2 to take off'},
+    {code: 'REROLL', label: 'Reroll', needs: null},
+    {code: 'DAMAGE_REDUCTION', label: 'Damage reduction (flat)', needs: 'formula', placeholder: '1d10+DEX'},
+    {code: 'DAMAGE_PERCENT', label: 'Damage reduction (%)', needs: 'percent'},
+    {code: 'RESISTANCE', label: 'Resistance change', needs: 'resistance'},
+    {code: 'NEGATE', label: 'Negate it', needs: null},
+];
+
+/** How many stages a resistance change can be at most, either way. Kept in line with the server */
+const MAX_STAGES = 6;
 
 /** The groups damage elements are listed in. Elements in no group are listed after them, under "Other" */
 const ELEMENT_GROUPS: [string, string[]][] = [
@@ -180,6 +198,8 @@ export interface EffectsContext {
     siblings: ActionRef[],
     /** The uuid of the trait being edited, whose saved actions are left out in favour of the siblings */
     traitUuid: string | null,
+    /** Whether the action is a reaction, which can change the roll that triggered it. Asked each time, as its type can change */
+    isReaction?: () => boolean,
 }
 
 /** The actions an effect can trigger, grouped by the trait they belong to */
@@ -222,6 +242,8 @@ function makeEffect(kind: EffectKind, context: EffectsContext): EffectNode {
             return {kind, condition: state.conditions[0] ?? '', duration: DURATIONS[0].value, duration_amount: null};
         case 'trigger':
             return {kind, action: triggerOptions(context)[0]?.actions[0]?.key ?? ''};
+        case 'modify_roll':
+            return {kind, modifier: MODIFIERS[0].code, formula: '', element: '', amount: null};
         case 'half_damage':
             return {kind};
     }
@@ -269,7 +291,7 @@ export function buildEffectsEditor(effects: EffectNode[], context: EffectsContex
  * @param isSuccessfulSave Whether the list is what happens on a successful saving throw, which can halve the damage
  */
 function buildList(effects: EffectNode[], depth: number, context: EffectsContext, isSuccessfulSave: boolean): HTMLElement {
-    const options = () => kindOptions(depth, isSuccessfulSave && !effects.some((effect) => effect.kind === 'half_damage'));
+    const options = () => kindOptions(depth, context, isSuccessfulSave && !effects.some((effect) => effect.kind === 'half_damage'));
     const list = create('div', 'effect-list');
     const items = create('div', 'effect-items');
 
@@ -323,6 +345,12 @@ function buildList(effects: EffectNode[], depth: number, context: EffectsContext
         card.querySelector<HTMLElement>('input, select')?.focus();
     });
 
+    // Whether the action is a reaction can change while it is edited, so the options are checked before choosing
+    const select = adder.querySelector('select')!;
+    for (const event of ['mouseenter', 'focus']) {
+        select.addEventListener(event, () => adder.refresh(options()));
+    }
+
     list.append(items, adder);
     return list;
 }
@@ -335,13 +363,14 @@ interface AddOption {
 }
 
 /**
- * The kinds of effect that can be added to a list. Rolls are left out where they would branch too deep, and half
- * damage outside a successful saving throw
+ * The kinds of effect that can be added to a list. Rolls are left out where they would branch too deep, roll changes
+ * outside reactions, and half damage outside a successful saving throw
  * @param halvable Whether half damage can be added, which a successful saving throw can do once
  */
-function kindOptions(depth: number, halvable: boolean): AddOption[] {
+function kindOptions(depth: number, context: EffectsContext, halvable: boolean): AddOption[] {
     return ADD_GROUPS.flatMap(([group, kinds]) => kinds
         .filter((kind) => !(isRoll(kind) && depth >= MAX_DEPTH))
+        .filter((kind) => kind !== 'modify_roll' || (context.isReaction?.() ?? false))
         .filter((kind) => kind !== 'half_damage' || halvable)
         .map((kind) => ({value: kind, label: KIND_LABELS[kind], group})));
 }
@@ -435,6 +464,9 @@ function buildCard(effect: EffectNode, depth: number, fresh: boolean, context: E
             break;
         case 'trigger':
             head.appendChild(buildActionSelect(effect, context));
+            break;
+        case 'modify_roll':
+            buildModifier(effect, head);
             break;
         case 'half_damage':
             head.appendChild(create('span', 'effect-note', 'of the damage of a failed save'));
@@ -682,6 +714,86 @@ function buildCondition(effect: EffectNode, head: HTMLElement): void {
     head.append(condition, duration, amount);
 }
 
+/** The amount a change to a roll starts with when it needs one: half the damage, or one stage of resistance */
+function defaultAmount(modifier: string | undefined): number | null {
+    const needs = MODIFIERS.find((option) => option.code === modifier)?.needs;
+    return needs === 'percent' ? 50 : needs === 'resistance' ? 1 : null;
+}
+
+/**
+ * Builds the choice of what a reaction changes about the roll that triggered it into the line of the effect, along with
+ * the formula, percentage or resistance change it needs
+ */
+function buildModifier(effect: EffectNode, head: HTMLElement): void {
+    effect.modifier ||= MODIFIERS[0].code;
+    effect.amount ??= defaultAmount(effect.modifier);
+
+    const select = createSelect(MODIFIERS.map(({code, label}) => [code, label]), effect.modifier, 'effect-field');
+    select.dataset.dusk = 'effect-modifier';
+    select.title = 'What changes about the roll that triggered the reaction';
+
+    const fields = create('span', 'contents');
+    const render = () => {
+        const modifier = MODIFIERS.find((option) => option.code === effect.modifier) ?? MODIFIERS[0];
+        switch (modifier.needs) {
+            case null:
+                fields.replaceChildren();
+                break;
+            case 'formula':
+                fields.replaceChildren(buildField(effect, {field: 'formula', label: '', placeholder: modifier.placeholder, formula: true}));
+                break;
+            case 'percent':
+                fields.replaceChildren(
+                    buildModifierAmount(effect, 1, 100, 'The percentage of the damage that is taken off'),
+                    create('span', 'text-gray-500 text-sm', '%'),
+                );
+                break;
+            case 'resistance':
+                fields.replaceChildren(
+                    buildModifierAmount(effect, -MAX_STAGES, MAX_STAGES, 'How many stages the resistance changes by, negative to lower it'),
+                    create('span', 'text-gray-500 text-sm', 'stages'),
+                    buildResistanceElementSelect(effect),
+                );
+                break;
+        }
+    };
+
+    select.addEventListener('change', () => {
+        effect.modifier = select.value;
+        // What was filled in for another change doesn't carry over
+        effect.formula = '';
+        effect.element = '';
+        effect.amount = defaultAmount(effect.modifier);
+        render();
+        fields.querySelector<HTMLElement>('input, select')?.focus();
+    });
+    render();
+
+    head.append(select, fields);
+}
+
+/** Builds the whole number a change to a roll needs, as a percentage or a number of resistance stages */
+function buildModifierAmount(effect: EffectNode, min: number, max: number, title: string): HTMLInputElement {
+    const amount = createNumberInput(effect.amount ?? null, (value) => effect.amount = value === null ? null : Math.round(value), min, max);
+    amount.classList.add('effect-amount');
+    amount.required = true;
+    amount.title = title;
+    amount.dataset.dusk = 'effect-modifier-amount';
+    return amount;
+}
+
+/** Builds the choice of the element a resistance changes for. Without one, it is the element of the triggering damage */
+function buildResistanceElementSelect(effect: EffectNode): HTMLSelectElement {
+    const select = createSelect([
+        ['', 'against the damage'],
+        ...orderedElements().map((code): [string, string] => [code, `against ${code.toLowerCase()}`]),
+    ], effect.element ?? '', 'effect-field');
+    select.dataset.dusk = 'effect-modifier-element';
+    select.title = 'The element the resistance changes for';
+    select.addEventListener('change', () => effect.element = select.value);
+    return select;
+}
+
 /** Builds the choice of the action an effect triggers, grouped by trait */
 function buildActionSelect(effect: EffectNode, context: EffectsContext): HTMLSelectElement {
     const select = create('select', 'effect-field');
@@ -814,6 +926,8 @@ function describeEffect(effect: EffectNode, creature: Creature | null, siblings:
             return `${formatCode(effect.condition ?? '').toLowerCase()} ${describeDuration(effect)}`;
         case 'trigger':
             return `triggers ${actionName(effect.action, siblings) ?? 'a removed action'}`;
+        case 'modify_roll':
+            return describeModifier(effect, creature);
         case 'half_damage':
             return 'half as much damage';
     }
@@ -847,6 +961,38 @@ function describeRollHead(effect: RollEffect, creature: Creature | null): string
         case 'opposed_check':
             return `an opposed ${prefix}check of ${formula(effect.initiator_check_formula)} against ${formula(effect.opposer_check_formula)}`;
     }
+}
+
+/** Describes what a reaction changes about the roll that triggered it, such as "the triggering roll has disadvantage" */
+function describeModifier(effect: EffectNode, creature: Creature | null): string {
+    const raw = (effect.formula ?? '').trim();
+    const negative = raw.startsWith('-');
+    const formula = raw === '' ? '?' : describeFormula(negative ? raw.slice(1).trim() : raw, creature);
+    const amount = effect.amount ?? 0;
+
+    switch (effect.modifier) {
+        case 'ADVANTAGE':
+            return 'the triggering roll has advantage';
+        case 'DISADVANTAGE':
+            return 'the triggering roll has disadvantage';
+        case 'ROLL_BONUS':
+            return negative ? `${formula} is taken off the triggering roll` : `${formula} is added to the triggering roll`;
+        case 'AC_BONUS':
+            return `${negative ? '−' : '+'}${formula} AC against the triggering roll`;
+        case 'REROLL':
+            return 'the triggering roll is made again, and the new roll is used';
+        case 'DAMAGE_REDUCTION':
+            return `the damage is reduced by ${formula}`;
+        case 'DAMAGE_PERCENT':
+            return amount >= 100 ? 'the damage is negated' : `the damage is reduced by ${amount}%`;
+        case 'RESISTANCE': {
+            const element = effect.element ? `${effect.element.toLowerCase()} ` : '';
+            return `${amount >= 0 ? '+' : '−'}${Math.abs(amount)} ${element}resistance against the damage`;
+        }
+        case 'NEGATE':
+            return 'what triggered it has no effect';
+    }
+    return 'changes the triggering roll';
 }
 
 /** Describes how long a condition lasts, such as "until the start of its next turn" or "for 3 rounds" */

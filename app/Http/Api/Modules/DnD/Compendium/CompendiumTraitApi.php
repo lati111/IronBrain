@@ -1,8 +1,12 @@
 <?php
 namespace App\Http\Api\Modules\DnD\Compendium;
 
+use App\Enum\DnD\Compendium\Conditions;
+use App\Enum\DnD\Compendium\Elements;
+use App\Enum\DnD\Compendium\ReactionTriggers;
 use App\Models\DnD\Compendium\Action;
 use App\Models\DnD\Compendium\ActionCost;
+use App\Models\DnD\Compendium\ReactionTrigger;
 use App\Models\DnD\Compendium\Resource;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
@@ -101,6 +105,14 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             'actions.*.costs' => 'nullable|array|max:10',
             'actions.*.costs.*.resource' => 'required|string|max:64',
             'actions.*.costs.*.formula' => 'required|string|max:255',
+            // What triggers the action, which reactions need and other actions don't have
+            'actions.*.trigger' => 'nullable|array',
+            'actions.*.trigger.event' => ['required_with:actions.*.trigger', 'string', Rule::in(array_keys(ReactionTriggers::EVENTS))],
+            'actions.*.trigger.tag' => 'nullable|string|max:64',
+            'actions.*.trigger.target' => ['nullable', 'string', Rule::in(ReactionTriggers::TARGETS)],
+            'actions.*.trigger.range_ft' => 'nullable|integer|min:0|max:10000',
+            'actions.*.trigger.timing' => ['nullable', 'string', Rule::in(ReactionTriggers::TIMINGS)],
+            'actions.*.trigger.custom' => 'nullable|string|max:255',
         ] + $this->resistanceRules());
         if ($error !== null) {
             return $error;
@@ -110,13 +122,13 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         $keys = $this->actionKeys($request->input('actions'));
         $isAction = fn (string $key) => isset($keys[$key]) || Action::where('uuid', $key)->exists();
         foreach ($request->input('actions') as $entry) {
-            $message = $this->validateLimit($entry);
+            $message = $this->validateTrigger($entry) ?? $this->validateLimit($entry);
             if ($message !== null) {
                 return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "{$entry['name']}: $message");
             }
         }
         foreach ($request->input('actions') as $entry) {
-            $message = $this->effectService->validate($entry['effects'] ?? [], $isAction);
+            $message = $this->effectService->validate($entry['effects'] ?? [], $isAction, (int) $entry['type'] === Action::TYPE_REACTION);
             if ($message !== null) {
                 return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, "{$entry['name']}: $message");
             }
@@ -278,6 +290,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         foreach ($entries as $index => $entry) {
             $this->effectService->save($saved[$index], $entry['effects'] ?? [], $uuids);
             $this->replaceCosts($saved[$index], $entry['costs'] ?? []);
+            $this->replaceTrigger($saved[$index], $saved[$index]->type === Action::TYPE_REACTION ? ($entry['trigger'] ?? null) : null);
         }
         $kept = array_map(fn (Action $action) => $action->uuid, $saved);
 
@@ -358,5 +371,65 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         $action->recharge_min = $recharge ? (int) $entry['recharge_min'] : null;
         $action->recharge_max = $recharge ? (int) $entry['recharge_max'] : null;
         $action->recharge_die = $recharge ? (int) $entry['recharge_die'] : null;
+    }
+
+    /**
+     * Checks what triggers an action: reactions need a trigger, triggers by hand need their condition written out and
+     * tags that are an element or condition need to be one
+     * @param array $entry The action as given in the request
+     * @return string|null What is wrong, or null when nothing is
+     */
+    private function validateTrigger(array $entry): ?string
+    {
+        $trigger = $entry['trigger'] ?? null;
+        if ((int) $entry['type'] !== Action::TYPE_REACTION) {
+            return null;
+        }
+        if ($trigger === null) {
+            return 'a reaction needs a trigger';
+        }
+
+        $event = ReactionTriggers::EVENTS[$trigger['event']];
+        if ($trigger['event'] === ReactionTriggers::CUSTOM && trim((string) ($trigger['custom'] ?? '')) === '') {
+            return 'write out what triggers the reaction';
+        }
+
+        $tag = trim((string) ($trigger['tag'] ?? ''));
+        if ($tag !== '' && $event['tag'] === ReactionTriggers::TAG_ELEMENT && !in_array($tag, Elements::all(), true)) {
+            return "there is no element called $tag";
+        }
+        if ($tag !== '' && $event['tag'] === ReactionTriggers::TAG_CONDITION && !in_array($tag, Conditions::all(), true)) {
+            return "there is no condition called $tag";
+        }
+        return null;
+    }
+
+    /**
+     * Replaces what triggers an action. Only what applies to the event is kept, so a trigger by hand keeps only its
+     * condition and an event without a roll has no timing
+     * @param array|null $entry The trigger as given in the request, or null to remove it
+     */
+    private function replaceTrigger(Action $action, ?array $entry): void
+    {
+        if ($entry === null) {
+            ReactionTrigger::where('action_uuid', $action->uuid)->delete();
+            return;
+        }
+
+        $event = ReactionTriggers::EVENTS[$entry['event']];
+        $custom = $entry['event'] === ReactionTriggers::CUSTOM;
+        $tag = trim((string) ($entry['tag'] ?? ''));
+        $target = $custom ? ReactionTriggers::SELF : ($entry['target'] ?? ReactionTriggers::SELF);
+
+        $trigger = ReactionTrigger::where('action_uuid', $action->uuid)->first() ?? new ReactionTrigger();
+        $trigger->action_uuid = $action->uuid;
+        $trigger->event = $entry['event'];
+        $trigger->tag = $event['tag'] === null || $tag === '' ? null : $tag;
+        $trigger->target = $target;
+        // Only what happens to someone else is limited by how far away it is
+        $trigger->range_ft = $custom || $target === ReactionTriggers::SELF || !isset($entry['range_ft']) ? null : (int) $entry['range_ft'];
+        $trigger->timing = $event['timed'] ? ($entry['timing'] ?? ReactionTriggers::AFTER_ROLL) : null;
+        $trigger->custom = $custom ? trim($entry['custom']) : null;
+        $trigger->save();
     }
 }

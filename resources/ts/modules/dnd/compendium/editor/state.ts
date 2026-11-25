@@ -28,7 +28,7 @@ export interface CreatureTemplate {
 /** The rolls an effect can make */
 export type RollKind = 'attack' | 'saving_throw' | 'check' | 'opposed_check';
 
-export type EffectKind = 'damage' | 'heal' | 'condition' | 'trigger' | 'half_damage' | RollKind;
+export type EffectKind = 'damage' | 'heal' | 'condition' | 'trigger' | 'modify_roll' | 'half_damage' | RollKind;
 
 /**
  * Something an action does: damage, healing, a condition, triggering another action, or a roll. A roll has effects of
@@ -38,8 +38,15 @@ export interface EffectNode {
     kind: EffectKind,
     /** The amount of damage or healing, or the to hit of an attack */
     formula?: string,
-    /** The element of damage, or several to choose from, separated by commas */
+    /**
+     * The element of damage, or several to choose from, separated by commas. For a resistance change, the element it
+     * is for, or empty for the element of the damage
+     */
     element?: string,
+    /** What a reaction changes about the roll that triggered it, such as DISADVANTAGE or DAMAGE_PERCENT */
+    modifier?: string,
+    /** The percentage of damage a reaction takes off, or the stages it changes a resistance by */
+    amount?: number | null,
     condition?: string,
     /** How long the condition lasts, as one of the condition durations */
     duration?: number,
@@ -80,6 +87,39 @@ export interface Action {
     effects: EffectNode[],
     /** The resources it spends, without which it can't be used */
     costs: Cost[],
+    /** What triggers the action, which only reactions have */
+    trigger: ReactionTrigger | null,
+}
+
+/** What triggers a reaction */
+export interface ReactionTrigger {
+    /** What happens, such as HIT, or CUSTOM for a condition of its own that is triggered by hand */
+    event: string,
+    /** What narrows the event down, such as "melee", "athletics" or the code of an element or condition */
+    tag: string | null,
+    /** Who it happens to: SELF, ALLY or ENEMY */
+    target: string,
+    /** How far away it can happen, in feet, or null for any distance */
+    range_ft: number | null,
+    /** When during the roll the reaction happens: BEFORE_ROLL, AFTER_ROLL or AFTER_RESULT */
+    timing: string | null,
+    /** The condition written out, for triggers that are triggered by hand */
+    custom: string | null,
+}
+
+/** An event that can trigger a reaction, with how it reads after who it happens to */
+export interface ReactionEvent {
+    label: string,
+    /** What the tag narrows the event down by, if it can be narrowed down */
+    tag: 'text' | 'element' | 'condition' | null,
+    /** Whether the moment during the roll can be chosen */
+    timed: boolean,
+}
+
+export interface ReactionTriggerOptions {
+    events: Record<string, ReactionEvent>,
+    targets: string[],
+    timings: string[],
 }
 
 /** A resource an action spends: the code of the resource, and a formula of how much of it is spent */
@@ -177,6 +217,7 @@ export const state = {
     elements: [] as string[],
     /** The codes of the conditions effects can give */
     conditions: [] as string[],
+    reactionTriggers: {events: {}, targets: [], timings: []} as ReactionTriggerOptions,
     /** The variables formulas and descriptions can use */
     variables: [] as Variable[],
     compendium: {creatures: [], templates: [], traits: []} as Compendium,
