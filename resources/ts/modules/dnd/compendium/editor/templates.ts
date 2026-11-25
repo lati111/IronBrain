@@ -44,8 +44,9 @@ export function openTemplateModal(code: string | null = null): void {
     selected = code;
     editing = null;
     getSearch().value = '';
-    renderTemplateModal();
+    // Opened first, as rendering is skipped while the modal is closed
     openModal(MODAL_ID);
+    renderTemplateModal();
     getSearch().focus();
 }
 
@@ -355,6 +356,9 @@ async function saveTemplate(): Promise<void> {
     const url = draft.code === null ? `${state.apiUrl}/template/create` : `${state.apiUrl}/template/${draft.code}/edit`;
     const data = await postCompendium(url, JSON.stringify({name, type_rank: draft.type_rank, resistances: draft.resistances}));
     if (data === null) return;
+
+    // A new template is made for the creature that is open, so it gets it straight away
+    if (draft.code === null && !(getOpenTemplates() ?? [data.code]).includes(data.code)) toggleTemplate(data.code);
 
     editing = null;
     selected = data.code;

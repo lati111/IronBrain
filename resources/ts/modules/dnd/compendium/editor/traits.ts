@@ -798,6 +798,11 @@ async function saveTrait(): Promise<void> {
     const name = draft.name.trim();
     if (name === '') return;
 
+    // Checked before saving, as the trait's own resources are known once it is saved
+    const known = knownResources();
+    const givesNewResource = draft.resources.some((resource) =>
+        !resource.increase && resource.name.trim() !== '' && !known.has(codeOfResource(resource)));
+
     const url = draft.uuid === null ? `${state.apiUrl}/trait/create` : `${state.apiUrl}/trait/${draft.uuid}/edit`;
     const data = await postCompendium(url, JSON.stringify({
         name,
@@ -810,6 +815,10 @@ async function saveTrait(): Promise<void> {
         resistances: draft.resistances,
     }));
     if (data === null) return;
+
+    // New traits, and traits that give a new resource, are given to the open creature straight away
+    const open = getOpenTraits();
+    if (open !== null && (draft.uuid === null || givesNewResource) && !open.includes(data.uuid)) toggleTrait(data.uuid);
 
     editing = null;
     selected = data.uuid;
