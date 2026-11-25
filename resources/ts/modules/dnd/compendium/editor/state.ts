@@ -1,10 +1,10 @@
+/** The state of the compendium page, as the compendium API responds with it, and which creature is open */
+
 import {postOnce} from "../../restaurant/shared";
 import {renderSidebar} from "./sidebar";
 import {renderSheet} from "./sheet";
 import {renderTemplateModal} from "./templates";
 import {renderTraitModal} from "./traits";
-
-/** The state of the compendium page, as the compendium API responds with it, and which creature is open */
 
 //| Types
 

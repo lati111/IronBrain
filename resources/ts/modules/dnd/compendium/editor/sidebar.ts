@@ -1,10 +1,12 @@
+/** The sidebar lists and searches the creatures of the compendium, opening one when clicked */
+
 import {setField} from "../../restaurant/shared";
 import {cloneTemplate} from "../../restaurant/dom";
 import {Creature, describeType, getTemplate, state, TypeRank} from "./state";
 import {getDraft, selectCreature} from "./sheet";
 import {openDeleteModal} from "./delete";
-
-/** The sidebar lists and searches the creatures of the compendium, opening one when clicked */
+import {create, createSelect, SelectOption} from "./dom";
+import {resolveFormula} from "./variables";
 
 /** The creatures matching the search, as last rendered, for picking one with the keyboard */
 let shown: Creature[] = [];
@@ -25,10 +27,8 @@ export function renderSidebar(): void {
     list.replaceChildren(...shown.map(createRow));
 
     if (shown.length === 0) {
-        const empty = document.createElement('li');
-        empty.className = 'text-center text-gray-400 py-4 text-sm';
-        empty.textContent = creatures.length === 0 ? 'No creatures yet' : 'No results';
-        list.appendChild(empty);
+        const empty = creatures.length === 0 ? 'No creatures yet' : 'No results';
+        list.appendChild(create('li', 'text-center text-gray-400 py-4 text-sm', empty));
     }
 
     const count = creatures.length === 1 ? '1 creature' : `${creatures.length} creatures`;
@@ -45,18 +45,15 @@ function renderFilters(): void {
     for (const rank of ['major', 'minor'] as TypeRank[]) {
         const select = document.getElementById(`filter-${rank}`) as HTMLSelectElement;
         const chosen = select.value;
-        const options = state.compendium.templates.filter((template) => template.type_rank === rank);
+        const templates = state.compendium.templates.filter((template) => template.type_rank === rank);
+        const options: SelectOption[] = [
+            ['', `Any ${rank} type`],
+            ...templates.map((template): SelectOption => [template.code, template.name]),
+        ];
 
-        const any = document.createElement('option');
-        any.value = '';
-        any.textContent = `Any ${rank} type`;
-        select.replaceChildren(any, ...options.map((template) => {
-            const option = document.createElement('option');
-            option.value = template.code;
-            option.textContent = template.name;
-            return option;
-        }));
-        select.value = options.some((template) => template.code === chosen) ? chosen : '';
+        // The select is in the page already, so it takes over the options of a newly built one
+        select.replaceChildren(...Array.from(createSelect(options, null).options));
+        select.value = templates.some((template) => template.code === chosen) ? chosen : '';
     }
 }
 
@@ -73,8 +70,7 @@ function createRow(creature: Creature): HTMLElement {
     row.dataset.uuid = creature.uuid;
     row.classList.toggle('active', creature.uuid === state.selected);
 
-    setField(row, 'name', creature.name || 'Unnamed');
-    setField(row, 'meta', `${state.sizes[creature.base_size] ?? ''} ${describeType(creature)} · AC ${creature.base_ac} · HP ${creature.base_hp}`);
+    fillRow(row, creature);
 
     row.addEventListener('click', () => selectCreature(creature.uuid));
     row.querySelector('[data-action="delete"]')!.addEventListener('click', (event) => {
@@ -93,8 +89,15 @@ export function refreshActiveRow(): void {
     const row = document.querySelector<HTMLElement>(`#creature-list [data-uuid="${state.selected}"]`);
     if (draft === null || row === null) return;
 
-    setField(row, 'name', draft.name || 'Unnamed');
-    setField(row, 'meta', `${state.sizes[draft.base_size] ?? ''} ${describeType(draft)} · AC ${draft.base_ac} · HP ${draft.base_hp}`);
+    fillRow(row, draft);
+}
+
+/** Shows a creature's name, and its size, type, AC and HP below it */
+function fillRow(row: HTMLElement, creature: Creature): void {
+    const size = state.sizes[creature.base_size] ?? '';
+    const ac = resolveFormula('base_ac', creature) ?? '?';
+    setField(row, 'name', creature.name || 'Unnamed');
+    setField(row, 'meta', `${size} ${describeType(creature)} · AC ${ac} · HP ${creature.base_hp}`);
 }
 
 /**

@@ -1,12 +1,13 @@
-import {state} from "./state";
-import {create} from "./dom";
-
 /**
  * The variable cheatsheet: a searchable list of the variables formulas and descriptions can use, shown over whatever
  * is open. It closes with Escape or a click outside it, and returns focus to where it was opened from
  */
 
+import {state} from "./state";
+import {create} from "./dom";
+
 let overlay: HTMLElement | null = null;
+/** The element that had focus when the cheatsheet was opened */
 let opener: HTMLElement | null = null;
 
 export function openCheatsheet(): void {
@@ -100,7 +101,9 @@ function renderVariables(body: HTMLElement, search: string): void {
 
         const names = create('div', 'cheatsheet-names');
         names.appendChild(create('code', 'font-semibold', variable.names[0]));
-        if (variable.names.length > 1) names.appendChild(create('span', 'text-sm text-gray-500', `also ${variable.names.slice(1).join(', ')}`));
+        if (variable.names.length > 1) {
+            names.appendChild(create('span', 'text-sm text-gray-500', `also ${variable.names.slice(1).join(', ')}`));
+        }
 
         const row = create('div', 'cheatsheet-row');
         row.append(names, create('span', '', variable.description));

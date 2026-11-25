@@ -1,14 +1,15 @@
+/**
+ * The statblock of the open creature, which is edited in place. Changes save on their own shortly after they are made,
+ * and the creature is always sent whole
+ */
+
 import {postOnce} from "../../restaurant/shared";
 import {Creature, Dc, getCreature, getTemplate, getTemplatesOfRank, rankClass, setCompendium, state} from "./state";
 import {refreshActiveRow, renderSidebar} from "./sidebar";
 import {describeResistance, renderFeatures, renderResistances} from "./features";
 import {openTemplateModal} from "./templates";
+import {create} from "./dom";
 import {attachAutofill, resolveFormula} from "./variables";
-
-/**
- * The statblock of the open creature, which is edited in place. Changes save on their own shortly after they are made,
- * and the creature is always sent whole
- */
 
 /** How long after the last change the creature is saved */
 const SAVE_DELAY = 700;
@@ -20,6 +21,8 @@ let draft: Creature | null = null;
 let editVersion = 0;
 let savedVersion = 0;
 let saveTimer: number | undefined = undefined;
+/** Saves run one after another, so an older save can never finish after a newer one and undo it */
+let saveQueue: Promise<void> = Promise.resolve();
 
 type SaveStatus = 'saved' | 'pending' | 'saving' | 'invalid' | 'error';
 
@@ -73,7 +76,7 @@ export function renderSheet(): void {
         fillForm(draft, opened);
     }
 
-    renderLinks();
+    renderGranted();
 }
 
 /**
@@ -130,37 +133,37 @@ function refreshModifiers(): void {
 }
 
 /** Renders the creature templates and traits of the open creature, and everything they grant */
-function renderLinks(): void {
+function renderGranted(): void {
     if (draft === null) return;
-    const creature = draft;
 
-    renderTemplateSummary(creature);
-
-    renderResistances(document.getElementById('creature-resistances')!, creature);
-    renderFeatures(document.getElementById('creature-features')!, creature);
+    renderTemplateChips(draft);
+    renderResistances(document.getElementById('creature-resistances')!, draft);
+    renderFeatures(document.getElementById('creature-features')!, draft);
 }
 
 /** Shows the creature's templates as chips that open the template modal, as they are chosen and edited there */
-function renderTemplateSummary(creature: Creature): void {
+function renderTemplateChips(creature: Creature): void {
     const container = document.getElementById('template-chips')!;
     container.replaceChildren();
 
     // Types come first, the major type ahead of the minor ones, followed by the templates that are no type
-    for (const template of [...getTemplatesOfRank(creature, 'major'), ...getTemplatesOfRank(creature, 'minor'), ...getTemplatesOfRank(creature, null)]) {
-        const chip = document.createElement('button');
+    const templates = [
+        ...getTemplatesOfRank(creature, 'major'),
+        ...getTemplatesOfRank(creature, 'minor'),
+        ...getTemplatesOfRank(creature, null),
+    ];
+    for (const template of templates) {
+        const rank = template.type_rank;
+        const chip = create('button', `statblock-chip statblock-chip-link ${rankClass(rank)}`, template.name);
         chip.type = 'button';
-        chip.className = `statblock-chip statblock-chip-link ${rankClass(template.type_rank)}`;
-        chip.textContent = template.name;
-        const kind = template.type_rank === null ? 'Template' : `${template.type_rank[0].toUpperCase()}${template.type_rank.slice(1)} type`;
+        const kind = rank === null ? 'Template' : `${rank[0].toUpperCase()}${rank.slice(1)} type`;
         chip.title = `${kind}: ${template.resistances.map(describeResistance).join(', ') || 'no resistances'}`;
         chip.addEventListener('click', () => openTemplateModal(template.code));
         container.appendChild(chip);
     }
 
-    const add = document.createElement('button');
+    const add = create('button', 'statblock-chip statblock-chip-add', creature.templates.length === 0 ? '+ type' : '+');
     add.type = 'button';
-    add.className = 'statblock-chip statblock-chip-add';
-    add.textContent = creature.templates.length === 0 ? '+ type' : '+';
     add.title = 'Choose creature templates';
     add.dataset.dusk = 'template-open';
     add.addEventListener('click', () => openTemplateModal(null));
@@ -178,7 +181,7 @@ export function toggleTrait(uuid: string): void {
 
     draft.traits = draft.traits.includes(uuid) ? draft.traits.filter((other) => other !== uuid) : [...draft.traits, uuid];
     markChanged();
-    renderLinks();
+    renderGranted();
     refreshActiveRow();
 }
 
@@ -195,11 +198,13 @@ export function toggleTemplate(code: string): void {
         draft.templates = draft.templates.filter((other) => other !== code);
     } else {
         // A creature has one major type, so a new one takes the place of the one it had
-        const replaced = getTemplate(code)?.type_rank === 'major' ? getTemplatesOfRank(draft, 'major').map((template) => template.code) : [];
+        const replaced = getTemplate(code)?.type_rank === 'major'
+            ? getTemplatesOfRank(draft, 'major').map((template) => template.code)
+            : [];
         draft.templates = [...draft.templates.filter((other) => !replaced.includes(other)), code];
     }
     markChanged();
-    renderLinks();
+    renderGranted();
     refreshActiveRow();
 }
 
@@ -209,7 +214,7 @@ export function setDcs(dcs: Dc[]): void {
 
     draft.dcs = dcs;
     markChanged();
-    renderLinks();
+    renderGranted();
     flushSave();
 }
 
@@ -285,9 +290,6 @@ export function cancelSave(): void {
     saveTimer = undefined;
     savedVersion = editVersion;
 }
-
-/** Saves run one after another, so an older save can never finish after a newer one and undo it */
-let saveQueue: Promise<void> = Promise.resolve();
 
 function save(): Promise<void> {
     window.clearTimeout(saveTimer);

@@ -1,13 +1,13 @@
-import {openModal} from "../../../../components/modal";
-import {getTemplate, newResistance, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
-import {getOpenTemplates, toggleTemplate} from "./sheet";
-import {describeCap, describeResistance} from "./features";
-import {create, createRemoveButton} from "./dom";
-
 /**
  * The creature template modal: a searchable list of templates with a preview of what the selected one does, which can
  * also be edited in place, or swapped for a new template
  */
+
+import {openModal} from "../../../../components/modal";
+import {CreatureTemplate, getTemplate, newResistance, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
+import {getOpenTemplates, toggleTemplate} from "./sheet";
+import {describeCap, describeResistance} from "./features";
+import {create, createRemoveButton, createSelect, createTextInput} from "./dom";
 
 const MODAL_ID = 'template-modal';
 
@@ -50,7 +50,7 @@ export function openTemplateModal(code: string | null = null): void {
     getSearch().focus();
 }
 
-/** Shows the templates and the selected one. Template being edited is left alone, so updates arriving don't undo typing */
+/** Shows the templates and the selected one. A template being edited is left alone, so updates don't undo typing */
 export function renderTemplateModal(): void {
     if (!isOpen()) return;
 
@@ -60,13 +60,21 @@ export function renderTemplateModal(): void {
 
 //| List
 
+/** Lists the templates the open creature has first, then by rank and name */
+function compareTemplates(a: CreatureTemplate, b: CreatureTemplate, open: string[] | null): number {
+    const hasA = open?.includes(a.code) ?? false;
+    const hasB = open?.includes(b.code) ?? false;
+    return Number(hasB) - Number(hasA)
+        || RANK_ORDER.indexOf(a.type_rank ?? 'none') - RANK_ORDER.indexOf(b.type_rank ?? 'none')
+        || a.name.localeCompare(b.name);
+}
+
 export function renderTemplateList(): void {
     const search = getSearch().value.trim().toLowerCase();
     const open = getOpenTemplates();
     const matches = state.compendium.templates
         .filter((template) => template.name.toLowerCase().includes(search))
-        .sort((a, b) => Number(open?.includes(b.code) ?? false) - Number(open?.includes(a.code) ?? false)
-            || RANK_ORDER.indexOf(a.type_rank ?? 'none') - RANK_ORDER.indexOf(b.type_rank ?? 'none') || a.name.localeCompare(b.name));
+        .sort((a, b) => compareTemplates(a, b, open));
     const list = document.getElementById('template-list')!;
 
     list.replaceChildren(...matches.map((template) => {
@@ -98,7 +106,8 @@ export function renderTemplateList(): void {
     }));
 
     if (matches.length === 0) {
-        list.appendChild(create('li', 'template-none', state.compendium.templates.length === 0 ? 'No templates yet' : 'No templates match'));
+        const empty = state.compendium.templates.length === 0 ? 'No templates yet' : 'No templates match';
+        list.appendChild(create('li', 'template-none', empty));
     }
 }
 
@@ -207,14 +216,8 @@ function buildEditor(draft: TemplateDraft): HTMLElement {
 
     form.appendChild(create('h3', 'text-xl font-semibold', draft.code === null ? 'New template' : 'Edit template'));
 
-    const name = create('input', 'underlined');
-    name.type = 'text';
+    const name = createTextInput(draft.name, 'Template name...', (value) => draft.name = value, 64);
     name.name = 'name';
-    name.maxLength = 64;
-    name.required = true;
-    name.placeholder = 'Template name...';
-    name.value = draft.name;
-    name.addEventListener('input', () => draft.name = name.value);
     form.appendChild(name);
 
     // A template is a major type, a minor type, or neither, so ticking one clears the other
@@ -278,13 +281,10 @@ function buildEditor(draft: TemplateDraft): HTMLElement {
 export function buildResistanceRow(resistance: Resistance, remove: () => void): HTMLElement {
     const row = create('div', 'template-resistance');
 
-    const element = create('select');
-    for (const code of state.elements) {
-        const option = create('option', '', code.charAt(0) + code.slice(1).toLowerCase());
-        option.value = code;
-        element.appendChild(option);
-    }
-    element.value = resistance.element;
+    const element = createSelect(
+        state.elements.map((code) => [code, code.charAt(0) + code.slice(1).toLowerCase()]),
+        resistance.element,
+    );
     element.addEventListener('change', () => resistance.element = element.value);
 
     const stage = create('input');
@@ -354,7 +354,8 @@ async function saveTemplate(): Promise<void> {
     if (name === '') return;
 
     const url = draft.code === null ? `${state.apiUrl}/template/create` : `${state.apiUrl}/template/${draft.code}/edit`;
-    const data = await postCompendium(url, JSON.stringify({name, type_rank: draft.type_rank, resistances: draft.resistances}));
+    const body = JSON.stringify({name, type_rank: draft.type_rank, resistances: draft.resistances});
+    const data = await postCompendium(url, body);
     if (data === null) return;
 
     // A new template is made for the creature that is open, so it gets it straight away

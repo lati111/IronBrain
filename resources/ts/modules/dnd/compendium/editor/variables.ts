@@ -1,14 +1,14 @@
-import {Creature, state} from "./state";
-import {create} from "./dom";
-
 /**
  * Variables in the formulas and descriptions of traits, written between angle brackets such as <CON+PROF>. They take
  * the value of the creature that has the trait, and the variables that exist are listed by the server
  */
 
+import {Creature, state, Variable} from "./state";
+import {create} from "./dom";
+
 const ABILITY_BASE = 10;
 
-function findVariable(name: string) {
+function findVariable(name: string): Variable | null {
     const code = name.toUpperCase();
     return state.variables.find((variable) => variable.names.includes(code)) ?? null;
 }
@@ -235,15 +235,14 @@ const TYPING = /<[^<>]*?([A-Za-z_]*)$/;
 const TYPING_FORMULA = /(?:^|[^A-Za-z0-9_])([A-Za-z_][A-Za-z_0-9]*)$/;
 const MAX_OPTIONS = 8;
 
-let options: HTMLUListElement | null = null;
+let optionList: HTMLUListElement | null = null;
 
-function getOptions(): HTMLUListElement {
-    if (options === null) {
-        options = document.createElement('ul');
-        options.className = 'variable-options hidden';
-        document.body.appendChild(options);
+function getOptionList(): HTMLUListElement {
+    if (optionList === null) {
+        optionList = create('ul', 'variable-options hidden');
+        document.body.appendChild(optionList);
     }
-    return options;
+    return optionList;
 }
 
 /**
@@ -258,7 +257,7 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, fo
     let active = 0;
 
     const hide = () => {
-        getOptions().classList.add('hidden');
+        getOptionList().classList.add('hidden');
         matches = [];
     };
 
@@ -299,10 +298,9 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, fo
         matches = found.map((entry) => entry.name);
         active = 0;
 
-        const list = getOptions();
+        const list = getOptionList();
         list.replaceChildren(...found.map((entry, index) => {
-            const item = document.createElement('li');
-            item.className = index === active ? 'active' : '';
+            const item = create('li', index === active ? 'active' : '');
             const name = document.createElement('strong');
             name.textContent = entry.name;
             const description = document.createElement('span');
@@ -324,7 +322,7 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, fo
     };
 
     const highlight = () => {
-        Array.from(getOptions().children).forEach((item, index) => item.classList.toggle('active', index === active));
+        Array.from(getOptionList().children).forEach((item, index) => item.classList.toggle('active', index === active));
     };
 
     field.addEventListener('input', show);

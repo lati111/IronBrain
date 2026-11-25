@@ -114,7 +114,7 @@
                                 <span class="text-sm" data-modifier="{{$column}}"></span>
                             </span>
                             <span class="statblock-save">
-                                <select name="save_{{\Illuminate\Support\Str::after($column, 'base_')}}" title="Saving throw proficiency: none, half, proficient or expertise">
+                                <select name="save_{{Str::after($column, 'base_')}}" title="Saving throw proficiency: none, half, proficient or expertise">
                                     <option value="0">—</option>
                                     <option value="0.5">Half</option>
                                     <option value="1">Prof</option>
@@ -169,37 +169,11 @@
         </x-slot:buttons>
     </x-modal>
 
-    {{--| Creature templates modal |--}}
-    <x-modal id="template-modal">
-        <h3 class="title py-1">Creature templates</h3>
-        <div class="template-modal">
-            <div class="template-list-pane">
-                <div class="flex items-center gap-2 p-2 border-b">
-                    <input id="template-search" type="search" class="underlined flex-1 min-w-0" placeholder="Search templates..."
-                           oninput="renderTemplateList()" autocomplete="off">
-                    <button type="button" class="interactive px-2 whitespace-nowrap" onclick="startNewTemplate()" dusk="template-create">+ New</button>
-                </div>
-                <ul id="template-list" class="template-list"></ul>
-            </div>
-            <div id="template-detail" class="template-detail-pane"></div>
-        </div>
-    </x-modal>
-
-    {{--| Traits modal |--}}
-    <x-modal id="trait-modal">
-        <h3 class="title py-1">Traits</h3>
-        <div class="template-modal trait-modal">
-            <div class="template-list-pane">
-                <div class="flex items-center gap-2 p-2 border-b">
-                    <input id="trait-search" type="search" class="underlined flex-1 min-w-0" placeholder="Search traits..."
-                           oninput="renderTraitList()" autocomplete="off">
-                    <button type="button" class="interactive px-2 whitespace-nowrap" onclick="startNewTrait()" dusk="trait-create">+ New</button>
-                </div>
-                <ul id="trait-list" class="template-list"></ul>
-            </div>
-            <div id="trait-detail" class="template-detail-pane"></div>
-        </div>
-    </x-modal>
+    {{--| Creature templates and traits modals |--}}
+    <x-modules.dnd.compendium.list-modal name="template" title="Creature templates"
+                                         render_method="renderTemplateList()" create_method="startNewTemplate()"/>
+    <x-modules.dnd.compendium.list-modal name="trait" title="Traits" cls="trait-modal"
+                                         render_method="renderTraitList()" create_method="startNewTrait()"/>
 
     {{--| DCs modal |--}}
     <x-modal id="dc-modal">

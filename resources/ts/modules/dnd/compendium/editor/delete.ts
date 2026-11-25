@@ -1,8 +1,8 @@
+/** Deleting creatures, which is done from their row in the sidebar */
+
 import {closeModal, openModal} from "../../../../components/modal";
 import {getCreature, postCompendium, state} from "./state";
 import {cancelSave, selectCreature} from "./sheet";
-
-/** Deleting creatures, which is done from their row in the sidebar */
 
 /** The uuid of the creature the delete modal is open for */
 let pendingDelete: string | null = null;

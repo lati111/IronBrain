@@ -1,3 +1,5 @@
+/** The elements the compendium editor builds its forms from */
+
 /** Creates an element with a class and text */
 export function create<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
     const element = document.createElement(tag);
