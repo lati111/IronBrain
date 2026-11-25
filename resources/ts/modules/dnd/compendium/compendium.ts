@@ -6,6 +6,7 @@ import {selectCreature, setupSheet} from "./editor/sheet";
 import {deleteCreature} from "./editor/delete";
 import {openTemplateModal, renderTemplateList, setupTemplateModal, startNewTemplate} from "./editor/templates";
 import {openTraitModal, renderTraitList, setupTraitModal, startNewTrait} from "./editor/traits";
+import {addDc, openDcModal, saveDcs} from "./editor/dcs";
 
 /** The compendium page: a searchable list of creatures, and the statblock of the open one, edited in place. Its parts
  * live in the editor folder */
@@ -63,5 +64,8 @@ async function createCreature(): Promise<void> {
 (<any>window).renderTraitList = renderTraitList;
 (<any>window).startNewTrait = startNewTrait;
 (<any>window).openTraitModal = openTraitModal;
+(<any>window).openDcModal = openDcModal;
+(<any>window).addDc = addDc;
+(<any>window).saveDcs = saveDcs;
 (<any>window).openModal       = openModal;
 (<any>window).closeModal      = closeModal;

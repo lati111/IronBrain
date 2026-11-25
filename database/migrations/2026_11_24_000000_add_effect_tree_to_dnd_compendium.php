@@ -9,8 +9,8 @@ return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds resource increases, resistance caps, reaction triggers, usage limits, half damage on
-     * a successful save and legendary actions
+     * give a condition. Also adds creature DCs, resource increases, resistance caps, reaction triggers, usage limits,
+     * half damage on a successful save and legendary actions
      */
     public function up(): void
     {
@@ -138,6 +138,21 @@ return new class extends Migration
             // Regained at the start of the creature's turn
             $table->unsignedTinyInteger('legendary_actions')->default(0)->after('proficiency_bonus');
         });
+
+        Schema::create('dnd__compendium_statblock_dc', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('statblock_uuid');
+            $table->integer('position')->default(0);
+            // What the DC is for, such as "Spell save (wizard)"
+            $table->string('name', 64);
+            // The variable formulas use the DC by, such as SPELL_SAVE_WIZARD
+            $table->string('code', 32);
+            $table->string('formula');
+            $table->timestamps();
+
+            $table->unique(['statblock_uuid', 'code'], 'statblock_dc_unique');
+            $this->addLink($table, 'statblock_dc_link', 'statblock_uuid', 'statblock');
+        });
     }
 
     /**
@@ -160,6 +175,8 @@ return new class extends Migration
     public function down(): void
     {
         //| Statblocks
+        Schema::dropIfExists('dnd__compendium_statblock_dc');
+
         // Armor classes that are formulas can't be kept as a number, so they go back to the old default
         DB::table('dnd__compendium_statblock')->whereRaw("base_ac NOT REGEXP '^[0-9]+$'")->update(['base_ac' => '10']);
         Schema::table('dnd__compendium_statblock', function (Blueprint $table) {

@@ -82,6 +82,8 @@
                         <dd><input type="number" name="legendary_actions" min="0" max="10" placeholder="0"
                                    title="How many legendary actions the creature can take between its turns, regained at the start of its turn"
                                    dusk="creature-legendary"></dd>
+                        <button type="button" class="interactive px-2 statblock-dcs-open" onclick="openDcModal()"
+                                title="Add and edit the DCs of the creature, which formulas can use by their code" dusk="dc-open">DCs</button>
                     </div>
                     <div>
                         <dt>Speed</dt>
@@ -197,6 +199,28 @@
             </div>
             <div id="trait-detail" class="template-detail-pane"></div>
         </div>
+    </x-modal>
+
+    {{--| DCs modal |--}}
+    <x-modal id="dc-modal">
+        <h3 class="title py-1">DCs</h3>
+        <div class="dc-modal">
+            <p class="text-sm text-gray-500">
+                Formulas use a DC by its code, such as a saving throw with a DC of <code>SPELL_SAVE_WIZARD</code>.
+            </p>
+            <div class="dc-row dc-row-labels">
+                <span class="dc-name">Name</span>
+                <span class="dc-code">Code</span>
+                <span class="dc-formula">Formula</span>
+            </div>
+            <div id="dc-list" class="flex flex-col gap-2"></div>
+            <button id="dc-add" type="button" class="effect-add-button self-start" onclick="addDc()" dusk="dc-add">+ Add DC</button>
+            <p id="dc-error" class="text-sm text-red-600" role="alert"></p>
+        </div>
+        <x-slot:buttons>
+            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('dc-modal')">Cancel</button>
+            <button class="interactive px-5 py-2.5" dusk="dc-save" onclick="saveDcs()">Save</button>
+        </x-slot:buttons>
     </x-modal>
 
     {{--| Delete creature modal |--}}

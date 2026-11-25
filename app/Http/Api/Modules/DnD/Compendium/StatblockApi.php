@@ -1,8 +1,10 @@
 <?php
 namespace App\Http\Api\Modules\DnD\Compendium;
 
+use App\Enum\DnD\Compendium\Variables;
 use App\Models\DnD\Compendium\CreatureTemplate;
 use App\Models\DnD\Compendium\Statblock;
+use App\Models\DnD\Compendium\StatblockDc;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,7 +56,7 @@ class StatblockApi extends AbstractCompendiumApi
     }
 
     /**
-     * Updates a creature along with its creature templates and traits. Every field is required, as the page always
+     * Updates a creature along with its creature templates, traits and DCs. Every field is required, as the page always
      * sends the creature whole
      * @param Request $request The request parameters as given by Laravel
      * @param string $statblock_uuid The uuid of the creature
@@ -74,6 +76,12 @@ class StatblockApi extends AbstractCompendiumApi
             'templates.*' => 'string|distinct|exists:' . CreatureTemplate::TABLE_NAME . ',code',
             'traits' => 'present|array',
             'traits.*' => 'uuid|distinct|exists:' . CompendiumTrait::TABLE_NAME . ',uuid',
+            'dcs' => 'present|array|max:50',
+            'dcs.*.name' => 'required|string|max:64',
+            // A DC can't take the name of a variable that already exists, as formulas would no longer know which is meant
+            'dcs.*.code' => ['required', 'string', 'max:' . StatblockDc::CODE_LENGTH, 'regex:' . StatblockDc::CODE_PATTERN, 'distinct',
+                Rule::notIn(array_merge(...array_column(Variables::all(), 'names')))],
+            'dcs.*.formula' => 'required|string|max:255',
         ];
         foreach (array_keys(Statblock::ABILITIES) as $column) {
             $rules[$column] = 'required|integer|min:0|max:100';
@@ -121,6 +129,7 @@ class StatblockApi extends AbstractCompendiumApi
 
             $statblock->syncCreatureTemplates($request->input('templates', []));
             $statblock->syncTraits($request->input('traits', []));
+            $statblock->syncDcs($request->input('dcs', []));
         });
 
         return $this->respondWithState(Response::HTTP_OK, 'Creature saved');

@@ -202,6 +202,17 @@ export interface Creature {
     templates: string[],
     /** The uuids of its traits */
     traits: string[],
+    /** In the order they are listed */
+    dcs: Dc[],
+}
+
+/** A DC of a creature, such as the DC of its wizard spells, which formulas use as a variable by its code */
+export interface Dc {
+    /** Such as "Spell save (wizard)" */
+    name: string,
+    /** Such as SPELL_SAVE_WIZARD */
+    code: string,
+    formula: string,
 }
 
 export interface Variable {

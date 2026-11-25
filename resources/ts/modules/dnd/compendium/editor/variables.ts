@@ -18,10 +18,30 @@ function getModifier(score: number): number {
 }
 
 /**
- * The formulas of creatures that are being worked out, so a formula that uses itself, directly or through another
- * formula, can't be worked out rather than going round in circles
+ * The DCs of creatures that are being worked out, so a DC whose formula uses itself, directly or through another DC,
+ * can't be worked out rather than going round in circles
  */
 const resolving = new Set<string>();
+
+/**
+ * Gets the value of a DC of a creature by its code, which is what its formula comes to
+ * @return Undefined when the creature has no DC by the code, or null when its formula can't be worked out
+ */
+function resolveDc(name: string, creature: Creature): number | null | undefined {
+    const code = name.toUpperCase();
+    const dc = (creature.dcs ?? []).find((other) => other.code === code);
+    if (dc === undefined) return undefined;
+
+    const key = `${creature.uuid}:${code}`;
+    if (resolving.has(key)) return null;
+
+    resolving.add(key);
+    try {
+        return evaluate(dc.formula, creature);
+    } finally {
+        resolving.delete(key);
+    }
+}
 
 /**
  * Works out a field of a creature that holds a formula, such as its armor class. A formula that uses itself can't be
@@ -42,7 +62,11 @@ export function resolveFormula(field: string, creature: Creature): number | null
 /** Gets the value of a variable for a creature, or null when no variable has the name */
 function resolve(name: string, creature: Creature): number | null {
     const variable = findVariable(name);
-    if (variable === null || variable.kind === 'text') return null;
+    if (variable === null) {
+        // The creature's own DCs are variables as well
+        return resolveDc(name, creature) ?? null;
+    }
+    if (variable.kind === 'text') return null;
     if (variable.kind === 'formula') return resolveFormula(variable.field, creature);
 
     const value = (creature[variable.field as keyof Creature] as number | null) ?? 0;
@@ -183,6 +207,28 @@ export function describeFormula(formula: string, creature: Creature | null): str
 
 //| Autofill
 
+/**
+ * The DCs creatures have, to suggest as variables. Traits are shared between creatures, so the DCs of every creature
+ * are suggested, each code once, with the open creature's first
+ */
+export function knownDcs(): {name: string, description: string}[] {
+    const isOpen = (uuid: string) => Number(uuid === state.selected);
+    const creatures = [...state.compendium.creatures].sort((a, b) => isOpen(b.uuid) - isOpen(a.uuid));
+
+    const found = new Map<string, string[]>();
+    for (const creature of creatures) {
+        for (const dc of creature.dcs ?? []) {
+            if (!found.has(dc.code)) found.set(dc.code, []);
+            found.get(dc.code)!.push(creature.uuid === state.selected ? dc.name : `${dc.name} of ${creature.name}`);
+        }
+    }
+
+    return Array.from(found, ([name, descriptions]) => {
+        const more = descriptions.length > 2 ? ', ...' : '';
+        return {name, description: `DC: ${descriptions.slice(0, 2).join(', ')}${more}`};
+    });
+}
+
 /** What is being typed as a variable ahead of the caret: the fragment of the name, and where it starts */
 const TYPING = /<[^<>]*?([A-Za-z_]*)$/;
 /** In formulas variables need no brackets, so any word is one. A letter after a digit is a die, such as the d in 2d6 */
@@ -240,7 +286,10 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, fo
         if (typed === null || (formula && typed[1] === '')) return hide();
 
         const fragment = typed[1].toUpperCase();
-        const names = state.variables.flatMap((variable) => variable.names.map((name) => ({name, description: variable.description})));
+        const names = [
+            ...state.variables.flatMap((variable) => variable.names.map((name) => ({name, description: variable.description}))),
+            ...knownDcs(),
+        ];
         const found = [
             ...names.filter((entry) => entry.name.startsWith(fragment)),
             ...names.filter((entry) => !entry.name.startsWith(fragment) && entry.name.includes(fragment)),

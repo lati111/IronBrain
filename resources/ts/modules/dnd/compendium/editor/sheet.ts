@@ -1,5 +1,5 @@
 import {postOnce} from "../../restaurant/shared";
-import {Creature, getCreature, getTemplate, getTemplatesOfRank, rankClass, setCompendium, state} from "./state";
+import {Creature, Dc, getCreature, getTemplate, getTemplatesOfRank, rankClass, setCompendium, state} from "./state";
 import {refreshActiveRow, renderSidebar} from "./sidebar";
 import {describeResistance, renderFeatures, renderResistances} from "./features";
 import {openTemplateModal} from "./templates";
@@ -201,6 +201,16 @@ export function toggleTemplate(code: string): void {
     markChanged();
     renderLinks();
     refreshActiveRow();
+}
+
+/** Gives the open creature new DCs, which saves it straight away */
+export function setDcs(dcs: Dc[]): void {
+    if (draft === null) return;
+
+    draft.dcs = dcs;
+    markChanged();
+    renderLinks();
+    flushSave();
 }
 
 //| Editing

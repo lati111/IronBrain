@@ -380,6 +380,58 @@
     margin-bottom: 0.125rem;
 }
 
+/*| DCs |*/
+
+/* Opens the DCs of the creature, at the far right of its vitals */
+.statblock-dcs-open {
+    margin-left: auto;
+    align-self: center;
+}
+
+.dc-modal code {
+    padding: 0 0.25rem;
+    font-size: 0.75rem;
+    color: rgb(107 114 128);
+    background-color: rgb(243 244 246);
+    border-radius: 0.25rem;
+}
+
+.dc-modal {
+    --statblock-red: rgb(122 32 13);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: min(44rem, 85vw);
+}
+
+/* Name, code, formula, what it comes to, and the remove button */
+.dc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr) 3rem 1.5rem;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.dc-row-labels {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: rgb(107 114 128);
+}
+
+.dc-code {
+    font-family: ui-monospace, monospace;
+}
+
+.dc-row-labels .dc-code {
+    font-family: inherit;
+}
+
+.dc-value {
+    font-size: 0.875rem;
+    color: rgb(107 114 128);
+    white-space: nowrap;
+}
+
 .template-modal {
     display: flex;
     width: min(52rem, 85vw);

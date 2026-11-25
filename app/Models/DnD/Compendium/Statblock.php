@@ -113,7 +113,34 @@ class Statblock extends DndCompendiumModel
         return $this->hasMany(StatblockCreatureTemplate::class, 'statblock_uuid', 'uuid');
     }
 
+    /**
+     * The relationship for the DCs of this statblock
+     * @return HasMany
+     */
+    public function Dcs(): HasMany {
+        return $this->hasMany(StatblockDc::class, 'statblock_uuid', 'uuid')->orderBy('position');
+    }
+
     //| Actions
+
+    /**
+     * Makes the DCs of this statblock match the given ones, in the given order
+     * @param array[] $dcs The name, code and formula of each DC
+     */
+    public function syncDcs(array $dcs): void
+    {
+        $this->Dcs()->delete();
+
+        foreach (array_values($dcs) as $position => $data) {
+            $dc = new StatblockDc();
+            $dc->statblock_uuid = $this->uuid;
+            $dc->position = $position;
+            $dc->name = trim((string) $data['name']);
+            $dc->code = (string) $data['code'];
+            $dc->formula = trim((string) $data['formula']);
+            $dc->save();
+        }
+    }
 
     /**
      * Add a creature template to this statblock

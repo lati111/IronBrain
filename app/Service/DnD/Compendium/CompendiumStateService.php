@@ -9,6 +9,7 @@ use App\Models\DnD\Compendium\ReactionTrigger;
 use App\Models\DnD\Compendium\ResistanceModifier;
 use App\Models\DnD\Compendium\Statblock;
 use App\Models\DnD\Compendium\StatblockCreatureTemplate;
+use App\Models\DnD\Compendium\StatblockDc;
 use App\Models\DnD\Compendium\StatblockTrait;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
@@ -52,9 +53,10 @@ class CompendiumStateService
     {
         $templates = StatblockCreatureTemplate::all()->groupBy('statblock_uuid');
         $traits = StatblockTrait::all()->groupBy('statblock_uuid');
+        $dcs = StatblockDc::orderBy('position')->get()->groupBy('statblock_uuid');
 
         return Statblock::orderBy('name')->get()
-            ->map(function (Statblock $statblock) use ($templates, $traits) {
+            ->map(function (Statblock $statblock) use ($templates, $traits, $dcs) {
                 $creature = [
                     'uuid' => $statblock->uuid,
                     'name' => $statblock->name,
@@ -77,6 +79,9 @@ class CompendiumStateService
 
                 $creature['templates'] = $templates->get($statblock->uuid, collect())->pluck('creature_template')->values()->all();
                 $creature['traits'] = $traits->get($statblock->uuid, collect())->pluck('trait_uuid')->values()->all();
+                $creature['dcs'] = $dcs->get($statblock->uuid, collect())
+                    ->map(fn (StatblockDc $dc) => ['name' => $dc->name, 'code' => $dc->code, 'formula' => $dc->formula])
+                    ->values()->all();
                 return $creature;
             })
             ->values()
