@@ -10,8 +10,20 @@ import {renderTraitModal} from "./traits";
 
 export interface Resistance {
     element: string,
+    /** How many grades it shifts the resistance by, or how much damage it takes off for damage reduction */
     stage: number,
-    is_base: boolean,
+    /**
+     * The grade it can't take the resistance past, from -3 for greater vulnerability to 3 for greater resistance. An
+     * increase can't raise it above the cap, and a reduction can't lower it below
+     */
+    cap: number,
+    /** Whether it takes a flat amount off the damage taken after resistance, rather than changing the resistance */
+    is_reduction: boolean,
+}
+
+/** A new resistance modifier, which can raise the resistance all the way */
+export function newResistance(element: string): Resistance {
+    return {element, stage: 1, cap: 3, is_reduction: false};
 }
 
 /** Whether a template is a creature type: a creature has at most one major type and any number of minor ones */

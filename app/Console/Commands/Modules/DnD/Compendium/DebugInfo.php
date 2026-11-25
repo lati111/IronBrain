@@ -50,7 +50,7 @@ class DebugInfo extends Command
         $scaledTemplate->name = 'Scaled';
         $scaledTemplate->save();
 
-        $scaledTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::SLASHING, 1, true));
+        $scaledTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::SLASHING, 1, 1));
         $statblock->addCreatureTemplate($scaledTemplate);
 
         $lowIntelligenceTemplate = new CreatureTemplate();
@@ -58,7 +58,7 @@ class DebugInfo extends Command
         $lowIntelligenceTemplate->name = 'Low Intelligence';
         $lowIntelligenceTemplate->save();
 
-        $lowIntelligenceTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::PSYCHIC, -1, true));
+        $lowIntelligenceTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::PSYCHIC, -1, -1));
         $statblock->addCreatureTemplate($lowIntelligenceTemplate);
 
         $coldBloodedTemplate = new CreatureTemplate();
@@ -66,8 +66,8 @@ class DebugInfo extends Command
         $coldBloodedTemplate->name = 'Cold Blooded';
         $coldBloodedTemplate->save();
 
-        $coldBloodedTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::FIRE, -1, true));
-        $coldBloodedTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::COLD, -1, true));
+        $coldBloodedTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::FIRE, -1, -1));
+        $coldBloodedTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::COLD, -1, -1));
         $statblock->addCreatureTemplate($coldBloodedTemplate);
 
 
@@ -76,8 +76,8 @@ class DebugInfo extends Command
         $lesserWaterElementalTemplate->name = 'Water Elemental (lesser)';
         $lesserWaterElementalTemplate->save();
 
-        $lesserWaterElementalTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::FIRE, 1, true));
-        $lesserWaterElementalTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::COLD, -1, true));
+        $lesserWaterElementalTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::FIRE, 1, 1));
+        $lesserWaterElementalTemplate->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::COLD, -1, -1));
         $statblock->addCreatureTemplate($lesserWaterElementalTemplate);
     }
 
@@ -120,7 +120,7 @@ class DebugInfo extends Command
         $windSwimmerTrait->save();
 
         $windSwimmerTrait->addStatModifier('MOVEMENT_FLY', '<MOVEMENT_SWIM>*0.5');
-        $windSwimmerTrait->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::THUNDER, 1, false));
+        $windSwimmerTrait->addResistanceModifier(CompendiumFactory::getOrCreateResistanceModifier(Elements::THUNDER, 1));
 
         $statblock->addTrait($windSwimmerTrait);
     }

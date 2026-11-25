@@ -8,8 +8,11 @@ use App\Models\DnD\Compendium\Interfaces\DndCompendiumModel;
  * A modifier to the resistance or weakness to the given element
  * @inheritdoc
  * @property string element The element code for this modifier
- * @property int stage The amount to modify this resistance by
- * @property bool is_base Whether this sets the base resistance, or modifies it
+ * @property int stage The amount to modify this resistance by, or the damage taken off when it is damage reduction
+ * @property int cap The grade the modifier can't take the resistance past, from -3 for greater vulnerability to 3 for
+ * greater resistance. An increase can't raise it above the cap, and a reduction can't lower it below
+ * @property bool is_reduction Whether the stage is a flat amount taken off the damage after resistance, rather than a
+ * change to the resistance
  */
 class ResistanceModifier extends DndCompendiumModel
 {
@@ -18,12 +21,16 @@ class ResistanceModifier extends DndCompendiumModel
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
 
+    /** @var int The highest grade of resistance, greater resistance. Its negative is greater vulnerability */
+    public const int MAX_GRADE = 3;
+
     /** @inheritdoc */
-    protected $fillable = ['element', 'stage', 'is_base'];
+    protected $fillable = ['element', 'stage', 'cap', 'is_reduction'];
 
     /** @inheritdoc */
     protected $casts = [
         'stage' => 'integer',
-        'is_base' => 'boolean',
+        'cap' => 'integer',
+        'is_reduction' => 'boolean',
     ];
 }

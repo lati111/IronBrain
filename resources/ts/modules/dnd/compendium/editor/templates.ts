@@ -1,7 +1,7 @@
 import {openModal} from "../../../../components/modal";
-import {getTemplate, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
+import {getTemplate, newResistance, postCompendium, rankClass, Resistance, state, TypeRank} from "./state";
 import {getOpenTemplates, toggleTemplate} from "./sheet";
-import {describeResistance} from "./features";
+import {describeCap, describeResistance} from "./features";
 import {create, createRemoveButton} from "./dom";
 
 /**
@@ -175,7 +175,7 @@ function renderDetail(): void {
     detail.replaceChildren(...children);
 }
 
-/** Describes what a resistance does in words, such as "Fire resistance +1" */
+/** Describes a resistance modifier as a sentence, such as "Fire +1 (up to medium)" */
 export function describeEffect(resistance: Resistance): string {
     const text = describeResistance(resistance);
     return text.charAt(0).toUpperCase() + text.slice(1);
@@ -236,7 +236,8 @@ function buildEditor(draft: TemplateDraft): HTMLElement {
 
     form.appendChild(create('h4', 'template-heading', 'Resistances'));
     form.appendChild(create('p', 'text-xs text-gray-500',
-        'A stage shifts the creature\'s resistance to an element. "Set base" makes it the starting stage instead of shifting it.'));
+        'A stage shifts the creature\'s resistance to an element, but an increase can\'t raise it above its cap and a reduction '
+        + 'can\'t lower it below. "Damage reduction" instead takes the amount off the damage taken, after resistance.'));
 
     const rows = create('div', 'flex flex-col gap-2');
     for (const resistance of draft.resistances) {
@@ -250,7 +251,7 @@ function buildEditor(draft: TemplateDraft): HTMLElement {
     const add = create('button', 'interactive px-3 py-1 self-start', '+ Resistance');
     add.type = 'button';
     add.addEventListener('click', () => {
-        draft.resistances.push({element: state.elements[0], stage: 0, is_base: false});
+        draft.resistances.push(newResistance(state.elements[0]));
         renderDetail();
     });
     form.appendChild(add);
@@ -293,16 +294,54 @@ export function buildResistanceRow(resistance: Resistance, remove: () => void): 
     stage.title = 'Stage';
     stage.value = String(resistance.stage);
 
-    stage.addEventListener('input', () => resistance.stage = stage.value === '' ? 0 : Number(stage.value));
+    const cap = create('select', 'resistance-cap');
+    cap.title = 'Cap: an increase can\'t raise the resistance above this grade, and a reduction can\'t lower it below';
+    // Labelled by the way the stage goes, so they are filled in again when it changes direction
+    const fillCap = () => {
+        cap.replaceChildren();
+        for (let grade = 3; grade >= -3; grade--) {
+            const option = create('option', '', describeCap(grade, resistance.stage));
+            option.value = String(grade);
+            cap.appendChild(option);
+        }
+        cap.value = String(resistance.cap);
+    };
+    fillCap();
+    cap.addEventListener('change', () => resistance.cap = Number(cap.value));
 
-    const base = create('label', 'flex items-center gap-1 text-sm whitespace-nowrap');
-    const baseBox = create('input');
-    baseBox.type = 'checkbox';
-    baseBox.checked = resistance.is_base;
-    baseBox.addEventListener('change', () => resistance.is_base = baseBox.checked);
-    base.append(baseBox, 'Set base');
+    stage.addEventListener('input', () => {
+        const wasReduction = resistance.stage < 0;
+        resistance.stage = stage.value === '' ? 0 : Number(stage.value);
 
-    row.append(element, stage, base, createRemoveButton(remove));
+        // A cap at the far end of the other way would leave the modifier doing nothing, so it follows the stage
+        if (resistance.stage < 0 && resistance.cap === 3) resistance.cap = -3;
+        if (resistance.stage > 0 && resistance.cap === -3) resistance.cap = 3;
+        if (wasReduction !== resistance.stage < 0) {
+            fillCap();
+        } else {
+            cap.value = String(resistance.cap);
+        }
+    });
+
+    const reduction = create('label', 'flex items-center gap-1 text-sm whitespace-nowrap');
+    reduction.title = 'Takes the amount off the damage taken, after resistance, rather than changing the resistance';
+    const reductionBox = create('input');
+    reductionBox.type = 'checkbox';
+    reductionBox.checked = resistance.is_reduction;
+    reduction.append(reductionBox, 'Damage reduction');
+
+    // Damage reduction is a flat amount, so the cap means nothing to it
+    const refresh = () => {
+        cap.classList.toggle('hidden', resistance.is_reduction);
+        stage.title = resistance.is_reduction ? 'Damage taken off' : 'Stage';
+    };
+    reductionBox.addEventListener('change', () => {
+        resistance.is_reduction = reductionBox.checked;
+        refresh();
+    });
+    refresh();
+
+    row.append(element, stage, cap, reduction, createRemoveButton(remove));
     return row;
 }
 

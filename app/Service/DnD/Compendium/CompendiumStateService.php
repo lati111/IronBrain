@@ -200,7 +200,7 @@ class CompendiumStateService
     /**
      * Describes the resistance modifiers behind a set of links
      * @param Collection $links Links with a ResistanceModifier relationship
-     * @return array[] The element, stage and whether it sets the base resistance of each modifier
+     * @return array[] The element, stage, cap and whether it is damage reduction of each modifier
      */
     private function describeResistances(Collection $links): array
     {
@@ -210,7 +210,8 @@ class CompendiumStateService
             ->map(fn (ResistanceModifier $modifier) => [
                 'element' => $modifier->element,
                 'stage' => (int) $modifier->stage,
-                'is_base' => (bool) $modifier->is_base,
+                'cap' => (int) $modifier->cap,
+                'is_reduction' => (bool) $modifier->is_reduction,
             ])
             ->values()
             ->all();

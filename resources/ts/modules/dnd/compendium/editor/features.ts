@@ -30,7 +30,7 @@ const RECHARGE_LABELS: Record<number, string> = {
     3: 'recharges at dawn',
 };
 
-/** What a resistance score of 1, 2 or 3 is called */
+/** What a resistance grade of 1, 2 or 3 is called */
 const STRENGTHS = ['', 'lesser', 'medium', 'greater'];
 
 /** Something granted, along with what grants it */
@@ -50,20 +50,51 @@ function unique<T>(values: T[]): T[] {
 
 //| Resistances
 
-/** Describes a resistance modifier, such as "fire +1", or "fire set to 2" when it sets the base resistance */
+/** Names a grade of resistance, such as "medium" for 2 or "lesser vulnerability" for -1 */
+function describeGrade(grade: number): string {
+    if (grade === 0) return 'neutral';
+    const strength = STRENGTHS[Math.min(3, Math.abs(grade))];
+    return grade > 0 ? strength : `${strength} vulnerability`;
+}
+
+/** Describes the cap of a modifier by the way its stage goes, such as "Up to greater" or "Down to medium" */
+export function describeCap(cap: number, stage: number): string {
+    return `${stage < 0 ? 'Down' : 'Up'} to ${describeGrade(cap)}`;
+}
+
+/** Describes a resistance modifier, such as "fire +1 (up to medium)", or "fire damage taken −3" for damage reduction */
 export function describeResistance(resistance: Resistance): string {
     const element = resistance.element.toLowerCase();
-    if (resistance.is_base) {
-        return `${element} set to ${resistance.stage}`;
+    const size = Math.abs(resistance.stage);
+    if (resistance.is_reduction) {
+        return `${element} damage taken ${resistance.stage >= 0 ? '−' : '+'}${size}`;
     }
-    return `${element} ${resistance.stage >= 0 ? '+' : '−'}${Math.abs(resistance.stage)}`;
+
+    const cap = describeCap(resistance.cap, resistance.stage).toLowerCase();
+    return `${element} ${resistance.stage >= 0 ? '+' : '−'}${size} (${cap})`;
 }
 
 /**
- * Works out the resistance of the creature to each element and lists what it resists and is vulnerable to. The base
- * resistances and the modifiers of its templates and traits are all added together, and the result is kept between -3
- * and 3. Elements that end at 0 are left out
+ * Works out a resistance grade from its modifiers. Increases go first and reductions after, each only while the grade
+ * hasn't passed its cap and never taking it past. The loosest caps go last, so the order of the modifiers doesn't matter
  */
+function calculateResistance(modifiers: Resistance[]): number {
+    let grade = 0;
+
+    const increases = modifiers.filter((modifier) => modifier.stage > 0).sort((a, b) => a.cap - b.cap);
+    for (const modifier of increases) {
+        if (grade < modifier.cap) grade = Math.min(grade + modifier.stage, modifier.cap);
+    }
+
+    const reductions = modifiers.filter((modifier) => modifier.stage < 0).sort((a, b) => b.cap - a.cap);
+    for (const modifier of reductions) {
+        if (grade > modifier.cap) grade = Math.max(grade + modifier.stage, modifier.cap);
+    }
+
+    return Math.max(-3, Math.min(3, grade));
+}
+
+/** Lists what a creature resists, is vulnerable to and takes less damage of. Elements that end at neutral are left out */
 export function renderResistances(container: HTMLElement, creature: Creature): void {
     const sources: {resistance: Resistance, source: string}[] = [];
     for (const code of creature.templates) {
@@ -76,15 +107,26 @@ export function renderResistances(container: HTMLElement, creature: Creature): v
     }
 
     const scores: {element: string, score: number, from: string[]}[] = [];
-    for (const element of unique(sources.map((entry) => entry.resistance.element))) {
-        const own = sources.filter((entry) => entry.resistance.element === element);
-        const total = own.reduce((sum, entry) => sum + entry.resistance.stage, 0);
+    const reductions: Granted[] = [];
+    for (const element of unique(sources.map((entry) => entry.resistance.element)).sort()) {
+        const ofElement = sources.filter((entry) => entry.resistance.element === element);
 
-        const score = Math.max(-3, Math.min(3, total));
-        if (score !== 0) scores.push({element, score, from: unique(own.map((entry) => entry.source))});
+        const grading = ofElement.filter((entry) => !entry.resistance.is_reduction);
+        const score = calculateResistance(grading.map((entry) => entry.resistance));
+        if (score !== 0) scores.push({element, score, from: unique(grading.map((entry) => entry.source))});
+
+        // Damage reduction is a flat amount taken off the damage after resistance, so all of it adds up
+        const reducing = ofElement.filter((entry) => entry.resistance.is_reduction);
+        const amount = reducing.reduce((sum, entry) => sum + entry.resistance.stage, 0);
+        if (amount !== 0) {
+            reductions.push({
+                text: `${element.toLowerCase()} ${amount > 0 ? amount : `+${-amount}`}`,
+                source: unique(reducing.map((entry) => entry.source)).join(', '),
+            });
+        }
     }
 
-    const list = (positive: boolean): Granted[] => scores
+    const listScores = (positive: boolean): Granted[] => scores
         .filter((entry) => entry.score > 0 === positive)
         .sort((a, b) => Math.abs(b.score) - Math.abs(a.score) || a.element.localeCompare(b.element))
         .map((entry) => ({
@@ -93,8 +135,9 @@ export function renderResistances(container: HTMLElement, creature: Creature): v
         }));
 
     container.replaceChildren();
-    appendProperty(container, 'Resistances', list(true));
-    appendProperty(container, 'Vulnerabilities', list(false));
+    appendProperty(container, 'Resistances', listScores(true));
+    appendProperty(container, 'Vulnerabilities', listScores(false));
+    appendProperty(container, 'Damage Reduction', reductions);
 }
 
 //| Features

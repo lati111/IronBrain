@@ -8,27 +8,22 @@ class CompendiumFactory
 {
     /** Create or get a resistance modifier
      * @param string $element The element to be modified
-     * @param int $stage The amount of stages the resistance should be modified by
-     * @param bool $isBase If this resistance determines the base resistance, or if it modifies them
+     * @param int $stage The amount of stages the resistance should be modified by, or the damage taken off when it is
+     * damage reduction
+     * @param int|null $cap The grade the modifier can't take the resistance past, or null to leave it uncapped
+     * @param bool $isReduction Whether it takes the stage off the damage taken, rather than changing the resistance
      * @return ResistanceModifier The modifier
      */
-    public static function getOrCreateResistanceModifier(string $element, int $stage, bool $isBase): ResistanceModifier
+    public static function getOrCreateResistanceModifier(string $element, int $stage, ?int $cap = null, bool $isReduction = false): ResistanceModifier
     {
-        $modifier = ResistanceModifier::where('element', $element)
-            ->where('stage', $stage)
-            ->where('is_base', $isBase)
-            ->first();
+        // Uncapped, an increase can go up to greater resistance and a reduction down to greater vulnerability
+        $cap ??= $stage < 0 ? -ResistanceModifier::MAX_GRADE : ResistanceModifier::MAX_GRADE;
 
-        if ($modifier !== null) {
-            return $modifier;
-        }
-
-        $modifier = new ResistanceModifier();
-        $modifier->element = $element;
-        $modifier->stage = $stage;
-        $modifier->is_base = $isBase;
-        $modifier->save();
-
-        return $modifier;
+        return ResistanceModifier::firstOrCreate([
+            'element' => $element,
+            'stage' => $stage,
+            'cap' => $cap,
+            'is_reduction' => $isReduction,
+        ]);
     }
 }

@@ -2,14 +2,15 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     /**
      * Run the migrations. Lets the effects of an action branch: effects are ordered, and can trigger another action or
-     * give a condition. Also adds resource increases, reaction triggers, usage limits, half damage on a successful save
-     * and legendary actions
+     * give a condition. Also adds resource increases, resistance caps, reaction triggers, usage limits, half damage on
+     * a successful save and legendary actions
      */
     public function up(): void
     {
@@ -109,6 +110,27 @@ return new class extends Migration
             $table->boolean('is_increase')->default(false)->after('cap_formula');
         });
 
+        Schema::table('dnd__compendium_resistance_modifier', function (Blueprint $table) {
+            // The grade the resistance can't be taken past, from -3 for greater vulnerability to 3 for greater
+            // resistance. An increase can't raise it above the cap, and a reduction can't lower it below
+            $table->tinyInteger('cap')->default(3)->after('stage');
+            // Takes the stage off the damage after resistance, rather than changing the resistance
+            $table->boolean('is_reduction')->default(false)->after('cap');
+        });
+
+        // Base modifiers become ones capped at their stage, and the others are uncapped
+        DB::table('dnd__compendium_resistance_modifier')
+            ->where('is_base', true)
+            ->update(['cap' => DB::raw('GREATEST(-3, LEAST(3, stage))')]);
+        DB::table('dnd__compendium_resistance_modifier')
+            ->where('is_base', false)
+            ->where('stage', '<', 0)
+            ->update(['cap' => -3]);
+
+        Schema::table('dnd__compendium_resistance_modifier', function (Blueprint $table) {
+            $table->dropColumn('is_base');
+        });
+
         //| Statblocks
         Schema::table('dnd__compendium_statblock', function (Blueprint $table) {
             // Regained at the start of the creature's turn
@@ -141,6 +163,11 @@ return new class extends Migration
         });
 
         //| Traits
+        Schema::table('dnd__compendium_resistance_modifier', function (Blueprint $table) {
+            $table->boolean('is_base')->default(false)->after('stage');
+            $table->dropColumn(['cap', 'is_reduction']);
+        });
+
         Schema::table('dnd__compendium_resource_trait', function (Blueprint $table) {
             $table->dropColumn('is_increase');
         });

@@ -29,8 +29,9 @@ abstract class AbstractCompendiumApi extends AbstractApi
         return [
             'resistances' => 'present|array|max:50',
             'resistances.*.element' => ['required', 'string', Rule::in(Elements::all())],
-            'resistances.*.stage' => 'required|integer|min:-10|max:10',
-            'resistances.*.is_base' => 'required|boolean',
+            'resistances.*.stage' => 'required|integer|min:-100|max:100',
+            'resistances.*.cap' => 'required|integer|min:-' . ResistanceModifier::MAX_GRADE . '|max:' . ResistanceModifier::MAX_GRADE,
+            'resistances.*.is_reduction' => 'required|boolean',
         ];
     }
 
@@ -47,7 +48,8 @@ abstract class AbstractCompendiumApi extends AbstractApi
             $modifier = ResistanceModifier::firstOrCreate([
                 'element' => $resistance['element'],
                 'stage' => (int) $resistance['stage'],
-                'is_base' => filter_var($resistance['is_base'], FILTER_VALIDATE_BOOLEAN),
+                'cap' => (int) $resistance['cap'],
+                'is_reduction' => filter_var($resistance['is_reduction'], FILTER_VALIDATE_BOOLEAN),
             ]);
             $modifiers[$modifier->uuid] = $modifier;
         }

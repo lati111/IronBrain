@@ -1,5 +1,5 @@
 import {openModal} from "../../../../components/modal";
-import {Action, Cost, Creature, EffectNode, getTrait, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource} from "./state";
+import {Action, Cost, Creature, EffectNode, getTrait, newResistance, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource} from "./state";
 import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
@@ -450,7 +450,7 @@ function buildDescriptionInput(value: string, rows: number, onInput: (value: str
 function buildSections(draft: TraitDraft): FormSection[] {
     return [
         buildSection('Resistances', draft.resistances, '+ Resistance',
-            () => ({element: state.elements[0], stage: 0, is_base: false}),
+            () => newResistance(state.elements[0]),
             buildResistanceRow),
         buildSection('Proficiencies', draft.proficiencies, '+ Proficiency',
             () => ({skill: '', level: 1}),

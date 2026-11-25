@@ -211,7 +211,6 @@ class Statblock extends DndCompendiumModel
             ->jointable(CreatureTemplate::getTableName(), StatblockCreatureTemplate::getTableName(), 'creature_template', '=', 'code')
             ->jointable(CreatureTemplateResistance::getTableName(), CreatureTemplate::getTableName(), 'code', '=', 'creature_template')
             ->jointable(ResistanceModifier::getTableName(), CreatureTemplateResistance::getTableName(), 'resistance_modifier_uuid', '=', 'uuid')
-            ->orderBy(sprintf('%s.is_base', ResistanceModifier::getTableName()))
             ->orderBy(sprintf('%s.stage', ResistanceModifier::getTableName()), 'desc')
             ->select([
                 sprintf('%s.statblock_uuid', StatblockCreatureTemplate::getTableName()),
@@ -219,7 +218,8 @@ class Statblock extends DndCompendiumModel
                 sprintf('%s.name as source', CreatureTemplate::getTableName()),
                 sprintf('%s.element', ResistanceModifier::getTableName()),
                 sprintf('%s.stage', ResistanceModifier::getTableName()),
-                sprintf('%s.is_base', ResistanceModifier::getTableName()),
+                sprintf('%s.cap', ResistanceModifier::getTableName()),
+                sprintf('%s.is_reduction', ResistanceModifier::getTableName()),
             ]);
 
         $traitResistances = $this->hasMany(StatblockTrait::class, 'statblock_uuid', 'uuid')
@@ -227,7 +227,6 @@ class Statblock extends DndCompendiumModel
             ->jointable(CompendiumTrait::getTableName(), StatblockTrait::getTableName(), 'trait_uuid', '=', 'uuid')
             ->jointable(ResistanceModifierTrait::getTableName(), CompendiumTrait::getTableName(), 'uuid', '=', 'trait_uuid')
             ->jointable(ResistanceModifier::getTableName(), ResistanceModifierTrait::getTableName(), 'resistance_modifier_uuid', '=', 'uuid')
-            ->orderBy(sprintf('%s.is_base', ResistanceModifier::getTableName()))
             ->orderBy(sprintf('%s.stage', ResistanceModifier::getTableName()), 'desc')
             ->select([
                 sprintf('%s.statblock_uuid', StatblockTrait::getTableName()),
@@ -235,7 +234,8 @@ class Statblock extends DndCompendiumModel
                 sprintf('%s.name as source', CompendiumTrait::getTableName()),
                 sprintf('%s.element', ResistanceModifier::getTableName()),
                 sprintf('%s.stage', ResistanceModifier::getTableName()),
-                sprintf('%s.is_base', ResistanceModifier::getTableName()),
+                sprintf('%s.cap', ResistanceModifier::getTableName()),
+                sprintf('%s.is_reduction', ResistanceModifier::getTableName()),
             ]);
 
         return $creatureTemplateResistances->union($traitResistances->getQuery());
