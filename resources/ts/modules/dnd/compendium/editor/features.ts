@@ -9,18 +9,25 @@ import {describeFormula, fillDescription, richText} from "./variables";
 import {describeEffects} from "./effects";
 import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
 import {describeTrigger} from "./triggers";
+import {openTraitModal} from "./traits";
 import {describeLegendaryCost, describeUsage, LEGENDARY} from "./usage";
 
 const REACTION = 3;
 
-/** The headings actions are listed under by their type, in the order they are listed. Kept as pairs, as an object
- * would put the free actions first */
-const ACTION_HEADINGS: [number, string][] = [
+/** The heading each action type is listed under */
+const ACTION_HEADINGS = new Map<number, string>([
     [1, 'Actions'],
     [2, 'Bonus Actions'],
     [3, 'Reactions'],
     [4, 'Legendary Actions'],
     [0, 'Free Actions'],
+]);
+
+/** The action types that share a row of the statblock: actions on their own, then two halves each */
+const ACTION_ROWS: number[][] = [
+    [1],
+    [2, 3],
+    [4, 0],
 ];
 
 const RECHARGE_LABELS: Record<number, string> = {
@@ -42,6 +49,8 @@ interface Granted {
 interface GrantedAction {
     action: Action,
     source: string,
+    /** The trait the action belongs to */
+    uuid: string,
 }
 
 function unique<T>(values: T[]): T[] {
@@ -154,7 +163,7 @@ function describeProficiency(level: number): string {
 export function renderFeatures(container: HTMLElement, creature: Creature): void {
     const proficiencies: Granted[] = [];
     const modifiers: Granted[] = [];
-    const traits: {name: string, description: string}[] = [];
+    const traits: {uuid: string, name: string, description: string}[] = [];
     const actions: GrantedAction[] = [];
 
     for (const uuid of creature.traits) {
@@ -163,7 +172,7 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         const source = trait.name;
 
         if (trait.description) {
-            traits.push({name: trait.name, description: fillDescription(trait.description, creature)});
+            traits.push({uuid, name: trait.name, description: fillDescription(trait.description, creature)});
         }
         for (const {skill, level} of trait.proficiencies) {
             proficiencies.push({text: `${formatCode(skill)} (${describeProficiency(level)})`, source});
@@ -174,7 +183,7 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         for (const {roll_type, formula} of trait.rolls) {
             modifiers.push({text: `${formatCode(roll_type)} rolls ${describeFormula(formula, creature)}`, source});
         }
-        actions.push(...trait.actions.map((action) => ({action, source})));
+        actions.push(...trait.actions.map((action) => ({action, source, uuid})));
     }
 
     // Resources given by several traits, or increased by them, are listed once with their caps added up
@@ -198,20 +207,15 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
 
     if (traits.length > 0) {
         container.appendChild(createRule());
-        traits.forEach((trait) => container.appendChild(createEntry(trait.name, trait.description)));
+        for (const trait of traits) {
+            const entry = createEntry(trait.name, trait.description);
+            linkToTrait(entry, trait.uuid);
+            container.appendChild(entry);
+        }
     }
 
-    for (const [type, heading] of ACTION_HEADINGS) {
-        const ofType = actions.filter((entry) => entry.action.type === type);
-        if (ofType.length === 0) continue;
-
-        const title = document.createElement('h3');
-        title.className = 'statblock-section';
-        title.textContent = heading;
-        container.appendChild(title);
-
-        ofType.forEach((entry) => container.appendChild(createActionEntry(entry, creature)));
-    }
+    const grid = createActionGrid(actions, creature);
+    if (grid.childElementCount > 0) container.appendChild(grid);
 
     if (container.childElementCount === 0) {
         container.appendChild(create('p', 'text-sm text-gray-400 text-center pt-4',
@@ -221,7 +225,28 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
 
 //| Actions
 
-function createActionEntry({action, source}: GrantedAction, creature: Creature): HTMLElement {
+/** Lays the actions out in rows of columns by their type. Columns without actions are left out for the others to fill */
+function createActionGrid(actions: GrantedAction[], creature: Creature): HTMLElement {
+    const grid = create('div', 'statblock-actions');
+    for (const row of ACTION_ROWS) {
+        const columns = row
+            .filter((type) => actions.some((entry) => entry.action.type === type))
+            .map((type) => {
+                const column = create('div', 'statblock-action-column');
+                column.appendChild(create('h3', 'statblock-section', ACTION_HEADINGS.get(type)!));
+                actions
+                    .filter((entry) => entry.action.type === type)
+                    .forEach((entry) => column.appendChild(createActionEntry(entry, creature)));
+                return column;
+            });
+
+        if (columns.length === 1) columns[0].classList.add('statblock-action-column-full');
+        grid.append(...columns);
+    }
+    return grid;
+}
+
+function createActionEntry({action, source, uuid}: GrantedAction, creature: Creature): HTMLElement {
     const costs = describeCosts(action, creature);
     const notes = [describeLegendaryCost(action), describeUsage(action, creature), costs === '' ? '' : `costs ${costs}`]
         .filter((note) => note !== '');
@@ -237,6 +262,7 @@ function createActionEntry({action, source}: GrantedAction, creature: Creature):
 
     const entry = createEntry(name, description);
     entry.title = `From ${source}`;
+    linkToTrait(entry, uuid);
 
     const missing = missingResources(action, creature);
     if (missing.length > 0) {
@@ -277,6 +303,15 @@ function appendProperty(properties: HTMLElement, label: string, granted: Granted
     const row = document.createElement('div');
     row.append(term, values);
     properties.appendChild(row);
+}
+
+/** Makes an entry open the trait it comes from when clicked, unless text is being selected in it */
+function linkToTrait(entry: HTMLElement, uuid: string): void {
+    entry.classList.add('statblock-entry-link');
+    entry.addEventListener('click', () => {
+        if (window.getSelection()?.toString()) return;
+        openTraitModal(uuid);
+    });
 }
 
 /** Creates an entry such as "Pack Tactics. The creature has advantage..." */

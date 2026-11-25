@@ -265,6 +265,17 @@
     margin-top: 1rem;
 }
 
+/* Actions in full width, followed by rows of two columns. A column alone in its row takes the full width */
+.statblock-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 1.5rem;
+}
+
+.statblock-action-column-full {
+    grid-column: 1 / -1;
+}
+
 .statblock-chips {
     display: flex;
     flex-wrap: wrap;
@@ -1150,4 +1161,14 @@ label.effect-field > input::placeholder {
     align-items: center;
     gap: 0.25rem;
     font-size: 0.875rem;
+}
+
+/* Traits and actions open the trait they come from when clicked */
+.statblock-entry-link {
+    cursor: pointer;
+    border-radius: 0.25rem;
+}
+
+.statblock-entry-link:hover {
+    background-color: rgb(254 242 242);
 }
