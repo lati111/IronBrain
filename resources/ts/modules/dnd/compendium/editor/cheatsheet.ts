@@ -89,6 +89,7 @@ function renderVariables(body: HTMLElement, search: string): void {
             create('p', '', 'Variables take the value of the creature that has the trait. Write them between angle brackets in formulas and in the descriptions of traits and their actions.'),
             create('p', '', 'Formulas are worked out as a sum of numbers, variables, + - * / and brackets, so <CON>+<PROF> and CON+PROF are the same, and a formula can start with a sign, such as +<10>.'),
             create('p', '', 'Descriptions show the value next to what was written: "It has <CON+PROF> charges" becomes "It has 4 (CON+PROF) charges". Anything that is not a variable is left as typed.'),
+            create('p', '', 'A trait can add variables of its own under Variables, which only it can use. A set variable, such as the damage dice of a bite, is given a value by each creature the trait is added to. A prompt variable is asked for when the trait is used.'),
             create('p', '', 'While typing a variable, press Enter or Tab to complete the suggestion.'),
         );
         children.push(help);

@@ -1,8 +1,10 @@
 import {openModal} from "../../../../components/modal";
-import {Action, Cost, Creature, EffectNode, getTrait, newResistance, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource} from "./state";
-import {getDraft, getOpenTraits, toggleTrait} from "./sheet";
+import {toast} from "../../../../main";
+import {Action, Cost, Creature, EffectNode, getTrait, newResistance, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource, TraitVariable, TraitVariableType} from "./state";
+import {getDraft, getOpenTraits, setTraitValue, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
-import {attachAutofill, describeFormula, fillDescription, richText} from "./variables";
+import {codeFromName} from "./dcs";
+import {attachAutofill, describeFormula, fillDescription, inTrait, missingValues, richText, suggestTraitVariables} from "./variables";
 import {describeEffect, buildResistanceRow} from "./templates";
 import {create, createNumberInput, createRemoveButton, createSelect, createTextInput, formatCode, SelectOption} from "./dom";
 import {buildEffectsEditor, copyEffects, countEffects, describeEffects} from "./effects";
@@ -54,6 +56,21 @@ const PROFICIENCY_LEVELS: SelectOption[] = [
     [2, 'Expertise'],
 ];
 
+/** Whether a variable gets its value from each creature the trait is added to, or when the trait is used */
+const VARIABLE_TYPES: SelectOption[] = [
+    ['set', 'Set per creature'],
+    ['prompt', 'Asked when used'],
+];
+
+/** The pattern codes of variables follow, kept in line with the server */
+const CODE_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+const CODE_LENGTH = 32;
+
+/** A variable of a trait being edited, which remembers whether its code was typed or is still made from its name */
+interface VariableDraft extends TraitVariable {
+    typedCode: boolean,
+}
+
 /** An action of a trait being edited, which has no uuid until it is saved */
 interface ActionDraft extends Usage {
     /** What effects refer to the action by: its uuid, or a made up key until it has one */
@@ -75,6 +92,7 @@ interface TraitDraft {
     uuid: string | null,
     name: string,
     description: string,
+    variables: VariableDraft[],
     stats: {stat: string, formula: string}[],
     rolls: {roll_type: string, formula: string}[],
     proficiencies: {skill: string, level: number}[],
@@ -183,7 +201,13 @@ function buildAssignCheckbox(trait: Trait, assigned: boolean): HTMLInputElement 
     checkbox.addEventListener('click', (event) => event.stopPropagation());
     checkbox.addEventListener('change', () => {
         toggleTrait(trait.uuid);
+
+        // A trait with set variables needs values for the creature, which are filled in on its preview
+        const creature = getDraft(state.selected);
+        const needsValues = creature !== null && checkbox.checked && missingValues(trait, creature).length > 0;
+        if (needsValues && editing === null) selected = trait.uuid;
         renderTraitModal();
+        if (needsValues) document.querySelector<HTMLInputElement>('#trait-detail .trait-value')?.focus();
     });
     return checkbox;
 }
@@ -212,6 +236,7 @@ function renderDetail(): void {
         detail.replaceChildren(buildEditor(editing));
         return;
     }
+    suggestTraitVariables([]);
 
     const trait = selected === null ? null : getTrait(selected);
     if (trait === null) {
@@ -220,7 +245,15 @@ function renderDetail(): void {
         return;
     }
 
+    // The creature saves while its values are typed, and the update that follows would otherwise take the focus away
+    const active = document.activeElement;
+    const typing = active instanceof HTMLInputElement && active.classList.contains('trait-value') ? active : null;
     detail.replaceChildren(...buildPreview(trait));
+    if (typing === null) return;
+
+    const field = detail.querySelector<HTMLInputElement>(`.trait-value[data-code="${typing.dataset.code}"]`);
+    field?.focus();
+    field?.setSelectionRange(typing.selectionStart, typing.selectionEnd);
 }
 
 /** What a trait grants. With a creature open, variables show the values they have for it, otherwise they're as written */
@@ -241,6 +274,57 @@ function buildPreview(trait: Trait): HTMLElement[] {
     if (creature !== null) {
         children.push(create('p', 'text-sm text-gray-500', `Values are those of ${creature.name}`));
     }
+
+    // What the trait grants is read out again as values are typed, while the fields they are typed in stay
+    const grants = create('div');
+    const renderGrants = () => grants.replaceChildren(...buildGrantsPreview(trait, inTrait(getDraft(state.selected), trait.uuid)));
+    if (trait.variables.length > 0) {
+        children.push(create('h4', 'template-heading', 'Variables'));
+        children.push(...trait.variables.map((variable) => buildVariablePreview(trait, variable, creature, renderGrants)));
+    }
+    renderGrants();
+    children.push(grants);
+
+    if (!trait.description && trait.variables.length === 0 && grants.childElementCount === 0) {
+        children.push(create('p', 'text-gray-400 mt-2', 'This trait does not grant anything yet.'));
+    }
+    return children;
+}
+
+/**
+ * A variable of a trait. With a creature open that has the trait, a set variable can be given its value for the
+ * creature
+ */
+function buildVariablePreview(trait: Trait, variable: TraitVariable, creature: Creature | null,
+                              onInput: () => void): HTMLElement {
+    const row = create('div', 'template-resistance');
+    row.append(create('span', '', variable.name), create('code', 'text-sm text-gray-500', variable.code));
+
+    if (variable.type === 'prompt') {
+        row.appendChild(create('span', 'text-sm text-gray-500 ml-auto', 'asked for when used'));
+        return row;
+    }
+    if (creature === null || !creature.traits.includes(trait.uuid)) {
+        row.appendChild(create('span', 'text-sm text-gray-500 ml-auto', 'set per creature'));
+        return row;
+    }
+
+    const value = createTextInput(creature.trait_values[trait.uuid]?.[variable.code] ?? '', '1d8', (text) => {
+        setTraitValue(trait.uuid, variable.code, text);
+        onInput();
+    });
+    value.classList.add('trait-value', 'ml-auto');
+    value.title = `What ${variable.code} stands for on ${creature.name}`;
+    value.dataset.dusk = 'trait-value';
+    value.dataset.code = variable.code;
+    attachAutofill(value, true);
+    row.appendChild(value);
+    return row;
+}
+
+/** The description of a trait, what it grants and its actions, with the values a creature gives them */
+function buildGrantsPreview(trait: Trait, creature: Creature | null): HTMLElement[] {
+    const children: HTMLElement[] = [];
     if (trait.description) {
         const description = create('p', 'whitespace-pre-line mt-2');
         description.append(...richText(fillDescription(trait.description, creature)));
@@ -261,10 +345,6 @@ function buildPreview(trait: Trait): HTMLElement[] {
     if (trait.actions.length > 0) {
         children.push(create('h4', 'template-heading', 'Actions'));
         children.push(...trait.actions.map((action) => buildActionPreview(action, creature)));
-    }
-
-    if (!trait.description && grants.length === 0 && trait.actions.length === 0) {
-        children.push(create('p', 'text-gray-400 mt-2', 'This trait does not grant anything yet.'));
     }
     return children;
 }
@@ -326,6 +406,7 @@ function toDraft(trait: Trait): TraitDraft {
         uuid: trait.uuid,
         name: trait.name,
         description: trait.description ?? '',
+        variables: trait.variables.map((variable) => ({...variable, typedCode: variable.code !== codeFromName(variable.name)})),
         stats: trait.stats.map((stat) => ({...stat})),
         rolls: trait.rolls.map((roll) => ({...roll})),
         proficiencies: trait.proficiencies.map((proficiency) => ({...proficiency})),
@@ -372,8 +453,8 @@ export function startNewTrait(): void {
 
     selected = null;
     startEdit({
-        uuid: null, name: '', description: '', stats: [], rolls: [], proficiencies: [], resources: [], actions: [],
-        resistances: [],
+        uuid: null, name: '', description: '', variables: [], stats: [], rolls: [], proficiencies: [], resources: [],
+        actions: [], resistances: [],
     });
     renderTraitList();
     document.querySelector<HTMLInputElement>('#trait-detail input[name="name"]')?.focus();
@@ -395,6 +476,7 @@ function buildEditor(draft: TraitDraft): HTMLElement {
     const name = createTextInput(draft.name, 'Trait name', (value) => draft.name = value, 64);
     name.name = 'name';
 
+    suggestTraitVariables(draft.variables);
     const sections = buildSections(draft);
     form.append(
         buildEditorHeading(draft),
@@ -449,6 +531,9 @@ function buildDescriptionInput(value: string, rows: number, onInput: (value: str
 
 function buildSections(draft: TraitDraft): FormSection[] {
     return [
+        buildSection('Variables', draft.variables, '+ Variable',
+            (): VariableDraft => ({type: 'set', name: '', code: '', typedCode: false}),
+            buildVariableRow),
         buildSection('Resistances', draft.resistances, '+ Resistance',
             () => newResistance(state.elements[0]),
             buildResistanceRow),
@@ -558,6 +643,36 @@ function buildFormulaRow<T extends {formula: string}>(item: T, field: keyof T & 
 
     const row = create('div', 'template-resistance');
     row.append(code, formula, createRemoveButton(remove));
+    return row;
+}
+
+/**
+ * A variable of the trait: whether it is set per creature or asked for when used, what it is for and the code formulas
+ * use it by, which follows the name until it is typed itself
+ */
+function buildVariableRow(variable: VariableDraft, remove: () => void): HTMLElement {
+    const type = createSelect(VARIABLE_TYPES, variable.type);
+    type.title = 'Set by each creature the trait is added to, or asked for each time the trait is used';
+    type.addEventListener('change', () => variable.type = type.value as TraitVariableType);
+
+    const code = createTextInput(variable.code, 'BITE_DAMAGE', () => {
+        const caret = code.selectionStart;
+        code.value = code.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+        code.setSelectionRange(caret, caret);
+        variable.code = code.value;
+        variable.typedCode = code.value !== '';
+    }, CODE_LENGTH);
+    code.title = 'The variable formulas use it by';
+
+    const name = createTextInput(variable.name, 'Bite damage', (value) => {
+        variable.name = value;
+        if (!variable.typedCode) variable.code = code.value = codeFromName(value);
+    }, 64);
+    name.title = 'What the variable is for';
+
+    const row = create('div', 'template-resistance');
+    row.dataset.dusk = 'trait-variable';
+    row.append(type, name, code, createRemoveButton(remove));
     return row;
 }
 
@@ -782,7 +897,7 @@ function buildEffectsFold(action: ActionDraft, draft: TraitDraft): HTMLElement {
         title.textContent = count === 0 ? 'Effects' : `Effects (${count})`;
         text.replaceChildren(...richText(count === 0
             ? 'none yet'
-            : describeEffects(action.effects, getDraft(state.selected), draft.actions)));
+            : describeEffects(action.effects, inTrait(getDraft(state.selected), draft.uuid), draft.actions)));
     };
     for (const event of ['input', 'change', 'effectschange']) {
         fold.addEventListener(event, refresh);
@@ -791,12 +906,36 @@ function buildEffectsFold(action: ActionDraft, draft: TraitDraft): HTMLElement {
     return fold;
 }
 
+/** Checks the variables of a trait being edited, returning what is wrong with them or null when nothing is */
+function validateVariables(variables: VariableDraft[]): string | null {
+    const builtIn = new Set(state.variables.flatMap((variable) => variable.names));
+    const seen = new Set<string>();
+
+    for (const variable of variables) {
+        const label = variable.name.trim() || 'A variable';
+        if (variable.name.trim() === '') return 'Every variable needs a name';
+        if (!CODE_PATTERN.test(variable.code)) {
+            return `The code of ${label} must start with a letter, and only have letters, digits and underscores`;
+        }
+        if (builtIn.has(variable.code)) return `${variable.code} is already a variable, so ${label} needs another code`;
+        if (seen.has(variable.code)) return `Two variables share the code ${variable.code}`;
+        seen.add(variable.code);
+    }
+    return null;
+}
+
 async function saveTrait(): Promise<void> {
     if (editing === null) return;
 
     const draft = editing;
     const name = draft.name.trim();
     if (name === '') return;
+
+    const error = validateVariables(draft.variables);
+    if (error !== null) {
+        toast(error);
+        return;
+    }
 
     // Checked before saving, as the trait's own resources are known once it is saved
     const known = knownResources();
@@ -807,6 +946,7 @@ async function saveTrait(): Promise<void> {
     const data = await postCompendium(url, JSON.stringify({
         name,
         description: draft.description,
+        variables: draft.variables.map(({type, name, code}) => ({type, name, code})),
         stats: draft.stats,
         rolls: draft.rolls,
         proficiencies: draft.proficiencies,

@@ -1,5 +1,5 @@
 import {Action, Creature, getTrait, state, TraitResource} from "./state";
-import {describeFormula} from "./variables";
+import {describeFormula, fillValues, inTrait} from "./variables";
 
 /**
  * The resources of creatures, such as ki points or spell slots. A creature has a resource when one of its traits gives
@@ -62,18 +62,21 @@ export function creatureResources(creature: Creature): Map<string, CreatureResou
     for (const uuid of creature.traits) {
         const trait = getTrait(uuid);
         if (trait === null) continue;
+        // The caps are added up with those of other traits, so the values of this trait are filled in first
+        const scoped = inTrait(creature, uuid)!;
 
         for (const resource of trait.resources) {
             const code = codeOfResource(resource);
+            const formula = fillValues(resource.cap_formula, scoped);
             if (resource.increase) {
-                increases.push({code, formula: resource.cap_formula, source: trait.name});
+                increases.push({code, formula, source: trait.name});
                 continue;
             }
 
             if (!resources.has(code)) {
                 resources.set(code, {code, name: resource.name, recharge_interval: resource.recharge_interval, parts: []});
             }
-            resources.get(code)!.parts.push({formula: resource.cap_formula, source: trait.name, increase: false});
+            resources.get(code)!.parts.push({formula, source: trait.name, increase: false});
         }
     }
 

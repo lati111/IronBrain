@@ -1,9 +1,10 @@
 /**
  * Variables in the formulas and descriptions of traits, written between angle brackets such as <CON+PROF>. They take
- * the value of the creature that has the trait, and the variables that exist are listed by the server
+ * the value of the creature that has the trait, and the variables that exist are listed by the server. A trait can
+ * have variables of its own as well, whose values are set by the creature or asked for when the trait is used
  */
 
-import {Creature, state, Variable} from "./state";
+import {Creature, getTrait, state, Trait, TraitVariable, Variable} from "./state";
 import {create} from "./dom";
 
 const ABILITY_BASE = 10;
@@ -139,6 +140,43 @@ function format(value: number): string {
     return String(Math.round(value * 100) / 100);
 }
 
+//| Trait variables
+
+/**
+ * Gets a creature as one of its traits sees it, which fills in the set variables of the trait with the values the
+ * creature gives them
+ */
+export function inTrait(creature: Creature | null, uuid: string | null): Creature | null {
+    const trait = uuid === null ? null : getTrait(uuid);
+    if (creature === null || trait === null) return creature;
+
+    const values = creature.trait_values?.[trait.uuid] ?? {};
+    const scope = Object.fromEntries(trait.variables
+        .filter((variable) => variable.type === 'set' && (values[variable.code] ?? '').trim() !== '')
+        .map((variable) => [variable.code, values[variable.code].trim()]));
+    return {...creature, scope};
+}
+
+/** Gets the set variables of a trait that a creature with it hasn't given a value yet */
+export function missingValues(trait: Trait, creature: Creature): TraitVariable[] {
+    const values = creature.trait_values?.[trait.uuid] ?? {};
+    return trait.variables.filter((variable) => variable.type === 'set' && (values[variable.code] ?? '').trim() === '');
+}
+
+/**
+ * Puts the values of the set variables of a trait in place of the variables, so BITE_DAMAGE+STR becomes 1d8+STR. A
+ * value of more than one term is bracketed, so it is worked out as a whole
+ */
+export function fillValues(formula: string, creature: Creature): string {
+    const scope = creature.scope ?? {};
+    // A word after a digit is a die, such as the d6 in 2d6, rather than a variable
+    return formula.replace(/(?<![A-Za-z0-9_])[A-Za-z_][A-Za-z_0-9]*/g, (word) => {
+        const value = scope[word.toUpperCase()];
+        if (value === undefined) return word;
+        return /^[-+]?[^-+*/]*$/.test(value) ? value : `(${value})`;
+    });
+}
+
 //| Calculated values
 
 /**
@@ -184,8 +222,10 @@ export function fillDescription(text: string, creature: Creature | null): string
         const named = findVariable(expression.trim());
         if (named?.kind === 'text') return String(creature[named.field as keyof Creature] ?? '');
 
-        const value = evaluate(expression, creature);
-        if (value === null) return token;
+        // A value that can't be worked out, such as a die, is still filled in
+        const filled = fillValues(expression, creature).trim();
+        const value = evaluate(filled, creature);
+        if (value === null) return filled === expression.trim() ? token : calculated(filled, expression.trim());
 
         const plain = /^\s*\d+(\.\d+)?\s*$/.test(expression);
         return plain ? format(value) : calculated(format(value), expression.trim());
@@ -197,8 +237,11 @@ export function describeFormula(formula: string, creature: Creature | null): str
     const written = formula.replace(/[<>]/g, '').trim();
     if (creature === null) return formula;
 
-    const value = evaluate(formula, creature);
-    if (value === null || /^[-+]?\s*\d+(\.\d+)?$/.test(written)) return written;
+    // A value that can't be worked out, such as a die, is still filled in
+    const filled = fillValues(written, creature);
+    const value = evaluate(filled, creature);
+    if (value === null) return filled === written ? written : calculated(filled, written);
+    if (/^[-+]?\s*\d+(\.\d+)?$/.test(written)) return written;
 
     // A formula that starts with a plus adds something, which the sign shows
     const sign = written.startsWith('+') && value >= 0 ? '+' : '';
@@ -227,6 +270,14 @@ export function knownDcs(): {name: string, description: string}[] {
         const more = descriptions.length > 2 ? ', ...' : '';
         return {name, description: `DC: ${descriptions.slice(0, 2).join(', ')}${more}`};
     });
+}
+
+/** The variables of the trait being edited, which only its own formulas and descriptions can use */
+let traitVariables: TraitVariable[] = [];
+
+/** Suggests the variables of the trait being edited as well, which are kept up as they are edited */
+export function suggestTraitVariables(variables: TraitVariable[]): void {
+    traitVariables = variables;
 }
 
 /** What is being typed as a variable ahead of the caret: the fragment of the name, and where it starts */
@@ -286,6 +337,9 @@ export function attachAutofill(field: HTMLInputElement | HTMLTextAreaElement, fo
 
         const fragment = typed[1].toUpperCase();
         const names = [
+            ...traitVariables
+                .filter((variable) => variable.code !== '')
+                .map((variable) => ({name: variable.code, description: `${variable.type === 'set' ? 'Set' : 'Prompt'}: ${variable.name}`})),
             ...state.variables.flatMap((variable) => variable.names.map((name) => ({name, description: variable.description}))),
             ...knownDcs(),
         ];

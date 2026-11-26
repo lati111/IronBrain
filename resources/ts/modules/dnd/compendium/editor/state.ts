@@ -156,10 +156,26 @@ export interface TraitResource {
     increase: boolean,
 }
 
+/**
+ * Whether a variable of a trait is given a value by each creature the trait is added to, such as the damage dice of a
+ * bite, or asked for each time the trait is used
+ */
+export type TraitVariableType = 'set' | 'prompt';
+
+/** A variable of a trait, which the formulas and descriptions of the trait can use by its code */
+export interface TraitVariable {
+    type: TraitVariableType,
+    /** Such as "Bite damage" */
+    name: string,
+    /** Such as BITE_DAMAGE */
+    code: string,
+}
+
 export interface Trait {
     uuid: string,
     name: string,
     description: string | null,
+    variables: TraitVariable[],
     stats: {stat: string, formula: string}[],
     rolls: {roll_type: string, formula: string}[],
     /** 0.5 for half proficient, 1 for proficient and 2 for expertise */
@@ -202,8 +218,15 @@ export interface Creature {
     templates: string[],
     /** The uuids of its traits */
     traits: string[],
+    /** The values it gives the set variables of its traits, by the uuid of the trait and then the code of the variable */
+    trait_values: Record<string, Record<string, string>>,
     /** In the order they are listed */
     dcs: Dc[],
+    /**
+     * The values of the set variables of the trait that is being read out, which only a creature as its trait sees it
+     * has, by their code
+     */
+    scope?: Record<string, string>,
 }
 
 /** A DC of a creature, such as the DC of its wizard spells, which formulas use as a variable by its code */

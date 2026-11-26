@@ -106,6 +106,27 @@ class CompendiumTrait extends DndCompendiumModel
     }
 
     /**
+     * Add a variable to the trait, which its formulas and descriptions can use by its code
+     * @param string $type Whether it is set for each creature or asked for when the trait is used
+     * @param string $name What the variable is for, such as "Bite damage"
+     * @param string $code The variable formulas use it by, such as BITE_DAMAGE
+     * @param int $position The order of the variable among the variables of the trait
+     * @return TraitVariable The created variable
+     */
+    public function addVariable(string $type, string $name, string $code, int $position): TraitVariable
+    {
+        $variable = new TraitVariable();
+        $variable->trait_uuid = $this->uuid;
+        $variable->type = $type;
+        $variable->name = $name;
+        $variable->code = $code;
+        $variable->position = $position;
+        $variable->save();
+
+        return $variable;
+    }
+
+    /**
      * Add a resistance modifier to the trait
      * @param ResistanceModifier $resistanceModifier The resistance modifier to add
      * @return ResistanceModifierTrait The created link table

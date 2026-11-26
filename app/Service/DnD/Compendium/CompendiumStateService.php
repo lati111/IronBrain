@@ -18,6 +18,7 @@ use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
 use App\Models\DnD\Compendium\Traits\ResourceTrait;
 use App\Models\DnD\Compendium\Traits\RollModifierTrait;
 use App\Models\DnD\Compendium\Traits\StatTrait;
+use App\Models\DnD\Compendium\Traits\TraitVariable;
 use Illuminate\Support\Collection;
 
 /**
@@ -46,13 +47,14 @@ class CompendiumStateService
     //| Creatures
 
     /**
-     * Gets every creature with its base stats and the codes and uuids of its creature templates and traits
+     * Gets every creature with its base stats, the codes and uuids of its creature templates and traits, and the values
+     * it gives the set variables of its traits
      * @return array[] The creatures, by name
      */
     private function getCreatures(): array
     {
         $templates = StatblockCreatureTemplate::all()->groupBy('statblock_uuid');
-        $traits = StatblockTrait::all()->groupBy('statblock_uuid');
+        $traits = StatblockTrait::with('Values')->get()->groupBy('statblock_uuid');
         $dcs = StatblockDc::orderBy('position')->get()->groupBy('statblock_uuid');
 
         return Statblock::orderBy('name')->get()
@@ -79,6 +81,12 @@ class CompendiumStateService
 
                 $creature['templates'] = $templates->get($statblock->uuid, collect())->pluck('creature_template')->values()->all();
                 $creature['traits'] = $traits->get($statblock->uuid, collect())->pluck('trait_uuid')->values()->all();
+                // An object even when empty, so the page can fill in values by the uuid of the trait
+                $creature['trait_values'] = (object) $traits->get($statblock->uuid, collect())
+                    ->mapWithKeys(fn (StatblockTrait $link) => [
+                        $link->trait_uuid => (object) $link->Values->pluck('value', 'code')->all(),
+                    ])
+                    ->all();
                 $creature['dcs'] = $dcs->get($statblock->uuid, collect())
                     ->map(fn (StatblockDc $dc) => ['name' => $dc->name, 'code' => $dc->code, 'formula' => $dc->formula])
                     ->values()->all();
@@ -112,11 +120,12 @@ class CompendiumStateService
     //| Traits
 
     /**
-     * Gets every trait with everything it grants
+     * Gets every trait with its variables and everything it grants
      * @return array[] The traits, by name
      */
     private function getTraits(): array
     {
+        $variables = TraitVariable::orderBy('position')->get()->groupBy('trait_uuid');
         $stats = StatTrait::all()->groupBy('trait_uuid');
         $rolls = RollModifierTrait::all()->groupBy('trait_uuid');
         $proficiencies = ProficiencyTrait::all()->groupBy('trait_uuid');
@@ -132,6 +141,13 @@ class CompendiumStateService
                 'uuid' => $trait->uuid,
                 'name' => $trait->name,
                 'description' => $trait->description,
+                'variables' => $variables->get($trait->uuid, collect())
+                    ->map(fn (TraitVariable $variable) => [
+                        'type' => $variable->type,
+                        'name' => $variable->name,
+                        'code' => $variable->code,
+                    ])
+                    ->values()->all(),
                 'stats' => $stats->get($trait->uuid, collect())
                     ->map(fn (StatTrait $stat) => ['stat' => $stat->stat, 'formula' => $stat->formula])
                     ->values()->all(),

@@ -5,7 +5,7 @@
 
 import {Action, Creature, getTemplate, getTrait, Resistance} from "./state";
 import {create, formatCode} from "./dom";
-import {describeFormula, fillDescription, richText} from "./variables";
+import {describeFormula, fillDescription, inTrait, missingValues, richText} from "./variables";
 import {describeEffects} from "./effects";
 import {capFormula, creatureResources, describeCosts, missingResources} from "./resources";
 import {describeTrigger} from "./triggers";
@@ -170,18 +170,19 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         const trait = getTrait(uuid);
         if (trait === null) continue;
         const source = trait.name;
+        const scoped = inTrait(creature, uuid);
 
         if (trait.description) {
-            traits.push({uuid, name: trait.name, description: fillDescription(trait.description, creature)});
+            traits.push({uuid, name: trait.name, description: fillDescription(trait.description, scoped)});
         }
         for (const {skill, level} of trait.proficiencies) {
             proficiencies.push({text: `${formatCode(skill)} (${describeProficiency(level)})`, source});
         }
         for (const {stat, formula} of trait.stats) {
-            modifiers.push({text: `${formatCode(stat)} ${describeFormula(formula, creature)}`, source});
+            modifiers.push({text: `${formatCode(stat)} ${describeFormula(formula, scoped)}`, source});
         }
         for (const {roll_type, formula} of trait.rolls) {
-            modifiers.push({text: `${formatCode(roll_type)} rolls ${describeFormula(formula, creature)}`, source});
+            modifiers.push({text: `${formatCode(roll_type)} rolls ${describeFormula(formula, scoped)}`, source});
         }
         actions.push(...trait.actions.map((action) => ({action, source, uuid})));
     }
@@ -210,6 +211,7 @@ export function renderFeatures(container: HTMLElement, creature: Creature): void
         for (const trait of traits) {
             const entry = createEntry(trait.name, trait.description);
             linkToTrait(entry, trait.uuid);
+            markMissingValues(entry, trait.uuid, creature);
             container.appendChild(entry);
         }
     }
@@ -247,22 +249,24 @@ function createActionGrid(actions: GrantedAction[], creature: Creature): HTMLEle
 }
 
 function createActionEntry({action, source, uuid}: GrantedAction, creature: Creature): HTMLElement {
-    const costs = describeCosts(action, creature);
-    const notes = [describeLegendaryCost(action), describeUsage(action, creature), costs === '' ? '' : `costs ${costs}`]
+    const scoped = inTrait(creature, uuid);
+    const costs = describeCosts(action, scoped);
+    const notes = [describeLegendaryCost(action), describeUsage(action, scoped), costs === '' ? '' : `costs ${costs}`]
         .filter((note) => note !== '');
     const name = notes.length === 0 ? action.name : `${action.name} (${notes.join(', ')})`;
 
     // A written description says it all, so what is read out from the trigger and effects is only shown without one.
     // A reaction says what triggers it first, as a statblock does
-    let description = fillDescription(action.description ?? '', creature).trim();
+    let description = fillDescription(action.description ?? '', scoped).trim();
     if (description === '') {
         const trigger = action.type === REACTION && action.trigger ? describeTrigger(action.trigger) : '';
-        description = [trigger, describeEffects(action.effects, creature)].filter((text) => text !== '').join(' ');
+        description = [trigger, describeEffects(action.effects, scoped)].filter((text) => text !== '').join(' ');
     }
 
     const entry = createEntry(name, description);
     entry.title = `From ${source}`;
     linkToTrait(entry, uuid);
+    markMissingValues(entry, uuid, creature);
 
     const missing = missingResources(action, creature);
     if (missing.length > 0) {
@@ -281,6 +285,15 @@ function createActionEntry({action, source, uuid}: GrantedAction, creature: Crea
 function markUnusable(entry: HTMLElement, reason: string): void {
     entry.classList.add('statblock-entry-unusable');
     entry.appendChild(create('span', 'statblock-entry-missing', reason));
+}
+
+/** Points out the set variables of the trait an entry comes from that the creature hasn't given a value yet */
+function markMissingValues(entry: HTMLElement, uuid: string, creature: Creature): void {
+    const trait = getTrait(uuid);
+    const missing = trait === null ? [] : missingValues(trait, creature).map((variable) => variable.name);
+    if (missing.length === 0) return;
+
+    entry.appendChild(create('span', 'statblock-entry-missing', ` Needs a value for ${missing.join(' and ')}.`));
 }
 
 //| Elements

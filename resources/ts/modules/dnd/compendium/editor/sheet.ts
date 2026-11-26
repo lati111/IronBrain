@@ -185,6 +185,15 @@ export function toggleTrait(uuid: string): void {
     refreshActiveRow();
 }
 
+/** Gives a set variable of one of the open creature's traits a value */
+export function setTraitValue(uuid: string, code: string, value: string): void {
+    if (draft === null) return;
+
+    draft.trait_values = {...draft.trait_values, [uuid]: {...draft.trait_values[uuid], [code]: value}};
+    markChanged();
+    renderGranted();
+}
+
 /** Gets the codes of the templates of the open creature as they are being edited, or null when none is open */
 export function getOpenTemplates(): string[] | null {
     return draft?.templates ?? null;

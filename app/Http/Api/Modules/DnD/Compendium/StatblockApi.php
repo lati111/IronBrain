@@ -56,8 +56,8 @@ class StatblockApi extends AbstractCompendiumApi
     }
 
     /**
-     * Updates a creature along with its creature templates, traits and DCs. Every field is required, as the page always
-     * sends the creature whole
+     * Updates a creature along with its creature templates, traits, the values it gives their set variables and its DCs.
+     * Every field is required, as the page always sends the creature whole
      * @param Request $request The request parameters as given by Laravel
      * @param string $statblock_uuid The uuid of the creature
      * @return JsonResponse The updated compendium state in JSON format
@@ -82,6 +82,10 @@ class StatblockApi extends AbstractCompendiumApi
             'dcs.*.code' => ['required', 'string', 'max:' . StatblockDc::CODE_LENGTH, 'regex:' . StatblockDc::CODE_PATTERN, 'distinct',
                 Rule::notIn(array_merge(...array_column(Variables::all(), 'names')))],
             'dcs.*.formula' => 'required|string|max:255',
+            // The values the creature gives the set variables of its traits, by the uuid of the trait and then the code
+            'trait_values' => 'nullable|array',
+            'trait_values.*' => 'array',
+            'trait_values.*.*' => 'nullable|string|max:255',
         ];
         foreach (array_keys(Statblock::ABILITIES) as $column) {
             $rules[$column] = 'required|integer|min:0|max:100';
@@ -129,6 +133,7 @@ class StatblockApi extends AbstractCompendiumApi
 
             $statblock->syncCreatureTemplates($request->input('templates', []));
             $statblock->syncTraits($request->input('traits', []));
+            $statblock->syncTraitValues($request->input('trait_values') ?? []);
             $statblock->syncDcs($request->input('dcs', []));
         });
 

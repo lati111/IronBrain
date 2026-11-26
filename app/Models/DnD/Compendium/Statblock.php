@@ -10,6 +10,7 @@ use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
 use App\Models\DnD\Compendium\Traits\ResourceTrait;
 use App\Models\DnD\Compendium\Traits\RollModifierTrait;
 use App\Models\DnD\Compendium\Traits\StatTrait;
+use App\Models\DnD\Compendium\Traits\TraitVariable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -203,6 +204,34 @@ class Statblock extends DndCompendiumModel
             $link->statblock_uuid = $this->uuid;
             $link->trait_uuid = $uuid;
             $link->save();
+        }
+    }
+
+    /**
+     * Makes the values this statblock gives the set variables of its traits match the given ones. Values for traits it
+     * doesn't have or variables the trait doesn't set are left out, as are empty values
+     * @param array<string, array<string, string|null>> $values The values by the uuid of the trait and then the code of the variable
+     */
+    public function syncTraitValues(array $values): void
+    {
+        foreach ($this->Traits()->get() as $link) {
+            $link->Values()->delete();
+
+            $codes = TraitVariable::where('trait_uuid', $link->trait_uuid)
+                ->where('type', TraitVariable::TYPE_SET)
+                ->pluck('code')
+                ->all();
+            foreach ($values[$link->trait_uuid] ?? [] as $code => $text) {
+                if (!in_array($code, $codes, true) || trim((string) $text) === '') {
+                    continue;
+                }
+
+                $value = new StatblockTraitValue();
+                $value->statblock_trait_uuid = $link->uuid;
+                $value->code = (string) $code;
+                $value->value = trim((string) $text);
+                $value->save();
+            }
         }
     }
 

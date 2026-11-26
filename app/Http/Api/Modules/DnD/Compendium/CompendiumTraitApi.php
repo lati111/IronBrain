@@ -4,10 +4,12 @@ namespace App\Http\Api\Modules\DnD\Compendium;
 use App\Enum\DnD\Compendium\Conditions;
 use App\Enum\DnD\Compendium\Elements;
 use App\Enum\DnD\Compendium\ReactionTriggers;
+use App\Enum\DnD\Compendium\Variables;
 use App\Models\DnD\Compendium\Action;
 use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\ReactionTrigger;
 use App\Models\DnD\Compendium\Resource;
+use App\Models\DnD\Compendium\StatblockDc;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
 use App\Models\DnD\Compendium\Traits\ProficiencyTrait;
@@ -15,6 +17,7 @@ use App\Models\DnD\Compendium\Traits\ResistanceModifierTrait;
 use App\Models\DnD\Compendium\Traits\ResourceTrait;
 use App\Models\DnD\Compendium\Traits\RollModifierTrait;
 use App\Models\DnD\Compendium\Traits\StatTrait;
+use App\Models\DnD\Compendium\Traits\TraitVariable;
 use App\Service\DnD\Compendium\ActionEffectService;
 use App\Service\DnD\Compendium\CompendiumStateService;
 use Illuminate\Http\JsonResponse;
@@ -26,7 +29,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The traits of the compendium, which give the creatures that have them proficiencies, modifiers, resources, actions and
- * resistances
+ * resistances, along with variables of their own for their formulas to use
  */
 class CompendiumTraitApi extends AbstractCompendiumApi
 {
@@ -73,6 +76,12 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         $error = $this->validateRequest($request, [
             'name' => 'required|string|max:64',
             'description' => 'nullable|string|max:5000',
+            'variables' => 'present|array|max:50',
+            'variables.*.type' => ['required', 'string', Rule::in(TraitVariable::TYPES)],
+            'variables.*.name' => 'required|string|max:64',
+            // A variable can't take the name of one every trait has, as formulas would no longer know which is meant
+            'variables.*.code' => ['required', 'string', 'max:' . StatblockDc::CODE_LENGTH, 'regex:' . StatblockDc::CODE_PATTERN, 'distinct',
+                Rule::notIn(array_merge(...array_column(Variables::all(), 'names')))],
             'stats' => 'present|array|max:50',
             'stats.*.stat' => 'required|string|max:64',
             'stats.*.formula' => 'required|string|max:255',
@@ -194,6 +203,11 @@ class CompendiumTraitApi extends AbstractCompendiumApi
      */
     private function replaceLinks(CompendiumTrait $trait, Request $request): void
     {
+        TraitVariable::where('trait_uuid', $trait->uuid)->delete();
+        foreach (array_values($request->input('variables')) as $position => $variable) {
+            $trait->addVariable($variable['type'], trim($variable['name']), $variable['code'], $position);
+        }
+
         StatTrait::where('trait_uuid', $trait->uuid)->delete();
         foreach ($request->input('stats') as $stat) {
             $trait->addStatModifier($this->makeCode($stat['stat']), trim($stat['formula']));
