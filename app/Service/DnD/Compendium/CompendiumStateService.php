@@ -141,6 +141,7 @@ class CompendiumStateService
                 'uuid' => $trait->uuid,
                 'name' => $trait->name,
                 'description' => $trait->description,
+                'statblock_uuid' => $trait->statblock_uuid,
                 'variables' => $variables->get($trait->uuid, collect())
                     ->map(fn (TraitVariable $variable) => [
                         'type' => $variable->type,

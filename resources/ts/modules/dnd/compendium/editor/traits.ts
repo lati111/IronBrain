@@ -1,6 +1,6 @@
 import {openModal} from "../../../../components/modal";
 import {toast} from "../../../../main";
-import {Action, Cost, Creature, EffectNode, getTrait, newResistance, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource, TraitVariable, TraitVariableType} from "./state";
+import {Action, Cost, Creature, EffectNode, getCreature, getTrait, isListed, newResistance, postCompendium, ReactionTrigger, Resistance, state, Trait, TraitResource, TraitVariable, TraitVariableType} from "./state";
 import {getDraft, getOpenTraits, setTraitValue, toggleTrait} from "./sheet";
 import {openCheatsheet} from "./cheatsheet";
 import {codeFromName} from "./dcs";
@@ -92,6 +92,8 @@ interface TraitDraft {
     uuid: string | null,
     name: string,
     description: string,
+    /** Whether a new trait is made unique to the open creature, which can't be changed once it is saved */
+    unique: boolean,
     variables: VariableDraft[],
     stats: {stat: string, formula: string}[],
     rolls: {roll_type: string, formula: string}[],
@@ -165,7 +167,8 @@ export function renderTraitList(): void {
     const search = getSearch().value.trim().toLowerCase();
     const open = getOpenTraits();
     const isAssigned = (uuid: string) => open?.includes(uuid) ?? false;
-    const matches = state.compendium.traits
+    const listed = state.compendium.traits.filter(isListed);
+    const matches = listed
         .filter((trait) => trait.name.toLowerCase().includes(search))
         .sort((a, b) => Number(isAssigned(b.uuid)) - Number(isAssigned(a.uuid)) || a.name.localeCompare(b.name));
     const list = document.getElementById('trait-list')!;
@@ -187,7 +190,7 @@ export function renderTraitList(): void {
     }));
 
     if (matches.length === 0) {
-        const text = state.compendium.traits.length === 0 ? 'No traits yet' : 'No traits match';
+        const text = listed.length === 0 ? 'No traits yet' : 'No traits match';
         list.appendChild(create('li', 'template-none', text));
     }
 }
@@ -265,10 +268,9 @@ function buildPreview(trait: Trait): HTMLElement[] {
     header.append(create('h3', 'text-xl font-semibold truncate', trait.name), edit);
 
     const users = state.compendium.creatures.filter((creature) => creature.traits.includes(trait.uuid)).length;
-    const children: HTMLElement[] = [
-        header,
-        create('p', 'text-sm text-gray-500', `Used by ${users} ${users === 1 ? 'creature' : 'creatures'}`),
-    ];
+    const owner = trait.statblock_uuid === null ? null : getCreature(trait.statblock_uuid);
+    const usage = owner !== null ? `Unique to ${owner.name}` : `Used by ${users} ${users === 1 ? 'creature' : 'creatures'}`;
+    const children: HTMLElement[] = [header, create('p', 'text-sm text-gray-500', usage)];
 
     const creature = getDraft(state.selected);
     if (creature !== null) {
@@ -406,6 +408,7 @@ function toDraft(trait: Trait): TraitDraft {
         uuid: trait.uuid,
         name: trait.name,
         description: trait.description ?? '',
+        unique: trait.statblock_uuid !== null,
         variables: trait.variables.map((variable) => ({...variable, typedCode: variable.code !== codeFromName(variable.name)})),
         stats: trait.stats.map((stat) => ({...stat})),
         rolls: trait.rolls.map((roll) => ({...roll})),
@@ -453,8 +456,8 @@ export function startNewTrait(): void {
 
     selected = null;
     startEdit({
-        uuid: null, name: '', description: '', variables: [], stats: [], rolls: [], proficiencies: [], resources: [],
-        actions: [], resistances: [],
+        uuid: null, name: '', description: '', unique: false, variables: [], stats: [], rolls: [], proficiencies: [],
+        resources: [], actions: [], resistances: [],
     });
     renderTraitList();
     document.querySelector<HTMLInputElement>('#trait-detail input[name="name"]')?.focus();
@@ -478,9 +481,11 @@ function buildEditor(draft: TraitDraft): HTMLElement {
 
     suggestTraitVariables(draft.variables);
     const sections = buildSections(draft);
+    const creature = getDraft(state.selected);
     form.append(
         buildEditorHeading(draft),
         name,
+        ...(draft.uuid === null && creature !== null ? [buildUniqueCheckbox(draft, creature)] : []),
         buildDescriptionInput(draft.description, 3, (value) => draft.description = value),
         buildSectionPicker(form, sections),
         ...sections.map((section) => section.element),
@@ -498,6 +503,20 @@ function buildEditorHeading(draft: TraitDraft): HTMLElement {
     const heading = create('div', 'flex items-center gap-2');
     heading.append(create('h3', 'text-xl font-semibold', draft.uuid === null ? 'New trait' : 'Edit trait'), cheatsheet);
     return heading;
+}
+
+/** The checkbox that makes a new trait unique to the open creature, so it is left out of the lists of every other */
+function buildUniqueCheckbox(draft: TraitDraft, creature: Creature): HTMLElement {
+    const checkbox = create('input', 'template-assign');
+    checkbox.type = 'checkbox';
+    checkbox.checked = draft.unique;
+    checkbox.dataset.dusk = 'trait-unique';
+    checkbox.addEventListener('change', () => draft.unique = checkbox.checked);
+
+    const label = create('label', 'flex items-center gap-2 text-sm');
+    label.title = 'Only this creature can have the trait, which can not be changed once it is saved';
+    label.append(checkbox, create('span', '', `Unique to ${creature.name}`));
+    return label;
 }
 
 function buildEditorButtons(): HTMLElement {
@@ -946,6 +965,7 @@ async function saveTrait(): Promise<void> {
     const data = await postCompendium(url, JSON.stringify({
         name,
         description: draft.description,
+        statblock_uuid: draft.uuid === null && draft.unique ? state.selected : null,
         variables: draft.variables.map(({type, name, code}) => ({type, name, code})),
         stats: draft.stats,
         rolls: draft.rolls,

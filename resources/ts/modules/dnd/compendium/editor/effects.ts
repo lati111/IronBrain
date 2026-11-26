@@ -1,4 +1,4 @@
-import {Creature, EffectKind, EffectNode, RollKind, state} from "./state";
+import {Creature, EffectKind, EffectNode, isListed, RollKind, state} from "./state";
 import {attachAutofill, describeFormula} from "./variables";
 import {create, createNumberInput, createSelect, formatCode} from "./dom";
 
@@ -209,7 +209,7 @@ function triggerOptions(context: EffectsContext): {group: string, actions: Actio
     if (own.length > 0) groups.push({group: 'This trait', actions: own.map(({key, name}) => ({key, name}))});
 
     for (const trait of state.compendium.traits) {
-        if (trait.actions.length === 0 || trait.uuid === context.traitUuid) continue;
+        if (trait.actions.length === 0 || trait.uuid === context.traitUuid || !isListed(trait)) continue;
         groups.push({group: trait.name, actions: trait.actions.map((action) => ({key: action.uuid, name: action.name}))});
     }
     return groups;

@@ -112,6 +112,14 @@ class StatblockApi extends AbstractCompendiumApi
             return $this->respond(Response::HTTP_BAD_REQUEST, 'A creature can only have one major type');
         }
 
+        $foreign = CompendiumTrait::whereIn('uuid', $request->input('traits', []))
+            ->whereNotNull('statblock_uuid')
+            ->where('statblock_uuid', '!=', $statblock->uuid)
+            ->exists();
+        if ($foreign) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, 'A unique trait can only be given to its own creature');
+        }
+
         DB::transaction(function () use ($request, $statblock) {
             $statblock->name = trim($request->get('name'));
             $statblock->base_size = $request->integer('base_size');
@@ -141,7 +149,7 @@ class StatblockApi extends AbstractCompendiumApi
     }
 
     /**
-     * Deletes a creature. Its links to creature templates and traits are removed with it
+     * Deletes a creature. Its links to creature templates and traits, and the traits unique to it, are removed with it
      * @param string $statblock_uuid The uuid of the creature
      * @return JsonResponse The updated compendium state in JSON format
      */

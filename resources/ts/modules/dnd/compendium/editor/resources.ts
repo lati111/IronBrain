@@ -1,4 +1,4 @@
-import {Action, Creature, getTrait, state, TraitResource} from "./state";
+import {Action, Creature, getTrait, isListed, state, TraitResource} from "./state";
 import {describeFormula, fillValues, inTrait} from "./variables";
 
 /**
@@ -37,7 +37,7 @@ export function codeOfResource(resource: TraitResource): string {
  */
 export function knownResources(extra: TraitResource[] = []): Map<string, string> {
     const known = new Map<string, string>();
-    const given = [...state.compendium.traits.flatMap((trait) => trait.resources), ...extra]
+    const given = [...state.compendium.traits.filter(isListed).flatMap((trait) => trait.resources), ...extra]
         .filter((resource) => !resource.increase && resource.name.trim() !== '');
     for (const resource of given) {
         const code = codeOfResource(resource);

@@ -12,6 +12,7 @@ use App\Models\DnD\Compendium\Resource;
  * @inheritdoc
  * @property string name The display name for this trait
  * @property string description The description for this trait
+ * @property string|null statblock_uuid The statblock the trait is unique to, or null for a trait any statblock can have
  */
 class CompendiumTrait extends DndCompendiumModel
 {

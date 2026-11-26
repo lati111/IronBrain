@@ -9,6 +9,7 @@ use App\Models\DnD\Compendium\Action;
 use App\Models\DnD\Compendium\ActionCost;
 use App\Models\DnD\Compendium\ReactionTrigger;
 use App\Models\DnD\Compendium\Resource;
+use App\Models\DnD\Compendium\Statblock;
 use App\Models\DnD\Compendium\StatblockDc;
 use App\Models\DnD\Compendium\Traits\ActionTrait;
 use App\Models\DnD\Compendium\Traits\CompendiumTrait;
@@ -39,7 +40,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
     }
 
     /**
-     * Creates a trait
+     * Creates a trait, which can be made unique to a creature
      * @param Request $request The request parameters as given by Laravel
      * @return JsonResponse The uuid of the trait and the updated compendium state in JSON format
      */
@@ -76,6 +77,8 @@ class CompendiumTraitApi extends AbstractCompendiumApi
         $error = $this->validateRequest($request, [
             'name' => 'required|string|max:64',
             'description' => 'nullable|string|max:5000',
+            // The creature a new trait is unique to, which can't be changed once it is made
+            'statblock_uuid' => 'nullable|uuid|exists:' . Statblock::TABLE_NAME . ',uuid',
             'variables' => 'present|array|max:50',
             'variables.*.type' => ['required', 'string', Rule::in(TraitVariable::TYPES)],
             'variables.*.name' => 'required|string|max:64',
@@ -150,6 +153,7 @@ class CompendiumTraitApi extends AbstractCompendiumApi
             }
         } else {
             $trait = new CompendiumTrait();
+            $trait->statblock_uuid = $request->input('statblock_uuid');
         }
 
         foreach (['stats' => 'stat', 'rolls' => 'roll_type', 'proficiencies' => 'skill'] as $list => $field) {

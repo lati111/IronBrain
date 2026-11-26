@@ -175,6 +175,8 @@ export interface Trait {
     uuid: string,
     name: string,
     description: string | null,
+    /** The creature the trait is unique to, or null for a trait any creature can have */
+    statblock_uuid: string | null,
     variables: TraitVariable[],
     stats: {stat: string, formula: string}[],
     rolls: {roll_type: string, formula: string}[],
@@ -282,6 +284,11 @@ export function getTemplate(code: string): CreatureTemplate | null {
 
 export function getTrait(uuid: string): Trait | null {
     return state.compendium.traits.find((trait) => trait.uuid === uuid) ?? null;
+}
+
+/** Whether a trait shows up in lists, which a unique trait only does while its own creature is open */
+export function isListed(trait: Trait): boolean {
+    return trait.statblock_uuid === null || trait.statblock_uuid === state.selected;
 }
 
 /** Gets a creature's templates that have the given rank, or the ones that are no type for null, in the order it has them */
