@@ -5,10 +5,13 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\GuardsPlayers;
 use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\Table;
 use App\Service\DnD\Restaurant\FloorService;
+use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\WorkService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -21,7 +24,7 @@ class CustomerApi extends AbstractFloorApi
 {
     use ResolvesRestaurant, GuardsPlayers;
 
-    public function __construct(FloorService $floorService, private readonly WorkService $workService)
+    public function __construct(FloorService $floorService, private readonly WorkService $workService, private readonly GuestlistService $guestlistService)
     {
         parent::__construct($floorService);
     }
@@ -58,6 +61,30 @@ class CustomerApi extends AbstractFloorApi
         $customer->save();
 
         return $this->respondWithFloor(Response::HTTP_CREATED, 'Customer created', $restaurant, ['uuid' => $customer->uuid]);
+    }
+
+    /**
+     * Sends a group from the guestlist to the entrance, where its guests wait as customers to be seated
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $group_uuid The uuid of the group
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function addGuestGroup(Request $request, string $restaurant_uuid, string $group_uuid): JsonResponse
+    {
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $group = $this->findInRestaurant(GuestGroup::class, $restaurant, $group_uuid);
+        if ($group === null) {
+            return $this->notFound('Group');
+        }
+
+        $arrived = $this->guestlistService->addGroup($restaurant, $group);
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Group arrived with ' . $arrived . ' guests', $restaurant);
     }
 
     /**
@@ -196,6 +223,77 @@ class CustomerApi extends AbstractFloorApi
         }
 
         return $this->respondWithFloor(Response::HTTP_OK, $table !== null ? 'Customer seated' : 'Customer unseated', $restaurant);
+    }
+
+    /**
+     * Seats the party of a group, everyone of it waiting at the entrance, on free seats of a table in one go
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $group_uuid The uuid of the group the party arrived as
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function seatParty(Request $request, string $restaurant_uuid, string $group_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'table_uuid' => 'required|string|max:255',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $group = $this->findInRestaurant(GuestGroup::class, $restaurant, $group_uuid);
+        if ($group === null) {
+            return $this->notFound('Group');
+        }
+
+        $table = $this->findInRestaurant(Table::class, $restaurant, $request->get('table_uuid'));
+        if ($table === null) {
+            return $this->notFound('Table');
+        }
+
+        // Players bring parties from the entrance to the tables their employees wait
+        if ($restaurant->isPlayer(Auth::user())) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $table);
+            if ($denied !== null) {
+                return $denied;
+            }
+        }
+
+        $party = Customer::where('restaurant_uuid', $restaurant->uuid)->where('guest_group_uuid', $group->uuid)
+            ->whereNull('table_uuid')->whereNotNull('entered_at')->orderBy('entered_at')->get();
+        if ($party->isEmpty()) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, 'Nobody of that party is at the entrance');
+        }
+
+        $seats = $this->floorService->getFreeSeats($table, $party->pluck('uuid')->all());
+        if (count($seats) < $party->count()) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, sprintf('%s has no room for a party of %d', $table->name, $party->count()));
+        }
+
+        // During service, a table's waiter takes each of them there, which takes them a while
+        $waiter = $table->employee_uuid !== null && $restaurant->isInService() ? Employee::find($table->employee_uuid) : null;
+        try {
+            DB::transaction(function () use ($restaurant, $party, $table, $seats, $waiter) {
+                foreach ($party->values() as $index => $customer) {
+                    if ($waiter !== null) {
+                        $this->workService->queueSeating($restaurant, $customer, $table, $seats[$index]);
+                        continue;
+                    }
+
+                    $this->floorService->seatCustomer($customer, $table, $seats[$index], null, $restaurant->getNow());
+                }
+            });
+        } catch (InvalidArgumentException $exception) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
+        }
+
+        $message = $waiter !== null ? sprintf('%s is seating a party of %d', $waiter->name, $party->count()) : 'Party seated';
+        return $this->respondWithFloor(Response::HTTP_OK, $message, $restaurant);
     }
 
     /**

@@ -1,10 +1,11 @@
 import {closeModal, openModal} from "../../../../components/modal";
 import {formatMoney, refreshMoneyInputs, setField} from "../shared";
 import {cloneTemplate, setFormValues, setIcon, setModalMode} from "../dom";
+import {attachTagAutocomplete} from "../tags";
 import {setAmountStep} from "./amount-modal";
 import {
     findRecipe, getComponentCategory, getDefinition, getIcon, getIngredientCategories, getRecipeCategories,
-    getRecipeTypes, postInventory, roundAmount, state,
+    getRecipeTypes, getTagCounts, postInventory, roundAmount, state,
 } from "./inventory";
 import {createListRow, hideRowActions} from "./sidebar";
 import {
@@ -82,6 +83,7 @@ export function openRecipeModal(uuid: string | null): void {
     form.reset();
 
     fillRecipeTextOptions();
+    attachRecipeTags(form);
     fillRecipeParentSelect(recipe);
     recipeBase = recipe?.parent_uuid != null ? findRecipe(recipe.parent_uuid) : null;
     applyRecipeMode();
@@ -93,6 +95,7 @@ export function openRecipeModal(uuid: string | null): void {
             name:        recipe.name,
             type:        recipe.type,
             category:    recipe.category ?? '',
+            tags:        recipe.tags.join(', '),
             description: recipe.description ?? '',
             ...Object.fromEntries(RECIPE_NUMBER_FIELDS.map((field) =>
                 [field, String(changes !== null ? changes.stats[field] : recipe[field])])),
@@ -183,6 +186,15 @@ function fillRecipeParentSelect(recipe: RecipeType | null): void {
 
     select.value = recipe?.parent_uuid ?? '';
     select.disabled = recipe !== null;
+}
+
+/** Suggests the tags of the other recipes when entering a recipe's, which is only set up once */
+function attachRecipeTags(form: HTMLFormElement): void {
+    const input = form.elements.namedItem('tags') as HTMLInputElement;
+    if (input.dataset.suggesting === 'true') return;
+
+    input.dataset.suggesting = 'true';
+    attachTagAutocomplete(input, getTagCounts);
 }
 
 /** Suggests the existing types and categories when entering a recipe's */

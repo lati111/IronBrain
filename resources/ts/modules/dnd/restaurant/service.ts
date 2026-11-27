@@ -2,7 +2,7 @@ import {getData} from "../../../main";
 import {openModal, init as initModals, closeModal} from "../../../components/modal";
 import {postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
 import {initKitchen} from "./kitchen";
-import {cloneTemplate, pluralize} from "./kitchen/elements";
+import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
 import {describeOrder, openOrderDetails} from "./kitchen/order-details";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
@@ -12,6 +12,7 @@ import {
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
 import {Order} from "./kitchen/types";
 import {isOrderModalOpen, openOrderModal, SeatedCustomer} from "./orders";
+import {describePhase} from "./phases";
 import "./shift";
 
 interface Room {
@@ -42,12 +43,27 @@ interface Customer {
     entered_at: string | null;
     /** Where a waiter is taking them from the entrance, while they are on their way there */
     seating: {table_uuid: string, seat: number} | null;
+    /** The guestlist group they arrived with, when it was more than one customer. Its party is seated together */
+    party_uuid: string | null;
+}
+
+/** A group of guests from the guestlist, which can be sent to the entrance */
+interface GuestGroup {
+    uuid: string;
+    phase: string;
+    guests: {uuid: string, name: string, quantity: number}[];
+    /** When the group arrives during service, once that is known */
+    arrives_at: string | null;
+    /** Whether the group already arrived today */
+    added: boolean;
 }
 
 interface Floor {
     rooms: Room[];
     tables: Table[];
     customers: Customer[];
+    /** The guestlist's groups, which only whoever runs the restaurant gets */
+    guest_groups?: GuestGroup[];
     /** How many changes the restaurant had seen, when fetched by itself rather than returned by a change */
     version?: number;
 }
@@ -60,9 +76,12 @@ interface DraggedCustomer {
 
 const CUSTOMER_MIME = 'application/x-restaurant-customer';
 
-/** The sidebar lists the customers, and what comes with the kitchen's state */
-type SidebarTab = 'customer' | KitchenTab;
-let activeTab: SidebarTab = 'customer';
+/** The drag type of a party waiting at the entrance, which is seated at a table in one go */
+const PARTY_MIME = 'application/x-restaurant-party';
+
+/** The sidebar lists the customers and the guestlist, and what comes with the kitchen's state */
+type SidebarTab = 'customer' | 'guestlist' | KitchenTab;
+let activeTab: SidebarTab = 'guestlist';
 
 let apiUrl = '';
 let floor: Floor = {rooms: [], tables: [], customers: []};
@@ -156,6 +175,11 @@ function render(): void {
 }
 
 function renderSidebar(): void {
+    if (activeTab === 'guestlist') {
+        renderGuestlist();
+        return;
+    }
+
     if (activeTab !== 'customer') {
         renderKitchenTab(activeTab);
         return;
@@ -182,6 +206,30 @@ function renderSidebar(): void {
     });
 }
 
+/** Lists the guestlist's groups under the phase they arrive in, each of which can be sent to the entrance early. Groups that arrived are hidden */
+function renderGuestlist(): void {
+    const waiting = (floor.guest_groups ?? []).filter((group) => !group.added);
+    renderSidebarList(waiting, (group) => group.guests.map((guest) => guest.quantity > 1 ? `${guest.quantity}x ${guest.name}` : guest.name).join(', ') || 'Empty group', 'The guestlist is empty', (row, group) => {
+        const customers = group.guests.reduce((total, guest) => total + guest.quantity, 0);
+        setField(row, 'meta', `${group.arrives_at !== null ? `Arrives ${group.arrives_at}` : 'No arrival time yet'} · ${pluralize(customers, 'guest', 'guests')}${customers > 1 ? ', seated together' : ''}`);
+        row.dataset.phase = group.phase;
+
+        const addButton = getAddButton(row);
+        addButton.title = 'Send to the entrance now';
+        addButton.addEventListener('click', () => addGuestGroup(group.uuid));
+    });
+
+    // Each phase is listed under its own heading
+    const list = document.getElementById('inventory-list') as HTMLElement;
+    let phase: string | undefined;
+    for (const row of Array.from(list.querySelectorAll<HTMLElement>('[data-phase]'))) {
+        if (row.dataset.phase === phase) continue;
+
+        phase = row.dataset.phase;
+        row.before(createTextElement('li', 'guestlist-phase', describePhase(phase!)));
+    }
+}
+
 function switchTab(tab: SidebarTab): void {
     activeTab = tab;
     document.querySelectorAll<HTMLElement>('.inventory-tab[data-tab]').forEach((button) => {
@@ -198,7 +246,18 @@ function renderEntrance(): void {
     container.replaceChildren();
 
     const waiting = getEntrance();
-    container.append(...waiting.map(createCustomerChip));
+    const parties = new Set<string>();
+    for (const customer of waiting) {
+        if (customer.party_uuid === null) {
+            container.append(createCustomerChip(customer));
+            continue;
+        }
+
+        // A party is shown where its first customer waits
+        if (parties.has(customer.party_uuid)) continue;
+        parties.add(customer.party_uuid);
+        container.append(createPartyElement(customer.party_uuid, waiting.filter((member) => member.party_uuid === customer.party_uuid)));
+    }
 
     // An empty entrance is hidden, though it still shows while a customer is dragged so they can be put back there
     document.getElementById('service-entrance')!.classList.toggle('empty', waiting.length === 0);
@@ -261,6 +320,9 @@ function createTableElement(table: Table): HTMLElement {
         if (!mayWait(table.uuid) || (event.target as Element).closest('.service-seat') !== null) return;
         openTableMenu(table, element);
     });
+
+    // A party takes seats at the table together, wherever on the table it is dropped
+    setupDropTarget(element, PARTY_MIME, (uuid) => seatParty(uuid, table.uuid), () => mayWait(table.uuid));
 
     renderTableService(element, table);
     return element;
@@ -400,6 +462,12 @@ function createCustomerChip(customer: Customer): HTMLElement {
         chip.classList.add('on-the-way');
     }
 
+    // Everyone of a party is marked the same, also once seated
+    if (customer.party_uuid !== null) {
+        chip.classList.add('in-party');
+        chip.style.setProperty('--party-hue', String(getPartyHue(customer.party_uuid)));
+    }
+
     // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait
     if (isPlayer() && !(customer.at_entrance && mayWaitAny())) {
         chip.draggable = false;
@@ -415,6 +483,40 @@ function createCustomerChip(customer: Customer): HTMLElement {
     return chip;
 }
 
+/**
+ * Builds the box a party waits at the entrance in, which is dragged to a table to seat all of them
+ * @param uuid The uuid of the group the party arrived as
+ * @param members The customers of the party that are still waiting
+ * @return The box, with the chips of its customers
+ */
+function createPartyElement(uuid: string, members: Customer[]): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'service-party';
+    box.style.setProperty('--party-hue', String(getPartyHue(uuid)));
+    box.title = `Party of ${members.length}, drag to a table to seat them together`;
+    box.append(createTextElement('span', 'service-party-label', `Party of ${members.length}`), ...members.map(createCustomerChip));
+
+    // Players seat parties at the tables their employees wait, as they do customers
+    if (isPlayer() && !mayWaitAny()) return box;
+
+    box.draggable = true;
+    box.addEventListener('dragstart', (event) => {
+        // A customer of the party that is dragged by themselves is seated alone
+        if (event.target !== box) return;
+
+        event.dataTransfer!.setData(PARTY_MIME, uuid);
+        event.dataTransfer!.effectAllowed = 'move';
+    });
+    return box;
+}
+
+/** Gets the hue a party is marked with, which is the same for everyone of it */
+function getPartyHue(uuid: string): number {
+    let hash = 0;
+    for (const character of uuid) hash = (hash * 31 + character.charCodeAt(0)) % 360;
+    return hash;
+}
+
 //| Entrance
 
 /** Brings a customer to the entrance to wait there, or sends them off the floor */
@@ -425,6 +527,19 @@ async function moveToEntrance(uuid: string, atEntrance: boolean): Promise<void> 
     try {
         const response = await postOnce(`${apiUrl}/customer/${uuid}/entrance`, formData);
         if (response?.ok) setFloor(response.data.floor);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Sends a group from the guestlist to the entrance */
+async function addGuestGroup(uuid: string): Promise<void> {
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/add`);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
     } catch {
         // The error has already been shown to the user
     }
@@ -447,6 +562,24 @@ async function seatCustomer(uuid: string, tableUuid: string | null, seat: number
 
     try {
         const response = await postOnce(`${apiUrl}/customer/${uuid}/seat`, formData);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
+        // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
+        await refreshServiceState();
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Seats a party waiting at the entrance on free seats of a table, all in one go */
+async function seatParty(uuid: string, tableUuid: string): Promise<void> {
+    const formData = new FormData();
+    formData.append('table_uuid', tableUuid);
+
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/seat`, formData);
         if (!response?.ok) return;
 
         response.announce();

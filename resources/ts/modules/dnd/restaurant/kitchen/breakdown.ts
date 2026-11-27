@@ -25,6 +25,8 @@ const QUALITY_STAGES: Record<string, string> = {
 const SERVICE_STAGES: Record<string, string> = {
     entrance: 'Waiting at the entrance',
     ordering: 'Waiting to order',
+    substitutions: 'Swapped recipes',
+    removals: 'Refused orders',
     waiter: 'Waiter',
     serving: 'Waiting for food',
     bill: 'Waiting for the bill',

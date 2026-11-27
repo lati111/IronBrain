@@ -29,6 +29,7 @@ export interface KitchenRecipe {
     /** What kind of recipe it is, such as a meal or drink */
     type: string;
     category: string | null;
+    tags: string[];
     /** What the recipe is ordered at: its sale price while on sale */
     price: number;
     /** The usual price of the recipe */
@@ -178,6 +179,26 @@ export interface OrderItem {
     satisfaction: number | null;
 }
 
+/** A part of a customer's auto-order that is left to the one taking the order */
+export interface PendingOption {
+    customer_uuid: string;
+    customer_name: string;
+    /** The place of the part in the customer's auto-order */
+    index: number;
+    /** The recipe asked for, or null for a recommendation */
+    recipe_uuid: string | null;
+    recommendation: boolean;
+    type: string | null;
+    categories: string[];
+    forbidden_categories: string[];
+    tags: string[];
+    forbidden_tags: string[];
+    ingredients: string[];
+    forbidden_ingredients: string[];
+    /** The recipes that can be picked for it */
+    choices: {uuid: string, name: string, price: number}[];
+}
+
 /** An order that is still being served or eaten */
 export interface Order {
     uuid: string;
@@ -198,6 +219,8 @@ export interface Order {
     fulfilled_minutes_ago: number | null;
     /** Whether the table asked for the bill, after which the wait until it is settled counts against the service */
     bill_requested: boolean;
+    /** What the table's auto-orders still leave to the one taking the order, while the order is taken */
+    pending: PendingOption[];
     items: OrderItem[];
     /** How satisfied the table is with what has been served so far, or null before anything was */
     satisfaction: number | null;

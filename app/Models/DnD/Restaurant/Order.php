@@ -20,6 +20,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer wait_offset How many minutes the table may wait for its food before the service suffers
  * @property integer entrance_wait How many minutes the table waited at the entrance before being seated
  * @property float order_wait How many minutes the table waited for the waiter to come take the order
+ * @property integer substitutions How many recipes of the table's auto-orders were swapped for another when taking it
+ * @property integer removals How many parts of the table's auto-orders couldn't be accepted and were taken off
  * @property float service_minutes How many minutes the order has been going
  * @property float hospitality_minutes Those minutes added up times the hospitality of the waiter at the time
  * @property float workload_minutes Those minutes added up times the share of the service lost to the waiter's other
@@ -62,6 +64,8 @@ class Order extends RestaurantDataModel
         'wait_offset'  => 'integer',
         'entrance_wait' => 'integer',
         'order_wait'   => 'float',
+        'substitutions' => 'integer',
+        'removals'     => 'integer',
         'service_minutes' => 'float',
         'hospitality_minutes' => 'float',
         'workload_minutes' => 'float',

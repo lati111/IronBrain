@@ -113,6 +113,16 @@ export function getRecipeCategories(): string[] {
     return sortedUnique(state.inventory.recipes.map((recipe) => recipe.category));
 }
 
+/** How many recipes and ingredients have each tag of their own */
+export function getTagCounts(): Record<string, number> {
+    const counts: Record<string, number> = {};
+    const tags = [...state.inventory.recipes.flatMap((recipe) => recipe.tags), ...state.inventory.ingredients.flatMap((ingredient) => ingredient.tags)];
+    for (const tag of tags) {
+        counts[tag] = (counts[tag] ?? 0) + 1;
+    }
+    return counts;
+}
+
 /** Every type of recipe the restaurant has, alphabetically */
 export function getRecipeTypes(): string[] {
     return sortedUnique(state.inventory.recipes.map((recipe) => recipe.type));

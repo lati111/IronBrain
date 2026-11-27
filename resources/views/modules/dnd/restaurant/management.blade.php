@@ -24,6 +24,7 @@
                 <a href="{{route('dnd.restaurant.overview')}}" class="interactive">&larr; Restaurants</a>
                 @unless($isPlayer)
                     <a href="{{route('dnd.restaurant.manage', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-manage">Manage restaurant</a>
+                    <a href="{{route('dnd.restaurant.guestlist', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-guestlist">Guestlist</a>
                 @endunless
                 <a href="{{route('dnd.restaurant.finances', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-finances">Finances</a>
             </div>
@@ -223,6 +224,9 @@
                 <input type="text" name="category" class="underlined" maxlength="64" placeholder="Category..." list="ingredient-category-options" autocomplete="off"/>
                 <datalist id="ingredient-category-options"></datalist>
             </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Tags (optional, comma separated)">
+                <input type="text" name="tags" class="underlined" maxlength="255" placeholder="meat..." title="Every recipe using the ingredient gains these tags" dusk="ingredient-tags"/>
+            </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Expires in (days)">
                 <input type="number" name="expires_in" class="underlined" min="0" value="7" required/>
             </x-form.input-wrapper>
@@ -336,8 +340,8 @@
 
             {{--| Details |--}}
             <div class="recipe-panel flex flex-col gap-3" data-recipe-panel="details">
-                {{-- A variant takes its type and category from its base recipe --}}
-                <div id="recipe-type-row" class="flex gap-3">
+                {{-- A variant takes its type, category and tags from its base recipe --}}
+                <div id="recipe-type-row" class="flex flex-wrap gap-3">
                     <x-form.input-wrapper label_text="Type" cls="flex-1">
                         <input type="text" name="type" class="underlined" maxlength="64" value="meal" list="recipe-type-options" autocomplete="off" required/>
                         <datalist id="recipe-type-options"></datalist>
@@ -345,6 +349,9 @@
                     <x-form.input-wrapper label_text="Category (optional)" cls="flex-1">
                         <input type="text" name="category" class="underlined" maxlength="64" placeholder="Category..." list="recipe-category-options" autocomplete="off"/>
                         <datalist id="recipe-category-options"></datalist>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Tags (optional, comma separated)" cls="w-full">
+                        <input type="text" name="tags" class="underlined" maxlength="255" placeholder="vegetarian, meat..." dusk="recipe-tags"/>
                     </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">

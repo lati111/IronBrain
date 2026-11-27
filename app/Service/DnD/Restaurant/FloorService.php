@@ -18,6 +18,10 @@ use InvalidArgumentException;
 
 class FloorService
 {
+    public function __construct(private readonly GuestlistService $guestlistService)
+    {
+    }
+
     /**
      * Builds the floor state of a restaurant: its rooms, its tables along with the room each is placed in, and its
      * customers along with the table each is seated at, its employees, its players, and its boosts
@@ -61,6 +65,8 @@ class FloorService
                 // Waiting at the entrance to be seated, since when in the restaurant's time, which orders the entrance
                 'at_entrance' => $customer->table_uuid === null && $customer->entered_at !== null,
                 'entered_at' => $customer->table_uuid === null ? $customer->entered_at?->format('Y-m-d H:i:s') : null,
+                // The group of the guestlist they arrived with, whose party is seated together
+                'party_uuid' => $customer->guest_group_uuid,
                 // Where a waiter is taking them, while they are on their way there from the entrance
                 'seating' => isset($seating[$customer->uuid])
                     ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat]
@@ -86,6 +92,8 @@ class FloorService
                 'player_uuid' => $employee->player_uuid,
                 'player_name' => $employee->Player?->username,
             ])->values()->all(),
+            // The groups expected during the day, which only whoever runs the restaurant knows of
+            'guest_groups' => $player ? [] : $this->guestlistService->describeGroups($restaurant),
             // Boosts the restaurant can activate during service
             'boosts' => Boost::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
             ->map(fn (Boost $boost) => [
@@ -207,6 +215,21 @@ class FloorService
         if ($taken) {
             throw new InvalidArgumentException('That seat is already taken');
         }
+    }
+
+    /**
+     * Gets the seats of a table that are free for customers to be seated on: nobody else sits there, nor is on their
+     * way there with a waiter
+     * @param Table $table The table
+     * @param string[] $customers The uuids of the customers that are to be seated, whose own reserved seats count as free
+     * @return int[] The free seats, from the lowest
+     */
+    public function getFreeSeats(Table $table, array $customers = []): array
+    {
+        $taken = Customer::where('table_uuid', $table->uuid)->whereNotIn('uuid', $customers)->pluck('seat')
+            ->merge(Work::where('table_uuid', $table->uuid)->whereNotNull('customer_uuid')->whereNotIn('customer_uuid', $customers)->pluck('seat'));
+
+        return array_values(array_diff(range(1, $table->capacity), $taken->all()));
     }
 
     /**

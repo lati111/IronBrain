@@ -126,6 +126,9 @@ Route::prefix('/dnd/restaurant')
         Route::get('/{restaurant_uuid}/manage', [\App\Http\Controllers\Modules\DnD\Restaurant\DndRestaurantController::class, 'showManage'])
             ->name('dnd.restaurant.manage');
 
+        Route::get('/{restaurant_uuid}/guestlist', [\App\Http\Controllers\Modules\DnD\Restaurant\DndRestaurantController::class, 'showGuestlist'])
+            ->name('dnd.restaurant.guestlist');
+
         Route::get('/{restaurant_uuid}/finances', [\App\Http\Controllers\Modules\DnD\Restaurant\DndRestaurantController::class, 'showFinances'])
             ->name('dnd.restaurant.finances')
             ->withoutMiddleware('dnd.restaurant.manager');

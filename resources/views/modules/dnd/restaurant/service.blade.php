@@ -58,7 +58,8 @@
                     </button>
                     <div class="inventory-sidebar-body flex flex-1">
                         @unless($isPlayer)
-                            <button class="inventory-tab active flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
+                            <button class="inventory-tab active flex-1 py-2" data-tab="guestlist" onclick="switchTab('guestlist')" dusk="guestlist-tab">Guestlist</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="ingredient" onclick="switchTab('ingredient')">Ingredients</button>
                         @endunless
                         <button class="inventory-tab flex-1 py-2 {{$isPlayer ? 'active' : ''}}" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
@@ -73,7 +74,7 @@
                     <input id="inventory-search" type="search" class="underlined w-full" placeholder="Search..." oninput="renderSidebar()">
                     <ul id="inventory-list" class="inventory-list"></ul>
                     @unless($isPlayer)
-                        <button id="customer-create-button" class="interactive text-sm" onclick="openCreateCustomerModal()" dusk="customer-create">+ New Customer</button>
+                        <button id="customer-create-button" class="interactive hidden text-sm" onclick="openCreateCustomerModal()" dusk="customer-create">+ New Customer</button>
                     @endunless
                 </div>
             </aside>
@@ -115,7 +116,7 @@
                     </section>
 
                     {{--| The cookers only cook while someone works in the cooking area |--}}
-                    <section id="kitchen-cooking-area" class="kitchen-area" title="Hold shift while dropping an employee to have them work here and in preparation, preparing at half speed">
+                    <section id="kitchen-cooking-area" class="kitchen-area" title="Drop an employee who works in preparation here to have them work both, preparing at half speed">
                         <div class="flex justify-between items-center gap-2">
                             <h4 class="kitchen-area-title">Cooking</h4>
                             <div class="kitchen-area-staff" data-station-staff="cooking"></div>
@@ -329,7 +330,7 @@
     <x-modal id="order-modal">
         <h3 id="order-modal-title" class="title py-1">Take order</h3>
         <div class="order-columns w-full">
-            <section class="flex flex-col gap-1 min-w-0">
+            <section id="order-menu-section" class="flex flex-col gap-1 min-w-0">
                 <span class="kitchen-area-title">Recipes</span>
                 {{-- Searches names, types and categories. Enter adds the first recipe found, escape clears the search --}}
                 <label class="order-search">
@@ -343,8 +344,19 @@
                 <ul id="order-recipes" class="order-list"></ul>
             </section>
             <section class="flex flex-col gap-1 min-w-0">
+                {{-- What the customers' auto-orders leave to be settled, before the order can be placed --}}
+                <div id="order-pending-section" class="hidden flex flex-col gap-1">
+                    <span class="kitchen-area-title">Auto-orders</span>
+                    <ul id="order-pending" class="order-list"></ul>
+                </div>
                 <span class="kitchen-area-title">Order</span>
                 <ul id="order-items" class="order-list"></ul>
+                {{-- Orders of auto-ordering customers are looked over rather than composed, so the menu and what is added from it stay closed until asked for --}}
+                <button id="order-menu-toggle" type="button" class="interactive hidden self-start px-2 text-sm" onclick="toggleOrderMenu()">Additional items</button>
+                <div id="order-extra-section" class="hidden flex flex-col gap-1">
+                    <span class="kitchen-area-title">Additional items</span>
+                    <ul id="order-extra-items" class="order-list"></ul>
+                </div>
                 <p class="text-right text-sm">Total: <span id="order-total" class="font-semibold"></span></p>
             </section>
         </div>
@@ -353,7 +365,7 @@
             <input id="order-wait-offset" type="number" class="underlined" min="0" max="1440" step="1" required dusk="order-wait-offset"/>
         </x-form.input-wrapper>
         <x-slot:buttons>
-            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-modal')">Cancel</button>
+            <button class="cancel_interactive px-5 py-2.5" dusk="order-cancel-taking" onclick="cancelOrderTaking()">Cancel</button>
             <button id="order-place" class="interactive px-5 py-2.5 disabled:opacity-40" dusk="order-place" onclick="placeOrder()">Place order</button>
         </x-slot:buttons>
     </x-modal>

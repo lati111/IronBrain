@@ -7,15 +7,19 @@ import {Employee, StaffArea} from "./types";
 /** The staff, who are dragged into the work areas to work there and back with the rest of the staff to stop */
 
 /** Whether shift was held when the employee was dropped, which has them work the area besides the one they work in */
-let combining = false;
+let shiftHeld = false;
+
+/** The areas that can be worked at the same time */
+const COMBINABLE: StaffArea[] = ['prep', 'cooking'];
 
 /**
- * Employees work in the area they are dropped on, and stop when dropped back with the rest of the staff. Holding shift
- * while dropping them on prep or cooking has them work both, prepping at half speed. An icon dragged out of one of the
- * areas back to the staff only leaves that area
+ * Employees work in the area they are dropped on, and stop when dropped back with the rest of the staff. Dropping an
+ * employee from the staff on prep or cooking while they work the other has them work both, prepping at half speed.
+ * Holding shift does the same for an icon dragged from one area to the other. An icon dragged out of one of the areas
+ * back to the staff only leaves that area
  */
 export function setupStaffDropTargets(): void {
-    document.addEventListener('drop', (event) => combining = event.shiftKey, true);
+    document.addEventListener('drop', (event) => shiftHeld = event.shiftKey, true);
 
     const areas: [string, StaffArea | null][] = [
         ['kitchen-staff-area', null],
@@ -114,10 +118,19 @@ async function assignEmployee(uuid: string, station: StaffArea | null): Promise<
     const parameters: Record<string, string> = {};
     if (station !== null) {
         parameters.station = station;
-        if (combining) parameters.combine = '1';
+        if (shouldCombine(station)) parameters.combine = '1';
     } else if (getDraggedFrom() !== null) {
         parameters.leave = getDraggedFrom()!;
     }
 
     await postParameters(`/employee/${uuid}/assign`, parameters, false);
+}
+
+/** Whether the dragged employee keeps the area they work, as they work prep or cooking and are dropped on the other */
+function shouldCombine(station: StaffArea): boolean {
+    const employee = getDraggedEmployee();
+    if (employee === null || !COMBINABLE.includes(station)) return false;
+    if (employee.stations.length === 0 || !employee.stations.every((area) => COMBINABLE.includes(area))) return false;
+
+    return shiftHeld || getDraggedFrom() === null;
 }

@@ -2,7 +2,8 @@ import {openModal} from "../../../../components/modal";
 import {setField} from "../shared";
 import {setFormValues, setIcon, setModalMode} from "../dom";
 import {openAmountModal} from "./amount-modal";
-import {describe, generalStorage, getDefinition, getIcon, getIngredientCategories, itemKey, postInventory, state} from "./inventory";
+import {attachTagAutocomplete} from "../tags";
+import {describe, generalStorage, getDefinition, getIcon, getIngredientCategories, getTagCounts, itemKey, postInventory, state} from "./inventory";
 import {createListRow, saveTypeForm} from "./sidebar";
 import {addToGeneral} from "./storages";
 import {EquipmentType, IngredientType, ItemType, TYPE_LABELS} from "./types";
@@ -90,10 +91,18 @@ export function openIngredientModal(uuid: string | null): void {
     categories.replaceChildren(...getIngredientCategories().map((category) => new Option(category)));
     fillParentSelect('ingredient', uuid);
 
+    // Only set up once, as the form is reused
+    const tags = form.elements.namedItem('tags') as HTMLInputElement;
+    if (tags.dataset.suggesting !== 'true') {
+        tags.dataset.suggesting = 'true';
+        attachTagAutocomplete(tags, getTagCounts);
+    }
+
     if (ingredient !== null) {
         setFormValues(form, {
             name:        ingredient.name,
             category:    ingredient.category ?? '',
+            tags:        ingredient.tags.join(', '),
             expires_in:  String(ingredient.expires_in),
             size:        String(ingredient.size),
             quality:     String(ingredient.quality),

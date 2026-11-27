@@ -34,6 +34,8 @@ export interface IngredientType {
     name: string;
     /** Recipes can take any ingredient of a category */
     category: string | null;
+    /** Every recipe using the ingredient gains these tags */
+    tags: string[];
     icon: string | null;
     size: number;
     expires_in: number;
@@ -115,6 +117,10 @@ export interface RecipeType extends RecipeLists {
     type: string;
     /** Other recipes can require any meal of a category */
     category: string | null;
+    /** What the recipe is about, such as vegetarian, which orders can be set to ask for */
+    tags: string[];
+    /** The recipe's own tags together with those of its ingredients */
+    all_tags: string[];
     description: string | null;
     price: number;
     portions: number;

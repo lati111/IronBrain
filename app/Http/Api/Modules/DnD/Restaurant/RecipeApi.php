@@ -58,6 +58,7 @@ class RecipeApi extends AbstractApi
             'name'        => 'required|string|max:64',
             'type'        => 'nullable|string|max:64',
             'category'    => 'nullable|string|max:64',
+            'tags'        => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'price'       => 'required|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
@@ -87,6 +88,7 @@ class RecipeApi extends AbstractApi
         $recipe->name            = $request->get('name');
         $recipe->type            = $this->normalizeText($request->get('type')) ?? self::DEFAULT_TYPE;
         $recipe->category        = $this->normalizeText($request->get('category'));
+        $recipe->tags            = $this->normalizeTags($request->get('tags'));
         $recipe->description     = $request->get('description');
         $recipe->price           = (float) $request->get('price');
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
@@ -121,6 +123,7 @@ class RecipeApi extends AbstractApi
             'name'        => 'nullable|string|max:64',
             'type'        => 'nullable|string|max:64',
             'category'    => 'nullable|string|max:64',
+            'tags'        => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'price'       => 'nullable|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
@@ -153,6 +156,7 @@ class RecipeApi extends AbstractApi
         $recipe->name        = $request->get('name', $recipe->name);
         $recipe->type        = $request->has('type') ? $this->normalizeText($request->get('type')) ?? self::DEFAULT_TYPE : $recipe->type;
         $recipe->category    = $request->has('category') ? $this->normalizeText($request->get('category')) : $recipe->category;
+        $recipe->tags        = $request->has('tags') ? $this->normalizeTags($request->get('tags')) : $recipe->tags;
         $recipe->description = $request->has('description') ? $request->get('description') : $recipe->description;
         $recipe->price       = $request->has('price') ? (float) $request->get('price') : $recipe->price;
         $recipe->portions    = $request->has('portions') ? (int) $request->get('portions') : $recipe->portions;
@@ -301,6 +305,17 @@ class RecipeApi extends AbstractApi
     {
         $text = trim($text ?? '');
         return $text === '' ? null : $text;
+    }
+
+    /**
+     * Tidies up tags as entered, as lowercase tags separated by a comma
+     * @param string|null $tags The tags as entered
+     * @return string|null The tags, or null for none
+     */
+    private function normalizeTags(?string $tags): ?string
+    {
+        $tags = implode(',', Recipe::splitTags($tags));
+        return $tags === '' ? null : $tags;
     }
 
     /**

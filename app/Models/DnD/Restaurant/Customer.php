@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\Auth;
  * @property float tip_rate What the customer tips for a portion, as a percentage of its price, for each satisfaction
  *                          from their expectation on
  * @property float tip_cap The most the customer tips for an order, in bits
+ * @property float|null budget The most the customer spends in total, tips included, or null when there is no limit
+ * @property bool prefer_prepared Whether the customer goes for meals that are already cooking or cooked
+ * @property array|null auto_order The options the customer orders by themselves, until their order is placed
+ * @property string|null guest_group_uuid The uuid of the guestlist group the customer arrived with, when it was more than one
  */
 class Customer extends RestaurantDataModel
 {
@@ -44,6 +48,9 @@ class Customer extends RestaurantDataModel
         'tip_expectation' => 'integer',
         'tip_rate' => 'float',
         'tip_cap' => 'float',
+        'budget' => 'float',
+        'prefer_prepared' => 'boolean',
+        'auto_order' => 'array',
     ];
 
     /** @var array<string, bool> Whether the names of a restaurant's customers are hidden from the one looking, by restaurant and user */

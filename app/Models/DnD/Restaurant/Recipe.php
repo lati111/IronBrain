@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name of the recipe
  * @property string type What kind of recipe it is, such as a meal
  * @property string|null category The category of the recipe, which other recipes can require any meal of
+ * @property string|null tags The tags of the recipe, comma separated, such as vegetarian
  * @property string|null description The description of the recipe
  * @property float price The price the recipe sells for
  * @property integer portions How many portions making the recipe once produces
@@ -52,6 +53,36 @@ class Recipe extends RestaurantDataModel
         'good_for'          => 'integer',
         'expires_in'        => 'integer',
     ];
+
+    /**
+     * Gets the tags of the recipe
+     * @return string[] The tags, lowercase
+     */
+    public function getTags(): array
+    {
+        return self::splitTags($this->tags);
+    }
+
+    /**
+     * Gets the tags of the recipe together with those of the ingredients it takes
+     * @return string[] The tags, lowercase and without duplicates
+     */
+    public function getAllTags(): array
+    {
+        $inherited = $this->Ingredients->flatMap(fn (Ingredient $ingredient) => $ingredient->getTags())->all();
+        return array_values(array_unique(array_merge($this->getTags(), $inherited)));
+    }
+
+    /**
+     * Splits comma separated tags
+     * @param string|null $tags The tags as typed
+     * @return string[] The tags, lowercase and without duplicates
+     */
+    public static function splitTags(?string $tags): array
+    {
+        $split = array_map(fn (string $tag) => mb_strtolower(trim($tag)), explode(',', $tags ?? ''));
+        return array_values(array_unique(array_filter($split, fn (string $tag) => $tag !== '')));
+    }
 
     /**
      * Describes what a variant changes about its base recipe: what it adds to each stat, the components it adds in

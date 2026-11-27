@@ -199,9 +199,10 @@ class RecipeService
             };
         }
 
-        // The type and category are the base recipe's, so a variant is found wherever its base recipe is
+        // The type, category and tags are the base recipe's, so a variant is found wherever its base recipe is
         $variant->type = $base->type;
         $variant->category = $base->category;
+        $variant->tags = $base->tags;
         $variant->save();
 
         foreach (self::COMPONENTS as $kind => [$link, $key, $model]) {

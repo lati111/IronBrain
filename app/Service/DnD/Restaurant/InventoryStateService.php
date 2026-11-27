@@ -120,6 +120,7 @@ class InventoryStateService
                 'uuid' => $ingredient->uuid,
                 'name' => $ingredient->name,
                 'category' => $ingredient->category,
+                'tags' => $ingredient->getTags(),
                 'icon' => $ingredient->icon !== null ? asset('img/' . $ingredient->icon) : null,
                 'size' => $ingredient->size,
                 'expires_in' => $ingredient->expires_in,
@@ -188,7 +189,7 @@ class InventoryStateService
     private function describeRecipes(Restaurant $restaurant): array
     {
         return Recipe::where('restaurant_uuid', $restaurant->uuid)
-            ->with(['RecipeIngredients', 'RecipeCategories', 'RecipeMeals', 'RecipeEquipment', 'RecipeByproducts'])
+            ->with(['Ingredients', 'RecipeIngredients', 'RecipeCategories', 'RecipeMeals', 'RecipeEquipment', 'RecipeByproducts'])
             ->orderBy('name')
             ->get()
             ->map(fn (Recipe $recipe) => [
@@ -199,6 +200,9 @@ class InventoryStateService
                 'name' => $recipe->name,
                 'type' => $recipe->type,
                 'category' => $recipe->category,
+                'tags' => $recipe->getTags(),
+                // Its own tags together with those of its ingredients
+                'all_tags' => $recipe->getAllTags(),
                 'description' => $recipe->description,
                 'price' => $recipe->price,
                 'portions' => $recipe->portions,

@@ -32,6 +32,7 @@ class WorkQueueService
         private readonly SatisfactionService $satisfactionService,
         private readonly BoostService $boostService,
         private readonly FloorService $floorService,
+        private readonly AutoOrderService $autoOrderService,
     ) {
     }
 
@@ -381,7 +382,10 @@ class WorkQueueService
         }
 
         $order->order_wait = round(max(0, ($at->getTimestamp() - $order->ordered_at->getTimestamp()) / 60 - $taking), 2);
-        $order->status = $order->Items()->exists() ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
+        // Customers with an order set in advance place it themselves, after which the order stays taken so the waiter can
+        // look it over, settle what was left to them and note down what the others at the table ordered
+        $auto = $this->autoOrderService->placeOrders($order, $order->getRestaurant(), $at);
+        $order->status = $order->Items()->exists() && $auto === null ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
         // The table has ordered once the waiter has taken it, which is what its waiting is counted from
         $order->ordered_at = $at;
         $order->recalculate($at);

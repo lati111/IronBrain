@@ -20,7 +20,7 @@ use InvalidArgumentException;
 /** Starting and ending services, each of which is logged in the service history */
 class ShiftService
 {
-    public function __construct(private readonly OrderService $orderService)
+    public function __construct(private readonly OrderService $orderService, private readonly GuestlistService $guestlistService)
     {
     }
 
@@ -47,6 +47,7 @@ class ShiftService
             $service->started_at = $restaurant->getNow();
             $service->profit = 0;
             $service->save();
+            $this->guestlistService->admitArrivals($restaurant);
 
             return $service;
         });
@@ -89,7 +90,7 @@ class ShiftService
     /**
      * Ends the ongoing service. Orders that are still going are finished and paid for, after which the profit is
      * added to the restaurant's money and logged in the service history. All dirty equipment is cleaned, the
-     * employees stop working, and the restaurant's current time is cleared
+     * employees stop working, the guestlist is cleared, and the restaurant's current time is cleared
      * @param Restaurant $restaurant The restaurant
      * @return array The summary of the service, as given by getSummary
      * @throws InvalidArgumentException Thrown when no service is ongoing
@@ -135,6 +136,9 @@ class ShiftService
 
             // Boosts last for the service they were activated in
             ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->delete();
+
+            // The guestlist is for the day of the service, so the next day starts with an empty one
+            $this->guestlistService->clearGuestlist($restaurant);
 
             // The staff goes home, while prep that is still queued waits for the next service
             Employee::where('restaurant_uuid', $restaurant->uuid)->update(['stations' => null]);

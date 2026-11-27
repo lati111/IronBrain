@@ -402,6 +402,40 @@
     min-width: 0;
 }
 
+/*| Parties |*/
+
+/* Customers that arrived together are marked in the same colour, which is set per party */
+.service-customer.in-party {
+    border-left: 4px solid hsl(var(--party-hue) 65% 50%);
+}
+
+/* The box a party waits in at the entrance, which is dragged to a table as a whole */
+.service-party {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 2px solid hsl(var(--party-hue) 65% 50%);
+    border-radius: 0.375rem;
+    background-color: hsl(var(--party-hue) 65% 50% / 0.08);
+    cursor: grab;
+}
+
+.service-party-label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: hsl(var(--party-hue) 65% 35%);
+}
+
+/* The heading a phase's groups are listed under on the guestlist */
+.guestlist-phase {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: rgb(107 114 128);
+}
+
 /*| Service clock |*/
 
 /* Wide enough for the time along with the browser's clock picker, without either being cut off */
@@ -815,6 +849,10 @@
     display: grid;
     grid-template-columns: 16rem minmax(20rem, 1fr);
     gap: 1rem;
+}
+
+.order-columns:has(#order-menu-section.hidden) {
+    grid-template-columns: minmax(20rem, 1fr);
 }
 
 .order-list {
@@ -1405,4 +1443,142 @@
 
 #finance-modal {
     align-items: start;
+}
+
+/* Centred when it fits, and scrolling from the top when it is taller than the screen, as centring alone cuts the top off */
+#guest-modal > div,
+#presets-modal > div {
+    margin-block: auto;
+}
+
+/*| Tag autocomplete |*/
+.restaurant-autocomplete {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 60;
+    max-height: 12rem;
+    overflow-y: auto;
+    background-color: white;
+    border: 1px solid #C9CCD3;
+    border-radius: 0.25rem;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+
+.restaurant-autocomplete-option {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    padding: 0.25rem 0.75rem;
+    text-align: left;
+    background: none;
+    cursor: pointer;
+}
+
+.restaurant-autocomplete-option:hover, .restaurant-autocomplete-active {
+    background-color: #f3f4f6;
+}
+
+.restaurant-autocomplete-count {
+    color: #9ca3af;
+    font-size: 0.8rem;
+}
+
+/*| Guestlist |*/
+
+.guest-group {
+    padding: 0.75rem 1rem;
+}
+
+.guest-list {
+    display: flex;
+    flex-direction: column;
+    margin-top: 0.5rem;
+}
+
+.guest-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.4rem 0;
+}
+
+/* The last column of a line, which holds the phase dropdown or, in a group, its dropdown and delete button */
+.guest-slot {
+    width: 9rem;
+    flex-shrink: 0;
+}
+
+.guest-row.guest-group {
+    padding: 0.75rem 1rem;
+}
+
+/* Guests are divided from one another, not from the top of their container */
+.guest-row + .guest-row {
+    border-top: 1px solid rgba(128, 128, 128, 0.3);
+}
+
+.guest-row[draggable="true"] {
+    cursor: grab;
+}
+
+/* The board's minimum height is set by fitBoard, and its height comes from the main window alone */
+.guest-main {
+    background-color: white;
+}
+
+.guest-sidebar {
+    width: 18rem;
+    flex-shrink: 0;
+    position: relative;
+}
+
+/* Fills the sidebar without adding to its height, so a long customer list scrolls instead of stretching the board */
+.guest-sidebar-body {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background-color: white;
+}
+
+.guest-customer-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.guest-customer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem;
+    border-bottom: 1px solid rgb(243 244 246);
+    border-left: 3px solid transparent;
+}
+
+.guest-customer[draggable="true"] {
+    cursor: grab;
+}
+
+.guest-customer[draggable="true"]:hover {
+    background-color: rgb(249 250 251);
+}
+
+/* A customer already on the list of the shown day can't be added again */
+.guest-customer.listed {
+    border-left-color: rgb(220 38 38);
+    color: rgb(156 163 175);
+}
+
+.order-option {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 0.25rem;
 }

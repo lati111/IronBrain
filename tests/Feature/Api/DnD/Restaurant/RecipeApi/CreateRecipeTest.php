@@ -69,6 +69,16 @@ class CreateRecipeTest extends AbstractApiFeatureTester implements PostOperation
         $this->assertIntegerValidation('portions');
     }
 
+    public function test_tags_are_stored_lowercase_and_without_duplicates(): void
+    {
+        $response = $this->getHttpClient($this->getOperationUser())
+            ->post($this->getRoute(), $this->getPostParameters(['tags' => 'Vegetarian, fruity ,vegetarian,']));
+
+        $response->assertCreated();
+        $recipe = Recipe::where('uuid', $response->json('data.uuid'))->first();
+        $this->assertEquals(['vegetarian', 'fruity'], $recipe->getTags());
+    }
+
     public function test_portions_must_be_at_least_one(): void
     {
         $this->getHttpClient($this->getOperationUser())

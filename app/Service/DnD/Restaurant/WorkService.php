@@ -38,6 +38,7 @@ class WorkService
         private readonly BoostService $boostService,
         private readonly FloorService $floorService,
         private readonly SatisfactionService $satisfactionService,
+        private readonly GuestlistService $guestlistService,
     ) {
     }
 
@@ -392,6 +393,7 @@ class WorkService
 
             $restaurant->setNow($restaurant->getNow()->addMinutes($minutes));
             $restaurant->save();
+            $this->guestlistService->admitArrivals($restaurant);
         });
     }
 
@@ -412,6 +414,7 @@ class WorkService
 
             $restaurant->setNow($target);
             $restaurant->save();
+            $this->guestlistService->admitArrivals($restaurant);
         });
     }
 

@@ -31,6 +31,7 @@ class OrderService
         private readonly EquipmentService $equipmentService,
         private readonly WorkService $workService,
         private readonly SatisfactionService $satisfactionService,
+        private readonly AutoOrderService $autoOrderService,
     )
     {
     }
@@ -50,7 +51,7 @@ class OrderService
             ->orderBy('ordered_at')
             ->orderBy('created_at')
             ->get()
-            ->map(function (Order $order) use ($now) {
+            ->map(function (Order $order) use ($restaurant, $now) {
                 $stages = $this->satisfactionService->getServiceStages($order, $now);
                 $service = round(array_sum($stages), 2);
                 $items = $order->Items->sortBy('created_at');
@@ -75,6 +76,8 @@ class OrderService
                     'satisfaction' => $ratings->isEmpty() ? null : round($ratings->avg(), 1),
                     'service_quality' => $service,
                     'service_stages' => $stages,
+                    // What the table's auto-orders still leave to the one taking the order
+                    'pending' => $order->status === Order::STATUS_TAKEN ? $this->autoOrderService->describePending($order, $restaurant) : [],
                     'items' => $items->map(fn (OrderItem $item) => [
                         'uuid' => $item->uuid,
                         'recipe_uuid' => $item->recipe_uuid,
@@ -193,8 +196,8 @@ class OrderService
      * @param array $entries The items the order should have: existing ones with their item and customer, and new
      *                       ones with their recipe and customer
      * @param int|null $waitOffset How many minutes the table may wait for its food, or null to leave it as it is
-     * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, or
-     *                                  a customer isn't seated at the table
+     * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, a
+     *                                  customer isn't seated at the table, or the auto-orders there aren't settled yet
      */
     public function editOrder(Restaurant $restaurant, Order $order, array $entries, ?int $waitOffset = null): void
     {
@@ -206,6 +209,11 @@ class OrderService
         // What was ordered is only known once the waiter is done taking it
         if ($order->status === Order::STATUS_TAKING && !$order->Items()->exists()) {
             throw new InvalidArgumentException('The order at ' . $order->Table->name . ' is still being taken');
+        }
+
+        // What the auto-orders ask for is settled first, as taking something off costs the service
+        if ($order->status === Order::STATUS_TAKEN && Customer::where('table_uuid', $order->table_uuid)->whereNotNull('auto_order')->exists()) {
+            throw new InvalidArgumentException('The auto-orders at ' . $order->Table->name . ' still have to be settled');
         }
 
         $table = $order->Table;
@@ -417,7 +425,8 @@ class OrderService
      * Works out what the customers of an order tip as they pay. A customer tips for each of their portions that was
      * served leaving them at least as satisfied as they expect, a share of its price for each satisfaction from their
      * expectation on: their tip rate for meeting it, twice that for one above it, and so on. All together it never goes
-     * over their tip cap. Portions for the table as a whole, and of customers no longer around, go without
+     * over their tip cap, nor over their budget. Portions for the table as a whole, and of customers no longer around, go
+     * without
      * @param Order $order The order
      * @return float What they tip together, in bits
      */
@@ -432,7 +441,9 @@ class OrderService
 
             $tip = $items->filter(fn (OrderItem $item) => $item->satisfaction !== null && $item->satisfaction >= $customer->tip_expectation)
                 ->sum(fn (OrderItem $item) => $item->price * $customer->tip_rate / 100 * ($item->satisfaction - $customer->tip_expectation + 1));
-            $tips += min($tip, $customer->tip_cap);
+            // A customer with a budget never goes over it with their tip
+            $cap = $customer->budget === null ? $customer->tip_cap : min($customer->tip_cap, max(0, $customer->budget - $items->sum('price')));
+            $tips += min($tip, $cap);
         }
 
         return round($tips, 2);

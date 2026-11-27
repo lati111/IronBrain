@@ -75,6 +75,8 @@ class SatisfactionService
      * Gets what each step of an order added to its service quality, as it stands at a moment
      * - entrance: a point for every minute the table waited at the entrance before being seated
      * - ordering: a point for every 5 minutes it waited for the waiter to come and take the order
+     * - substitutions: a point for every recipe of an auto-order that was swapped for another
+     * - removals: a point of satisfaction, so two of quality, for every part of an auto-order that was taken off
      * - waiter: the hospitality of the waiters, by the share of the time they waited the table
      * - serving: a point for every 5 minutes the food took past the wait offset, or up to 2 for coming in time
      * - bill: a point for every 5 minutes it waited for the bill once it asked for it
@@ -88,6 +90,8 @@ class SatisfactionService
         $stages = [
             'entrance' => (float) -$order->entrance_wait,
             'ordering' => (float) -floor($order->order_wait / self::WAIT_MINUTES_PER_POINT),
+            'substitutions' => (float) -$order->substitutions,
+            'removals' => (float) -$order->removals * self::SERVICE_QUALITY_PER_SATISFACTION,
             'waiter' => round($this->getWaiterBonus($order), 2),
             'serving' => (float) $this->rateServing($order, $now),
             'bill' => $order->bill_requested_at !== null
@@ -132,11 +136,11 @@ class SatisfactionService
     public function rateOrder(Order $order, Carbon $now): void
     {
         $service = $this->getServiceQuality($order, $now);
+        $meal = $this->getMealRating($order->Items);
         foreach ($order->Items as $item) {
             if ($item->meal_satisfaction === null) {
                 continue;
             }
-        $meal = $this->getMealRating($order->Items);
 
             $item->satisfaction = $this->combine($meal, $service);
             $item->save();
@@ -147,11 +151,11 @@ class SatisfactionService
      * Gets how satisfied the customer is with an entry: its rating once the order is finished, or what it would be
      * when finished with the meals and service as they stand
      * @param OrderItem $item The entry
+     * @param float|null $meal The rating of the meals of its order as it stands
      * @param float $service The service quality of its order as it stands
      * @return float|null The rating, or null while it isn't served
      */
     public function estimate(OrderItem $item, ?float $meal, float $service): ?float
-     * @param float|null $meal The rating of the meals of its order as it stands
     {
         if ($item->satisfaction !== null || $item->meal_satisfaction === null) {
             return $item->satisfaction;

@@ -136,7 +136,11 @@ Route::prefix('/dnd/restaurant')
             Route::post('/order/{order_uuid}/consume', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'consumeOrder'])
                 ->name('api.dnd.restaurant.service.order.consume');
             Route::post('/order/{order_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'editOrder'])
-                ->name('api.dnd.restaurant.service.order.edit');
+                ->name('api.dnd.restaurant.service.order.edit')
+                ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/order/{order_uuid}/auto-order', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'settleAutoOrder'])
+                ->name('api.dnd.restaurant.service.order.auto-order')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/order/{order_uuid}/adjust', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'adjustOrder'])
                 ->name('api.dnd.restaurant.service.order.adjust');
             Route::post('/order/{order_uuid}/item/{item_uuid}/consume', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'consumeOrderItem'])
@@ -146,7 +150,8 @@ Route::prefix('/dnd/restaurant')
             Route::post('/order/{order_uuid}/finish', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'finishOrder'])
                 ->name('api.dnd.restaurant.service.order.finish');
             Route::post('/order/{order_uuid}/cancel', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'cancelOrder'])
-                ->name('api.dnd.restaurant.service.order.cancel');
+                ->name('api.dnd.restaurant.service.order.cancel')
+                ->withoutMiddleware('dnd.restaurant.manager');
 
             Route::post('/sale/{recipe_uuid}', [\App\Http\Api\Modules\DnD\Restaurant\ServiceApi::class, 'setSale'])
                 ->name('api.dnd.restaurant.service.sale.set');
@@ -233,6 +238,42 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.floor.customer.entrance');
             Route::post('/customer/{customer_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'deleteCustomer'])
                 ->name('api.dnd.restaurant.floor.customer.delete');
+
+            Route::post('/guestgroup/{group_uuid}/add', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'addGuestGroup'])
+                ->name('api.dnd.restaurant.floor.guestgroup.add');
+            Route::post('/guestgroup/{group_uuid}/seat', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'seatParty'])
+                ->name('api.dnd.restaurant.floor.guestgroup.seat')
+                ->withoutMiddleware('dnd.restaurant.manager');
+        });
+
+        Route::prefix('/{restaurant_uuid}/guestlist')->group(function() {
+            Route::get('/', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'getGuestlist'])
+                ->name('api.dnd.restaurant.guestlist.get');
+
+            Route::post('/group/create', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'createGroup'])
+                ->name('api.dnd.restaurant.guestlist.group.create');
+            Route::post('/group/{group_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'editGroup'])
+                ->name('api.dnd.restaurant.guestlist.group.edit');
+            Route::post('/group/{group_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'deleteGroup'])
+                ->name('api.dnd.restaurant.guestlist.group.delete');
+            Route::post('/guest/add', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'addGuest'])
+                ->name('api.dnd.restaurant.guestlist.guest.add');
+            Route::post('/guest/{guest_uuid}/move', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'moveGuest'])
+                ->name('api.dnd.restaurant.guestlist.guest.move');
+            Route::post('/preset/create', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'createPreset'])
+                ->name('api.dnd.restaurant.guestlist.preset.create');
+            Route::post('/preset/{preset_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'editPreset'])
+                ->name('api.dnd.restaurant.guestlist.preset.edit');
+            Route::post('/preset/{preset_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'deletePreset'])
+                ->name('api.dnd.restaurant.guestlist.preset.delete');
+            Route::post('/guest/{guest_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'editGuest'])
+                ->name('api.dnd.restaurant.guestlist.guest.edit');
+            Route::post('/guest/{guest_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'deleteGuest'])
+                ->name('api.dnd.restaurant.guestlist.guest.delete');
+            Route::post('/fill/suggest', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'suggestFill'])
+                ->name('api.dnd.restaurant.guestlist.fill.suggest');
+            Route::post('/fill', [\App\Http\Api\Modules\DnD\Restaurant\GuestlistApi::class, 'fillDay'])
+                ->name('api.dnd.restaurant.guestlist.fill');
         });
 
         Route::prefix('/{restaurant_uuid}/finances')->group(function() {
