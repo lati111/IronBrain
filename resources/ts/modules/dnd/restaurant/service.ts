@@ -1,6 +1,6 @@
 import {getData} from "../../../main";
 import {openModal, init as initModals, closeModal} from "../../../components/modal";
-import {postOnce, restoreSidebar, setField, setupDropTarget, showWhileDragging, submitForm, toggleSidebar} from "./shared";
+import {postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
 import {initKitchen} from "./kitchen";
 import {cloneTemplate, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
@@ -81,6 +81,7 @@ async function init(): Promise<void> {
 
     initModals();
     initSidebar();
+    setupMoneyInput(document.querySelector<HTMLInputElement>('#customer-create-form input[name="tip_cap"]')!);
     const kitchen = initKitchen(root.dataset.serviceUrl!);
 
     // Tables show their orders, and the sidebar the ingredients, which come with the kitchen's state

@@ -1,5 +1,5 @@
 import {closeModal, openModal} from "../../../../components/modal";
-import {BoostTarget, MEAL_BOOST_TARGETS, submitForm} from "../shared";
+import {BoostTarget, MEAL_BOOST_TARGETS, refreshMoneyInputs, submitForm} from "../shared";
 import {setFormValues, setModalMode} from "../dom";
 import {EditableTab, getTable, Player, postFloor, setFloor, state, TAB_LABELS} from "./floor";
 
@@ -79,6 +79,7 @@ export function openCustomerModal(uuid: string | null): void {
     }
     // The checkbox shares its name with a hidden fallback field, so namedItem would return a RadioNodeList instead
     (form.querySelector('input[name="revealed"][type="checkbox"]') as HTMLInputElement).checked = customer?.revealed ?? false;
+    refreshMoneyInputs(form);
 
     showEditModal('customer', customer !== null);
 }
