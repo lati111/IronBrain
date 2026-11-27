@@ -45,6 +45,8 @@ export interface Employee {
     prep_speed: number;
     capacity: number;
     cooking_quality: number;
+    hospitality: number;
+    waiting_capacity: number;
     /** The player controlling the employee during service, if any */
     player_uuid: string | null;
     player_name: string | null;

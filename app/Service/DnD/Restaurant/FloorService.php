@@ -80,6 +80,8 @@ class FloorService
                 'prep_speed' => $employee->prep_speed,
                 'capacity' => $employee->capacity,
                 'cooking_quality' => $employee->cooking_quality,
+                'hospitality' => $employee->hospitality,
+                'waiting_capacity' => $employee->waiting_capacity,
                 'player_uuid' => $employee->player_uuid,
                 'player_name' => $employee->Player?->username,
             ])->values()->all(),
