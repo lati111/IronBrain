@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Auth;
  * @property float|null budget The most the customer spends in total, tips included, or null when there is no limit
  * @property bool prefer_prepared Whether the customer goes for meals that are already cooking or cooked
  * @property array|null auto_order The options the customer orders by themselves, until their order is placed
+ * @property array|null guest_order The budget, auto-order, meals and manual order the customer was last put on the
+ *                               guestlist with, which a new guestlist entry starts from
  * @property string|null guest_group_uuid The uuid of the guestlist group the customer arrived with, when it was more than one
  */
 class Customer extends RestaurantDataModel
@@ -51,6 +53,7 @@ class Customer extends RestaurantDataModel
         'budget' => 'float',
         'prefer_prepared' => 'boolean',
         'auto_order' => 'array',
+        'guest_order' => 'array',
     ];
 
     /** @var array<string, bool> Whether the names of a restaurant's customers are hidden from the one looking, by restaurant and user */

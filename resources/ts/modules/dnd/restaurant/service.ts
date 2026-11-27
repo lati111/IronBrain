@@ -7,7 +7,7 @@ import {toggleMenu} from "./kitchen/menu";
 import {describeOrder, openOrderDetails} from "./kitchen/order-details";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
 import {
-    canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, refreshServiceState,
+    canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
 } from "./kitchen/state";
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
 import {Order} from "./kitchen/types";
@@ -110,10 +110,11 @@ async function init(): Promise<void> {
         offerTakenOrder();
     });
 
-    // During service the floor and kitchen need the room, so the sidebar starts closed. Players only see conversions
-    restoreSidebar('dnd-restaurant-service-sidebar-collapsed', true);
+    // Whoever runs the service starts on the guestlist. Players only see conversions, with the sidebar closed to leave
+    // the floor and kitchen the room
+    restoreSidebar('dnd-restaurant-service-sidebar-collapsed', root.dataset.player === '1');
     if (root.dataset.player === '1') {
-        activeTab = 'conversion';
+        activeTab = 'queue';
     }
 
     setupDropTarget(document.querySelector('#service-entrance') as HTMLElement, CUSTOMER_MIME, (data) => {
@@ -462,12 +463,6 @@ function createCustomerChip(customer: Customer): HTMLElement {
         chip.classList.add('on-the-way');
     }
 
-    // Everyone of a party is marked the same, also once seated
-    if (customer.party_uuid !== null) {
-        chip.classList.add('in-party');
-        chip.style.setProperty('--party-hue', String(getPartyHue(customer.party_uuid)));
-    }
-
     // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait
     if (isPlayer() && !(customer.at_entrance && mayWaitAny())) {
         chip.draggable = false;
@@ -568,8 +563,38 @@ async function seatCustomer(uuid: string, tableUuid: string | null, seat: number
         setFloor(response.data.floor);
         // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
         await refreshServiceState();
+        if (tableUuid !== null) await advanceUntilSeated(tableUuid);
     } catch {
         // The error has already been shown to the user
+    }
+}
+
+/** The most minutes the clock is moved forward by itself while customers are being seated */
+const MAX_SEATING_MINUTES = 30;
+
+/**
+ * Moves the clock forward a minute at a time until everyone who was sent to a seat has sat down and the waiter has
+ * taken the order of their table, so the one running the service doesn't have to wait it out. It stops when someone is
+ * left at the entrance who hasn't been sent to a seat yet, as they may still want to seat them first
+ * @param tableUuid The table they were seated at, whose order is waited for even when they sat down straight away
+ */
+async function advanceUntilSeated(tableUuid: string): Promise<void> {
+    if (isPlayer()) return;
+
+    // The tables customers were sent to, whose orders are waited for once everyone is seated
+    const tables = new Set<string>([tableUuid]);
+    for (let minutes = 0; minutes < MAX_SEATING_MINUTES; minutes++) {
+        for (const customer of floor.customers) {
+            if (customer.seating !== null) tables.add(customer.seating.table_uuid);
+        }
+        if (floor.customers.some((customer) => customer.at_entrance && customer.seating === null)) return;
+
+        const seating = floor.customers.some((customer) => customer.seating !== null);
+        const taking = getServiceState()?.waiting.some((job) => tables.has(job.table_uuid) && job.order_uuid !== null && job.served_meal_uuid === null) ?? false;
+        if (!seating && !taking) return;
+
+        if (!await postParameters('/time', {advance: '1'}, false, true)) return;
+        setFloor((await getData(apiUrl)).data);
     }
 }
 
@@ -586,6 +611,7 @@ async function seatParty(uuid: string, tableUuid: string): Promise<void> {
         setFloor(response.data.floor);
         // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
         await refreshServiceState();
+        await advanceUntilSeated(tableUuid);
     } catch {
         // The error has already been shown to the user
     }

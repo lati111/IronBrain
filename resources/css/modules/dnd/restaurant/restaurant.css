@@ -404,11 +404,6 @@
 
 /*| Parties |*/
 
-/* Customers that arrived together are marked in the same colour, which is set per party */
-.service-customer.in-party {
-    border-left: 4px solid hsl(var(--party-hue) 65% 50%);
-}
-
 /* The box a party waits in at the entrance, which is dragged to a table as a whole */
 .service-party {
     display: flex;
@@ -1383,6 +1378,10 @@
     font-size: 0.75rem;
     color: rgb(202 138 4);
     white-space: nowrap;
+}
+
+.order-satisfaction-total {
+    color: rgb(202 138 4);
 }
 
 /*| Boosts */

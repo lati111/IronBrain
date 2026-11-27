@@ -253,6 +253,20 @@ class AddGuestTest extends AbstractFeatureTester
         $this->assertCount(0, $response->json('data.groups.0.guests'));
     }
 
+    public function test_customer_keeps_their_order_for_the_next_time_they_are_listed(): void
+    {
+        $guest = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'group_uuid' => $this->group->uuid])->json('data.uuid');
+        $this->postAsOwner('guest.edit', ['budget' => 12, 'auto_order' => [['type' => 'dish', 'tags' => ['meat']]]], ['guest_uuid' => $guest])->assertOk();
+
+        Guest::where('uuid', $guest)->delete();
+        $again = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'group_uuid' => $this->tomorrow->uuid]);
+
+        $again->assertCreated();
+        $listed = Guest::where('uuid', $again->json('data.uuid'))->first();
+        $this->assertEquals(12.0, $listed->budget);
+        $this->assertEquals(['meat'], $listed->auto_order[0]['tags']);
+    }
+
     public function test_guest_is_removed_from_the_list_but_the_customer_stays(): void
     {
         $uuid = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid])->json('data.uuid');

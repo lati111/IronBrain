@@ -13,7 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * How satisfied customers are, from 1 to 5, made up of how they liked their meal and how they liked the service.
+ * How satisfied customers are, from 1 up, made up of how they liked their meal and how they liked the service.
  * A meal is rated by its quality as it is served. The service is rated for the order as a whole, by how long the table
  * waited at each step and how well it was waited, and only counts once the order is finished
  */
@@ -21,8 +21,6 @@ class SatisfactionService
 {
     /** @var int The lowest rating */
     public const int MIN = 1;
-    /** @var int The highest rating */
-    public const int MAX = 5;
 
     /** @var int How many points of meal quality add a satisfaction */
     public const int MEAL_QUALITY_PER_SATISFACTION = 5;
@@ -37,6 +35,8 @@ class SatisfactionService
     private const int SERVED_EARLY = 2;
     /** @var int What the food arriving before the table's wait offset adds */
     private const int SERVED_IN_TIME = 1;
+    /** @var float The share of the waiters' hospitality that counts towards the service */
+    public const float HOSPITALITY_SHARE = 0.5;
     /** @var float The share of the service lost for each table a waiter waits beside this one, within their capacity */
     public const float EXTRA_TABLE_PENALTY = 0.1;
     /** @var float The share of the service lost for each table a waiter waits beyond their capacity */
@@ -55,18 +55,6 @@ class SatisfactionService
     {
         $spoiled = $plate->expires_at !== null && $at->gte($plate->expires_at) ? self::SPOILED : 0;
         return round(($plate->quality ?? 0) / self::MEAL_QUALITY_PER_SATISFACTION + $spoiled, 2);
-    }
-
-    /**
-     * Gets how much the customers liked their meals over their whole stay: the average of what each served entry was
-     * rated, leaving out those that weren't served
-     * @param iterable<OrderItem> $items The entries of the order
-     * @return float|null The rating of the meals, or null while none was served
-     */
-    public function getMealRating(iterable $items): ?float
-    {
-        $ratings = collect($items)->pluck('meal_satisfaction')->filter(fn (?float $rating) => $rating !== null);
-        return $ratings->isEmpty() ? null : round($ratings->avg(), 2);
     }
 
     //| Service
@@ -92,7 +80,7 @@ class SatisfactionService
             'ordering' => (float) -floor($order->order_wait / self::WAIT_MINUTES_PER_POINT),
             'substitutions' => (float) -$order->substitutions,
             'removals' => (float) -$order->removals * self::SERVICE_QUALITY_PER_SATISFACTION,
-            'waiter' => round($this->getWaiterBonus($order), 2),
+            'waiter' => round($this->getWaiterBonus($order) * self::HOSPITALITY_SHARE, 2),
             'serving' => (float) $this->rateServing($order, $now),
             'bill' => $order->bill_requested_at !== null
                 ? (float) -floor($this->minutesBetween($order->bill_requested_at, $now) / self::WAIT_MINUTES_PER_POINT)
@@ -120,48 +108,46 @@ class SatisfactionService
      * Combines how a meal was liked with the service quality of its order into a rating
      * @param float $meal The rating of the meal
      * @param float $service The service quality of the order
-     * @return float The rating, from MIN to MAX
+     * @return float The rating, at least MIN
      */
     public function combine(float $meal, float $service): float
     {
-        return round(max(self::MIN, min(self::MAX, $meal + $service / self::SERVICE_QUALITY_PER_SATISFACTION)), 2);
+        return round(max(self::MIN, $meal + $service / self::SERVICE_QUALITY_PER_SATISFACTION), 2);
     }
 
     /**
-     * Rates every served entry of an order, combining how the meals were liked over the stay with the service as the
-     * order finishes. Entries that were never served go without
+     * Rates every served entry of an order, combining how its own meal was liked with the service as the order
+     * finishes. Entries that were never served go without
      * @param Order $order The order
      * @param Carbon $now The restaurant's current time
      */
     public function rateOrder(Order $order, Carbon $now): void
     {
         $service = $this->getServiceQuality($order, $now);
-        $meal = $this->getMealRating($order->Items);
         foreach ($order->Items as $item) {
             if ($item->meal_satisfaction === null) {
                 continue;
             }
 
-            $item->satisfaction = $this->combine($meal, $service);
+            $item->satisfaction = $this->combine($item->meal_satisfaction, $service);
             $item->save();
         }
     }
 
     /**
      * Gets how satisfied the customer is with an entry: its rating once the order is finished, or what it would be
-     * when finished with the meals and service as they stand
+     * when finished with its meal and the service as they stand
      * @param OrderItem $item The entry
-     * @param float|null $meal The rating of the meals of its order as it stands
      * @param float $service The service quality of its order as it stands
      * @return float|null The rating, or null while it isn't served
      */
-    public function estimate(OrderItem $item, ?float $meal, float $service): ?float
+    public function estimate(OrderItem $item, float $service): ?float
     {
         if ($item->satisfaction !== null || $item->meal_satisfaction === null) {
             return $item->satisfaction;
         }
 
-        return $this->combine($meal, $service);
+        return $this->combine($item->meal_satisfaction, $service);
     }
 
     /**

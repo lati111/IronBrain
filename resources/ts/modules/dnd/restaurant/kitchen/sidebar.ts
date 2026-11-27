@@ -1,16 +1,17 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {describeMealBoostEffects, describeSpeedBonus, formatMoney, refreshMoneyInputs, setField, setupMoneyInput} from "../shared";
 import {setupBoostDrag} from "./drag";
-import {cloneTemplate, createEmptyRow, formatMinutes} from "./elements";
-import {getServiceState, post} from "./state";
-import {KitchenRecipe, ServiceBoost, ServiceConversion, ServiceIngredient} from "./types";
+import {cloneTemplate, createEmptyRow, describeJobTimer, formatMinutes} from "./elements";
+import {getServiceState, mayWait, mayWorkAt, post} from "./state";
+import {KitchenRecipe, ServiceBoost, ServiceConversion, ServiceIngredient, WorkStationCode} from "./types";
 
 /**
  * The sidebar tabs listing what comes with the service state: the ingredients that can be brought in during service,
- * the conversions that can be done in the prep area, the boosts, and the recipes' sales
+ * the conversions that can be done in the prep area, the boosts, the recipes' sales, and the queue of jobs a player
+ * has their employees work through
  */
 
-export type KitchenTab = 'ingredient' | 'conversion' | 'boost' | 'sale';
+export type KitchenTab = 'queue' | 'ingredient' | 'conversion' | 'boost' | 'sale';
 
 /** The ingredient the pile modal is adding */
 let pileIngredient: ServiceIngredient | null = null;
@@ -59,6 +60,9 @@ export function getAddButton(row: HTMLElement): HTMLElement {
 export function renderKitchenTab(tab: KitchenTab): void {
     const state = getServiceState();
     switch (tab) {
+        case 'queue':
+            renderSidebarList(getQueue(), (entry) => entry.name, 'Nothing queued', fillQueueRow);
+            break;
         case 'ingredient':
             renderSidebarList(state?.ingredients ?? [], (ingredient) => ingredient.name, 'No ingredients yet', fillIngredientRow);
             break;
@@ -72,6 +76,46 @@ export function renderKitchenTab(tab: KitchenTab): void {
             renderSidebarList(state?.recipes ?? [], (recipe) => recipe.name, 'No recipes yet', fillSaleRow);
             break;
     }
+}
+
+//| Queue
+
+/** A job a player's employees work through */
+interface QueueEntry {
+    name: string;
+    /** Where the job is done, such as "Prep" or "Booth" */
+    place: string;
+    minutesLeft: number | null;
+}
+
+/** The jobs of the areas and tables a player's employees work, in the order they are done */
+function getQueue(): QueueEntry[] {
+    const state = getServiceState();
+    if (state === null) return [];
+
+    const entries: QueueEntry[] = [];
+    for (const area of ['prep', 'cleaning'] as WorkStationCode[]) {
+        if (!mayWorkAt(area)) continue;
+
+        for (const job of state.stations[area].jobs) {
+            const conversion = job.conversion;
+            const name = conversion !== null
+                ? `Convert ${conversion.input_name} into ${conversion.output_name}`
+                : state.meals.find((meal) => meal.uuid === job.meal_uuid)?.name ?? `Clean ${state.equipment.find((piece) => piece.uuid === job.equipment_uuid)?.name ?? 'equipment'}`;
+            entries.push({name, place: area === 'prep' ? 'Prep' : 'Cleaning', minutesLeft: job.minutes_left});
+        }
+    }
+
+    for (const job of state.waiting.filter((candidate) => mayWait(candidate.table_uuid))) {
+        entries.push({name: job.task, place: 'Waiting', minutesLeft: job.minutes_left});
+    }
+    return entries;
+}
+
+/** Queued jobs only show where and when they are done */
+function fillQueueRow(row: HTMLElement, entry: QueueEntry): void {
+    setField(row, 'meta', `${entry.place} · ${describeJobTimer(entry.minutesLeft)}`);
+    getAddButton(row).remove();
 }
 
 //| Ingredients

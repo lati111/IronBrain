@@ -173,7 +173,7 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->assertEquals(1, $item->fresh()->satisfaction);
     }
 
-    public function test_the_rating_stays_between_1_and_5(): void
+    public function test_the_rating_never_drops_below_1(): void
     {
         $order = $this->order([], $this->bilbo, $this->frodo);
         $plate = $this->plate(10);
@@ -183,13 +183,11 @@ class SatisfactionTest extends AbstractFeatureTester
 
         $this->finish($order);
 
-        $rating = $low->fresh()->satisfaction;
-        $this->assertEquals($rating, $high->fresh()->satisfaction);
-        $this->assertGreaterThanOrEqual(1, $rating);
-        $this->assertLessThanOrEqual(5, $rating);
+        $this->assertEquals(1, $low->fresh()->satisfaction);
+        $this->assertGreaterThan(1, $high->fresh()->satisfaction);
     }
 
-    public function test_the_meals_are_liked_by_their_average_over_the_stay(): void
+    public function test_each_meal_is_rated_by_how_it_was_liked_with_the_service(): void
     {
         $order = $this->order([], $this->bilbo, $this->frodo);
         $good = $this->deliver($this->plate(30));
@@ -197,8 +195,8 @@ class SatisfactionTest extends AbstractFeatureTester
 
         $this->finish($order);
 
-        // Meals liked for 4 and 0.4 average 2.2, and the service adds a star
-        $this->assertEquals([3.2, 3.2], [$good->fresh()->satisfaction, $bad->fresh()->satisfaction]);
+        // Meals liked for 4 and 0.4, and the service adds a star to each
+        $this->assertEquals([5, 1.4], [$good->fresh()->satisfaction, $bad->fresh()->satisfaction]);
     }
 
     //| service
@@ -231,19 +229,20 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->waiter->hospitality = 4;
         $this->waiter->save();
         $this->order([], $this->bilbo, $this->frodo);
-        $this->assertEquals(4, $this->getServiceStages()['waiter']);
+        // Half of their hospitality counts
+        $this->assertEquals(2, $this->getServiceStages()['waiter']);
 
         $other = $this->assignTestWaiter($this->table, 'Other');
         $other->hospitality = 2;
         $other->save();
         $this->advance(4);
-        $this->assertEquals(3, $this->getServiceStages()['waiter']);
+        $this->assertEquals(1.5, $this->getServiceStages()['waiter']);
 
         // Nobody waited the table for the other half of the time
         $this->table->employee_uuid = null;
         $this->table->save();
         $this->advance(8);
-        $this->assertEquals(1.5, $this->getServiceStages()['waiter']);
+        $this->assertEquals(0.75, $this->getServiceStages()['waiter']);
     }
 
     public function test_food_arriving_quickly_adds_to_the_service(): void
@@ -345,7 +344,7 @@ class SatisfactionTest extends AbstractFeatureTester
         // Before the order is finished, the rating is what it would be with the service as it stands
         $state = $this->getState();
         $this->assertEquals(4, $state->json('data.orders.0.satisfaction'));
-        $this->assertEqualsCanonicalizing([4, 4], array_column($state->json('data.orders.0.items'), 'satisfaction'));
+        $this->assertEqualsCanonicalizing([5, 3], array_column($state->json('data.orders.0.items'), 'satisfaction'));
 
         $this->finish($order);
         $this->callService('end')->assertOk();
@@ -358,7 +357,7 @@ class SatisfactionTest extends AbstractFeatureTester
         // Both portions were ordered at once, so either customer may have been served first
         $customers = collect($details->json('data.customers'));
         $this->assertEqualsCanonicalizing(['Bilbo', 'Frodo'], $customers->pluck('name')->all());
-        $this->assertEqualsCanonicalizing([4, 4], $customers->pluck('satisfaction')->all());
+        $this->assertEqualsCanonicalizing([5, 3], $customers->pluck('satisfaction')->all());
     }
 
     public function test_nothing_is_rated_before_it_is_served(): void

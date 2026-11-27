@@ -56,8 +56,7 @@ class OrderService
                 $service = round(array_sum($stages), 2);
                 $items = $order->Items->sortBy('created_at');
                 // How satisfied the table would be paying now, or null before anything was served
-                $meal = $this->satisfactionService->getMealRating($items);
-                $ratings = $items->map(fn (OrderItem $item) => $this->satisfactionService->estimate($item, $meal, $service))
+                $ratings = $items->map(fn (OrderItem $item) => $this->satisfactionService->estimate($item, $service))
                     ->filter(fn (?float $rating) => $rating !== null);
 
                 return [
@@ -92,7 +91,7 @@ class OrderService
                         'quality' => $item->quality,
                         'quality_stages' => $item->quality_stages,
                         'meal_satisfaction' => $item->meal_satisfaction,
-                        'satisfaction' => $this->satisfactionService->estimate($item, $meal, $service),
+                        'satisfaction' => $this->satisfactionService->estimate($item, $service),
                     ])->values()->all(),
                 ];
             })->values()->all();
@@ -426,7 +425,7 @@ class OrderService
      * served leaving them at least as satisfied as they expect, a share of its price for each satisfaction from their
      * expectation on: their tip rate for meeting it, twice that for one above it, and so on. All together it never goes
      * over their tip cap, nor over their budget. Portions for the table as a whole, and of customers no longer around, go
-     * without
+     * without. The tip is rounded up to whole bits
      * @param Order $order The order
      * @return float What they tip together, in bits
      */
@@ -446,7 +445,7 @@ class OrderService
             $tips += min($tip, $cap);
         }
 
-        return round($tips, 2);
+        return ceil($tips);
     }
 
     /**

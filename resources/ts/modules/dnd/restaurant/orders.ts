@@ -230,6 +230,7 @@ function renderOrderItems(): void {
             customer.appendChild(new Option(seated.name, seated.uuid));
         }
         customer.value = item.customerUuid ?? '';
+        customer.disabled = autoMode && item.uuid !== null;
         customer.addEventListener('change', () => item.customerUuid = customer.value === '' ? null : customer.value);
 
         // What has been brought to the table stays on the order

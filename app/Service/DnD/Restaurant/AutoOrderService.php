@@ -355,11 +355,11 @@ class AutoOrderService
      * Gets the most a customer tips for a portion, when they rate it as well as can be
      * @param Customer $customer The customer
      * @param float $price What the portion costs
-     * @return float The tip, in bits
+     * @return float The tip, in whole bits
      */
     private function getMaxTip(Customer $customer, float $price): float
     {
-        return $price * $customer->tip_rate / 100 * (self::MAX_SATISFACTION - $customer->tip_expectation + 1);
+        return ceil($price * $customer->tip_rate / 100 * (self::MAX_SATISFACTION - $customer->tip_expectation + 1));
     }
 
     /**

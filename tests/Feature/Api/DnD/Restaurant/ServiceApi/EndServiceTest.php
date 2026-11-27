@@ -191,7 +191,7 @@ class EndServiceTest extends AbstractFeatureTester
         $this->assertEquals([], $response->json('data.expired'));
     }
 
-    public function test_ending_clears_the_guestlist_but_keeps_presets(): void
+    public function test_ending_clears_the_guestlist_but_keeps_presets_when_the_day_advances(): void
     {
         $group = new GuestGroup();
         $group->restaurant_uuid = $this->restaurant->uuid;
@@ -208,11 +208,23 @@ class EndServiceTest extends AbstractFeatureTester
         $preset->name = 'Thirsty villager';
         $preset->save();
 
-        $this->callService('end')->assertOk();
+        $this->callService('end', ['advance_day' => 1])->assertOk();
 
         $this->assertEquals(0, GuestGroup::count());
         $this->assertEquals(0, Guest::count());
         $this->assertEquals(1, GuestPreset::count());
+    }
+
+    public function test_ending_keeps_the_guestlist_while_the_day_stays(): void
+    {
+        $group = new GuestGroup();
+        $group->restaurant_uuid = $this->restaurant->uuid;
+        $group->date = $this->restaurant->date;
+        $group->save();
+
+        $this->callService('end')->assertOk();
+
+        $this->assertEquals(1, GuestGroup::count());
     }
 
     public function test_ending_keeps_the_guestlists_of_later_days(): void
@@ -224,7 +236,7 @@ class EndServiceTest extends AbstractFeatureTester
             $group->save();
         }
 
-        $this->callService('end')->assertOk();
+        $this->callService('end', ['advance_day' => 1])->assertOk();
 
         $this->assertEquals(['1492-03-02'], GuestGroup::all()->map(fn (GuestGroup $group) => $group->date->format('Y-m-d'))->all());
     }
@@ -240,7 +252,7 @@ class EndServiceTest extends AbstractFeatureTester
             $guest->save();
         }
 
-        $this->callService('end')->assertOk();
+        $this->callService('end', ['advance_day' => 1])->assertOk();
 
         $this->assertEquals(['1492-03-02'], Guest::all()->map(fn (Guest $guest) => $guest->date->format('Y-m-d'))->all());
     }

@@ -107,6 +107,41 @@ class GuestlistService
     }
 
     /**
+     * Keeps the order of a guest that is a customer on the customer, so it is the same the next time they are listed
+     * @param Guest $guest The guest
+     */
+    public function rememberOrder(Guest $guest): void
+    {
+        if ($guest->customer_uuid === null) return;
+
+        $customer = $guest->Customer;
+        $customer->guest_order = [
+            'budget' => $guest->budget,
+            'prefer_prepared' => $guest->prefer_prepared,
+            'auto_order' => $guest->auto_order,
+            'meals' => $guest->meals,
+            'manual_order' => $guest->manual_order,
+        ];
+        $customer->save();
+    }
+
+    /**
+     * Gives a guest that is a customer the order the customer was last listed with
+     * @param Guest $guest The guest, who has their customer set
+     */
+    public function recallOrder(Guest $guest): void
+    {
+        $order = $guest->Customer->guest_order;
+        if ($order === null) return;
+
+        $guest->budget = $order['budget'];
+        $guest->prefer_prepared = $order['prefer_prepared'];
+        $guest->auto_order = $order['auto_order'];
+        $guest->meals = $order['meals'];
+        $guest->manual_order = $order['manual_order'];
+    }
+
+    /**
      * Counts how many recipes have each tag, inherited ones included, which the tags are suggested from
      * @param Restaurant $restaurant The restaurant
      * @return array<string, int> The number of recipes, keyed by tag

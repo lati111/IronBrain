@@ -235,6 +235,7 @@ class GuestlistApi extends AbstractApi
             }
 
             $guest->customer_uuid = $customer->uuid;
+            $this->guestlistService->recallOrder($guest);
         } else {
             $preset = $this->findInRestaurant(GuestPreset::class, $restaurant, $request->get('preset_uuid'));
             if ($preset === null) {
@@ -554,6 +555,7 @@ class GuestlistApi extends AbstractApi
             return $invalid;
         }
         $guest->save();
+        $this->guestlistService->rememberOrder($guest);
 
         return $this->respond(Response::HTTP_OK, 'Guest updated', $this->getState($restaurant, $request));
     }

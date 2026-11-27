@@ -5,6 +5,7 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\InventoryService;
 use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\PresenceService;
@@ -34,6 +35,7 @@ class ServiceApi extends AbstractServiceApi
         private readonly ShiftService $shiftService,
         private readonly WorkService $workService,
         private readonly InventoryService $inventoryService,
+        private readonly GuestlistService $guestlistService,
     )
     {
         parent::__construct($serviceStateService);
@@ -235,7 +237,12 @@ class ServiceApi extends AbstractServiceApi
             return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
         }
 
-        $expired = $request->boolean('advance_day') ? $this->inventoryService->advanceDay($restaurant->fresh()) : [];
+        // The guestlist is for the day of the service, so it is only cleared once the next day starts
+        $expired = [];
+        if ($request->boolean('advance_day')) {
+            $this->guestlistService->clearGuestlist($restaurant->fresh());
+            $expired = $this->inventoryService->advanceDay($restaurant->fresh());
+        }
 
         return $this->respond(Response::HTTP_OK, 'Service ended', $summary + [
             'date' => $restaurant->fresh()->date->format('Y-m-d'),

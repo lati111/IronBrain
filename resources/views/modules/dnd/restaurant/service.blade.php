@@ -49,20 +49,23 @@
         <div class="flex gap-3 items-start">
 
             {{--| Sidebar |--}}
-            {{--| Collapsed until opened, as the floor and kitchen need the room during service. Players only see the |--}}
-            {{--| conversions, which they queue while one of their employees works in prep |--}}
-            <aside id="inventory-sidebar" class="inventory-sidebar collapsed rounded shadow border gray-border">
+            {{--| Players only see the conversions, which they queue while one of their employees works in prep, and |--}}
+            {{--| have it collapsed until opened, as the floor and kitchen need the room during service |--}}
+            <aside id="inventory-sidebar" class="inventory-sidebar {{$isPlayer ? 'collapsed' : ''}} rounded shadow border gray-border">
                 <div class="flex items-center border-b">
                     <button class="inventory-sidebar-toggle interactive px-2" onclick="toggleSidebar()" title="Collapse / expand">
                         <span class="inventory-sidebar-toggle-icon">&laquo;</span>
                     </button>
                     <div class="inventory-sidebar-body flex flex-1">
                         @unless($isPlayer)
-                            <button class="inventory-tab flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
                             <button class="inventory-tab active flex-1 py-2" data-tab="guestlist" onclick="switchTab('guestlist')" dusk="guestlist-tab">Guestlist</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="ingredient" onclick="switchTab('ingredient')">Ingredients</button>
                         @endunless
-                        <button class="inventory-tab flex-1 py-2 {{$isPlayer ? 'active' : ''}}" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
+                        @if($isPlayer)
+                            <button class="inventory-tab active flex-1 py-2" data-tab="queue" onclick="switchTab('queue')" dusk="queue-tab">Queue</button>
+                        @endif
+                        <button class="inventory-tab flex-1 py-2" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
                         @unless($isPlayer)
                             <button class="inventory-tab flex-1 py-2" data-tab="boost" onclick="switchTab('boost')">Boosts</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="sale" onclick="switchTab('sale')">Sales</button>

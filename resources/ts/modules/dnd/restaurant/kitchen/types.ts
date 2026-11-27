@@ -175,7 +175,7 @@ export interface OrderItem {
     quality_stages: QualityStages | null;
     /** How the customer liked the meal itself, before the service is added, once served */
     meal_satisfaction: number | null;
-    /** How satisfied the customer is, from 1 to 5, with the service as it stands until the order is finished */
+    /** How satisfied the customer is, from 1 up, with the service as it stands until the order is finished */
     satisfaction: number | null;
 }
 

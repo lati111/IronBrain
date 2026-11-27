@@ -508,6 +508,23 @@ class OrderFlowTest extends AbstractFeatureTester
         $this->assertEquals(15.0, $order->fresh()->total_price);
     }
 
+    public function test_auto_ordered_items_cannot_be_given_to_another_customer(): void
+    {
+        $this->placeOrder([$this->item($this->bilbo)]);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        $order->status = Order::STATUS_TAKEN;
+        $order->save();
+        $item = $order->Items()->first();
+
+        $response = $this->orderAction('edit', $order, ['items' => [
+            ['uuid' => $item->uuid, 'customer_uuid' => $this->frodo->uuid],
+        ]]);
+
+        $response->assertBadRequest();
+        $this->assertEquals('Auto-ordered items stay with their customer', $response->json('message'));
+        $this->assertEquals($this->bilbo->uuid, $item->fresh()->customer_uuid);
+    }
+
     public function test_served_items_cannot_be_removed(): void
     {
         $order = $this->placeServedOrder();

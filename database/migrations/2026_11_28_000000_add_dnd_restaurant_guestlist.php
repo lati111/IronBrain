@@ -111,8 +111,10 @@ return new class extends Migration
             $table->boolean('prefer_prepared')->default(false)->after('budget');
             // Emptied once the order is placed
             $table->json('auto_order')->nullable()->after('prefer_prepared');
+            // What the customer orders when put on the guestlist, kept from the last time so it is the same on any day
+            $table->json('guest_order')->nullable()->after('auto_order');
             // The group of the guestlist the customer arrived with, who are seated together
-            $table->uuid('guest_group_uuid')->nullable()->after('auto_order');
+            $table->uuid('guest_group_uuid')->nullable()->after('guest_order');
 
             $table->foreign('guest_group_uuid')->references('uuid')->on('dnd__restaurant_guest_group')->onDelete('set null')->onUpdate('no action');
         });
@@ -136,7 +138,7 @@ return new class extends Migration
 
         Schema::table('dnd__restaurant_customer', function (Blueprint $table) {
             $table->dropForeign(['guest_group_uuid']);
-            $table->dropColumn(['budget', 'prefer_prepared', 'auto_order', 'guest_group_uuid']);
+            $table->dropColumn(['budget', 'prefer_prepared', 'auto_order', 'guest_order', 'guest_group_uuid']);
         });
 
         Schema::dropIfExists('dnd__restaurant_guest');

@@ -43,9 +43,7 @@ function renderOrderDetails(): void {
 
     document.getElementById('order-details-title')!.textContent = `${table.name}, ordered at ${order.ordered_at}`;
     const status = describeOrder(order);
-    document.getElementById('order-details-status')!.textContent = order.satisfaction !== null
-        ? `${status} · ${formatSatisfaction(order.satisfaction)}`
-        : status;
+    setOrderRating('order-details-status', order.satisfaction !== null ? `${status} ·` : status, order.satisfaction);
 
     const list = document.getElementById('order-details-items') as HTMLElement;
     list.replaceChildren();
@@ -151,14 +149,21 @@ async function finishOrder(): Promise<void> {
     if (bill !== undefined) openBill(bill);
 }
 
+/** Shows a line about an order, followed by how satisfied the whole table is when it has been rated */
+function setOrderRating(id: string, text: string, satisfaction: number | null): void {
+    const element = document.getElementById(id) as HTMLElement;
+    element.textContent = text;
+    if (satisfaction === null) return;
+
+    element.append(' ', createSpan(formatSatisfaction(satisfaction), 'order-satisfaction-total'));
+}
+
 //| Bill
 
 /** Shows the bill of a finished order: how satisfied the table was, what each stage added, and what was earned */
 function openBill(bill: Bill): void {
     document.getElementById('order-bill-title')!.textContent = bill.table_name !== null ? `Bill for ${bill.table_name}` : 'Bill';
-    document.getElementById('order-bill-satisfaction')!.textContent = bill.satisfaction !== null
-        ? `Satisfaction ${formatSatisfaction(bill.satisfaction)}`
-        : 'Nothing was served';
+    setOrderRating('order-bill-satisfaction', bill.satisfaction !== null ? 'Satisfaction' : 'Nothing was served', bill.satisfaction);
 
     const items = document.getElementById('order-bill-items') as HTMLElement;
     items.replaceChildren(...bill.items.map(createBillItem));
@@ -185,12 +190,17 @@ function createBillItem(item: BillItem): HTMLElement {
     row.className = 'order-details-item flex-wrap';
 
     const liked = item.meal_satisfaction !== null
-        ? `Q${item.quality} · meal ${formatShare(item.meal_satisfaction)} · ${formatSatisfaction(item.satisfaction)}`
+        ? `Q${item.quality} · ${formatSatisfaction(item.satisfaction)}`
         : 'Not served';
+    const rating = createSpan(liked, 'order-satisfaction');
+    if (item.meal_satisfaction !== null) {
+        rating.title = `Q${item.quality} is the quality it was served at, which makes the meal worth ${item.meal_satisfaction} satisfaction. `
+            + 'The stars add the service to that';
+    }
     row.append(
         createSpan(item.name, 'flex-1 truncate'),
         createSpan(item.customer_name ?? 'Table', 'text-gray-500'),
-        createSpan(liked, 'order-satisfaction'),
+        rating,
         createSpan(formatMoney(item.price), 'min-w-16 text-right whitespace-nowrap'),
     );
 

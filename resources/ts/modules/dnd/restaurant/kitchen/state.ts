@@ -143,10 +143,10 @@ export async function refreshServiceState(): Promise<void> {
  * Posts to a service endpoint and shows the updated state it returns
  * @return Whether the request succeeded
  */
-export async function post(path: string, formData: FormData | string = new FormData(), announce: boolean = true): Promise<boolean> {
+export async function post(path: string, formData: FormData | string = new FormData(), announce: boolean = true, repeatable: boolean = false): Promise<boolean> {
     changeCount++;
     try {
-        const response = await postOnce(`${serviceUrl}${path}`, formData);
+        const response = await postOnce(`${serviceUrl}${path}`, formData, repeatable);
         if (!response?.ok) return false;
         if (announce) response.announce();
 
@@ -159,8 +159,8 @@ export async function post(path: string, formData: FormData | string = new FormD
 }
 
 /** Posts to a service endpoint with the given parameters, such as {area: 'prep'} */
-export async function postParameters(path: string, parameters: Record<string, string>, announce: boolean = true): Promise<boolean> {
+export async function postParameters(path: string, parameters: Record<string, string>, announce: boolean = true, repeatable: boolean = false): Promise<boolean> {
     const formData = new FormData();
     Object.entries(parameters).forEach(([key, value]) => formData.append(key, value));
-    return await post(path, formData, announce);
+    return await post(path, formData, announce, repeatable);
 }

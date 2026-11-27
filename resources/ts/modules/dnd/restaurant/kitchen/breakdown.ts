@@ -28,7 +28,7 @@ const SERVICE_STAGES: Record<string, string> = {
     substitutions: 'Swapped recipes',
     removals: 'Refused orders',
     waiter: 'Waiter',
-    serving: 'Waiting for food',
+    serving: 'Service speed',
     bill: 'Waiting for the bill',
     workload: 'Waiter workload',
 };

@@ -137,9 +137,6 @@ class ShiftService
             // Boosts last for the service they were activated in
             ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->delete();
 
-            // The guestlist is for the day of the service, so the next day starts with an empty one
-            $this->guestlistService->clearGuestlist($restaurant);
-
             // The staff goes home, while prep that is still queued waits for the next service
             Employee::where('restaurant_uuid', $restaurant->uuid)->update(['stations' => null]);
             Table::where('restaurant_uuid', $restaurant->uuid)->update(['employee_uuid' => null]);

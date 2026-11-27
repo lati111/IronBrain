@@ -355,7 +355,8 @@ class OrderApi extends AbstractServiceApi
      * @param Restaurant $restaurant The restaurant
      * @param Order|null $order The order the existing items belong to, or null when placing a new order
      * @param array $entries The items as sent
-     * @return array|JsonResponse The items, each with an item or a recipe and a customer, or an error when one isn't found
+     * @return array|JsonResponse The items, each with an item or a recipe and a customer, or an error when one isn't found or
+     * an auto-ordered item is given to another customer
      */
     private function resolveOrderItems(Restaurant $restaurant, ?Order $order, array $entries): array|JsonResponse
     {
@@ -373,6 +374,11 @@ class OrderApi extends AbstractServiceApi
                 $item = $order->Items()->where('uuid', $entry['uuid'])->first();
                 if ($item === null) {
                     return $this->notFound('Item');
+                }
+
+                // The portions an auto-order was placed with stay with the customer that ordered them
+                if ($order->status === Order::STATUS_TAKEN && $item->customer_uuid !== $customer?->uuid) {
+                    return $this->respond(Response::HTTP_BAD_REQUEST, 'Auto-ordered items stay with their customer');
                 }
 
                 $items[] = ['item' => $item, 'customer' => $customer];

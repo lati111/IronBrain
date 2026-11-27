@@ -17,7 +17,7 @@ const LOWER_COINS = ['b', 'cp', 'sp'] as const;
 export const EXPIRED_STORAGE_KEY = 'dnd-restaurant-expired';
 
 /**
- * Shows how satisfied customers were, from 1 to 5, such as "★ 4.5", or a dash when nothing was rated
+ * Shows how satisfied customers were, from 1 up, such as "★ 4.5", or a dash when nothing was rated
  * @param rating The rating, or null when nothing was rated
  */
 export function formatSatisfaction(rating: number | null): string {
@@ -146,9 +146,12 @@ function describeRequest(url: string, data: FormData | string): string {
  * clicking something twice in quick succession doesn't do it twice
  * @param url The url to post to
  * @param data The parameters, as form data or json
+ * @param repeatable Whether the same request is meant to be sent again straight away
  * @return The response, or undefined when the request was a repeat and wasn't sent
  */
-export async function postOnce(url: string, data: FormData | string = new FormData()): Promise<FetchResponse | undefined> {
+export async function postOnce(url: string, data: FormData | string = new FormData(), repeatable: boolean = false): Promise<FetchResponse | undefined> {
+    if (repeatable) return await postData(url, data);
+
     const key = describeRequest(url, data);
     if (recentRequests.has(key)) return undefined;
 
