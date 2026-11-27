@@ -25,7 +25,7 @@ class RandomGuestTest extends AbstractFeatureTester
 
         $this->group = new GuestGroup();
         $this->group->restaurant_uuid = $this->restaurant->uuid;
-        $this->group->date = $this->restaurant->date->copy()->addDay();
+        $this->group->date = $this->restaurant->date->copy();
         $this->group->save();
 
         $this->preset = new GuestPreset();
@@ -199,5 +199,59 @@ class RandomGuestTest extends AbstractFeatureTester
         $this->assertEquals('drink', $customers[0]->auto_order[0]['type']);
         $this->assertEquals(15, $customers[0]->budget);
         $this->assertCount(4, $customers->pluck('uuid')->unique());
+    }
+
+    /** Sends the group to the entrance, where its random guests arrive as customers */
+    private function arrive(): void
+    {
+        $this->postAsOwner('api.dnd.restaurant.floor.guestgroup.add', [], null, ['group_uuid' => $this->group->uuid])->assertOk();
+    }
+
+    public function test_customers_of_random_guests_are_temporary(): void
+    {
+        $this->addRandomGuest();
+        $this->arrive();
+
+        $guest = Guest::first();
+        $this->assertEquals($guest->uuid, Customer::first()->guest_uuid);
+    }
+
+    public function test_deleting_a_random_guest_deletes_its_customers(): void
+    {
+        $this->addRandomGuest();
+        $this->addRandomGuest();
+        $this->arrive();
+        $guest = Guest::first();
+
+        $this->postAsOwner('api.dnd.restaurant.guestlist.guest.delete', [], null, ['guest_uuid' => $guest->uuid])->assertOk();
+
+        $this->assertEquals(1, Customer::count());
+        $this->assertNotEquals($guest->uuid, Customer::first()->guest_uuid);
+    }
+
+    public function test_customers_of_random_guests_are_not_in_the_sidebar(): void
+    {
+        $this->createTestCustomer($this->restaurant, null, 'Aragorn');
+        $this->addRandomGuest();
+        $this->arrive();
+
+        $response = $this->postAsOwner('api.dnd.restaurant.guestlist.guest.add', ['preset_uuid' => $this->preset->uuid, 'group_uuid' => $this->group->uuid]);
+
+        $this->assertEquals(['Aragorn'], array_column($response->json('data.customers'), 'name'));
+    }
+
+    public function test_customers_of_random_guests_are_on_the_floor_only_while_they_are_there(): void
+    {
+        $this->addRandomGuest();
+        $this->arrive();
+        $url = route('api.dnd.restaurant.floor.get', ['restaurant_uuid' => $this->restaurant->uuid]);
+        $get = fn () => $this->actingAs($this->getAdminUser())->withHeaders(['Accept' => 'application/json'])->getJson($url)->json('data.customers');
+
+        $here = $get();
+        $this->assertCount(1, $here);
+        $this->assertTrue($here[0]['temporary']);
+
+        Customer::query()->update(['entered_at' => null]);
+        $this->assertCount(0, $get());
     }
 }

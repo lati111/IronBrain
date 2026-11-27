@@ -109,8 +109,8 @@ export function addOrderOption(meal: OrderMeal, option: OrderOption | null = nul
     showFields();
 
     getOptionField(row, 'chance').value = String(option?.chance ?? 100);
-    (getOptionField(row, 'accepts_variants') as HTMLInputElement).checked = option?.accepts_variants ?? false;
-    (getOptionField(row, 'accepts_substitutes') as HTMLInputElement).checked = option?.accepts_substitutes ?? false;
+    (getOptionField(row, 'accepts_variants') as HTMLInputElement).checked = option?.accepts_variants ?? true;
+    (getOptionField(row, 'accepts_substitutes') as HTMLInputElement).checked = option?.accepts_substitutes ?? true;
     (getOptionField(row, 'recommendation') as HTMLInputElement).checked = option?.recommendation ?? false;
 
     // The first type is the default
@@ -161,8 +161,8 @@ export function readOrderOptions(): OrderOption[] {
             recipe_uuid: recipeUuid || null,
             chance: chance === '' ? 100 : Number(chance),
             // What is hidden for the kind of option is left out
-            accepts_variants: recipeUuid ? checked('accepts_variants') : false,
-            accepts_substitutes: recipeUuid ? checked('accepts_substitutes') : false,
+            accepts_variants: checked('accepts_variants'),
+            accepts_substitutes: checked('accepts_substitutes'),
             recommendation: recipeUuid ? false : checked('recommendation'),
             type: recipeUuid ? null : getOptionField(row, 'type').value || null,
             categories: recipeUuid ? [] : readTags(getOptionField(row, 'categories')),
@@ -211,15 +211,21 @@ function fillGuestModal(guest: Guest | null, kind: 'guest' | 'preset'): void {
         hidden_name: guest?.hidden_name ?? '',
         description: guest?.description ?? '',
         tip_expectation: String(guest?.tip_expectation ?? 1),
-        tip_rate: String(guest?.tip_rate ?? 1),
-        tip_cap: String(guest?.tip_cap ?? 10),
+        tip_rate: String(guest?.tip_rate ?? 5),
+        tip_cap: String(guest?.tip_cap ?? 20),
         budget: guest?.budget?.toString() ?? '',
         lunch_budget: guest?.meals.lunch.budget?.toString() ?? '',
-        lunch_chance: String(guest?.meals.lunch.chance ?? 100),
+        lunch_chance: String(guest?.meals.lunch.chance ?? 0),
         extended_budget: guest?.meals.extended.budget?.toString() ?? '',
-        extended_chance: String(guest?.meals.extended.chance ?? 100),
-        prefer_prepared: guest?.prefer_prepared ? '1' : '0',
-        rarity: String(guest?.rarity ?? 5),
+        extended_chance: String(guest?.meals.extended.chance ?? 0),
+        kitchen_preference: guest?.kitchen_preference ?? 'prefers',
+        sales_preference: guest?.sales_preference ?? 'prefers',
+        stay_min: String(guest?.stay_min ?? 45),
+        stay_max: String(guest?.stay_max ?? 75),
+        extension_min: String(guest?.extension_min ?? 45),
+        extension_max: String(guest?.extension_max ?? 75),
+        max_stay: String(guest?.max_stay ?? 180),
+        rarity: String(guest?.rarity ?? 3),
     });
     document.querySelectorAll<HTMLInputElement>('[data-preset-phase]').forEach((box) => {
         box.checked = guest?.phases?.includes(box.dataset.presetPhase!) ?? true;
@@ -239,6 +245,7 @@ function fillGuestModal(guest: Guest | null, kind: 'guest' | 'preset'): void {
     switchOrderTab('main');
 
     document.getElementById('guest-person')!.classList.toggle('hidden', kind === 'guest');
+    for (const id of ['guest-rarity', 'guest-phases']) document.getElementById(id)!.classList.toggle('hidden', kind === 'guest');
     setModalMode('guest', kind === 'guest' ? 'Auto-order' : 'Random Guest', guest !== null);
     // A guest is taken off the list from the list itself
     document.getElementById('guest-modal-delete')!.classList.toggle('hidden', kind === 'guest' || guest === null);
@@ -261,14 +268,23 @@ export async function saveGuest(): Promise<void> {
 
     const values = Object.fromEntries(new FormData(form).entries());
     const order = {
+        tip_expectation: values.tip_expectation,
+        tip_rate: values.tip_rate,
+        tip_cap: values.tip_cap,
         budget: values.budget === '' ? null : values.budget,
-        prefer_prepared: values.prefer_prepared === '1',
+        kitchen_preference: values.kitchen_preference,
+        sales_preference: values.sales_preference,
         auto_order: readOrderOptions(),
         meals: {
             lunch: {chance: Number(values.lunch_chance), budget: values.lunch_budget === '' ? null : values.lunch_budget},
             extended: {chance: Number(values.extended_chance), budget: values.extended_budget === '' ? null : values.extended_budget},
         },
         manual_order: values.manual_order === 'on',
+        stay_min: Number(values.stay_min),
+        stay_max: Number(values.stay_max),
+        extension_min: Number(values.extension_min),
+        extension_max: Number(values.extension_max),
+        max_stay: Number(values.max_stay),
     };
     const path = state.guestKind === 'guest'
         ? `/guest/${state.editing.guest}/edit`

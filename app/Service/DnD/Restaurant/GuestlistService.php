@@ -4,6 +4,7 @@ namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\GuestPhase;
 use App\Enum\DnD\Restaurant\OrderMeal;
+use App\Enum\DnD\Restaurant\VisitStage;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
@@ -19,14 +20,23 @@ class GuestlistService
     /** How long after opening the morning phase starts, in minutes */
     public const int MORNING_DELAY = 30;
 
+    /** The chance in percent that a guest stays on for lunch or another meal, when none is set */
+    public const int DEFAULT_MEAL_CHANCE = 0;
+
     /** The time the lunch rush starts, as H:i */
     public const string LUNCH_START = '11:50';
+
+    /** The time the last of the lunch rush arrives, as H:i */
+    public const string LUNCH_LAST_ARRIVAL = '12:45';
 
     /** The time the afternoon starts, as H:i */
     public const string AFTERNOON_START = '13:15';
 
     /** How long before closing nobody arrives anymore, in minutes */
     public const int LAST_ARRIVAL_MARGIN = 30;
+
+    /** The format the times of a customer's visit are kept in */
+    public const string VISIT_FORMAT = 'Y-m-d H:i:s';
 
     /** @var string[] The lists an option of an auto-order has */
     private const array OPTION_LISTS = ['categories', 'forbidden_categories', 'tags', 'forbidden_tags', 'ingredients', 'forbidden_ingredients'];
@@ -68,13 +78,13 @@ class GuestlistService
     }
 
     /**
-     * Describes the customers of a restaurant, who can be put on the guestlist
+     * Describes the customers of a restaurant, who can be put on the guestlist. Temporary customers of random guests are left out
      * @param Restaurant $restaurant The restaurant
      * @return array The customers, ordered by name
      */
     public function describeCustomers(Restaurant $restaurant): array
     {
-        return Customer::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
+        return Customer::where('restaurant_uuid', $restaurant->uuid)->whereNull('guest_uuid')->orderBy('name')->get()
             ->map(fn (Customer $customer) => ['uuid' => $customer->uuid] + $this->describePerson($customer))->values()->all();
     }
 
@@ -117,10 +127,16 @@ class GuestlistService
         $customer = $guest->Customer;
         $customer->guest_order = [
             'budget' => $guest->budget,
-            'prefer_prepared' => $guest->prefer_prepared,
+            'kitchen_preference' => $guest->kitchen_preference,
+            'sales_preference' => $guest->sales_preference,
             'auto_order' => $guest->auto_order,
             'meals' => $guest->meals,
             'manual_order' => $guest->manual_order,
+            'stay_min' => $guest->stay_min,
+            'stay_max' => $guest->stay_max,
+            'extension_min' => $guest->extension_min,
+            'extension_max' => $guest->extension_max,
+            'max_stay' => $guest->max_stay,
         ];
         $customer->save();
     }
@@ -135,10 +151,15 @@ class GuestlistService
         if ($order === null) return;
 
         $guest->budget = $order['budget'];
-        $guest->prefer_prepared = $order['prefer_prepared'];
+        $guest->kitchen_preference = $order['kitchen_preference'] ?? $guest->kitchen_preference;
+        $guest->sales_preference = $order['sales_preference'] ?? $guest->sales_preference;
         $guest->auto_order = $order['auto_order'];
         $guest->meals = $order['meals'];
         $guest->manual_order = $order['manual_order'];
+        foreach (['stay_min', 'stay_max', 'extension_min', 'extension_max'] as $field) {
+            $guest->$field = $order[$field] ?? $guest->$field;
+        }
+        $guest->max_stay = $order['max_stay'] ?? $guest->max_stay;
     }
 
     /**
@@ -187,6 +208,18 @@ class GuestlistService
     }
 
     /**
+     * Strikes a group from the guestlist before it arrives, so its guests never come
+     * @param GuestGroup $group The group, which must not have arrived yet
+     */
+    public function strikeGroup(GuestGroup $group): void
+    {
+        DB::transaction(function () use ($group) {
+            $group->Guests()->delete();
+            $group->delete();
+        });
+    }
+
+    /**
      * Sends the groups that are due to the entrance. Guests that are not in a group are put in one first, and the
      * groups that have no arrival time yet are given one
      * @param Restaurant $restaurant The restaurant
@@ -217,6 +250,23 @@ class GuestlistService
                 $this->addGroup($restaurant, $group, $group->arrives_at);
             }
         });
+    }
+
+    /**
+     * Lists the groups that are still to arrive on the restaurant's current day
+     * @param Restaurant $restaurant The restaurant
+     * @return array The events, each with a label and the moment the group arrives at, in the restaurant's time
+     */
+    public function getArrivals(Restaurant $restaurant): array
+    {
+        $now = $restaurant->getNow();
+
+        return GuestGroup::where('restaurant_uuid', $restaurant->uuid)->whereDate('date', $now->format('Y-m-d'))
+            ->whereNull('added_at')->where('arrives_at', '>', $now)->with('Guests')->get()
+            ->map(function (GuestGroup $group) {
+                $size = $group->Guests->sum('quantity');
+                return ['label' => $size > 1 ? sprintf('Party of %d arrives', $size) : 'A guest arrives', 'at' => $group->arrives_at];
+            })->all();
     }
 
     /**
@@ -265,7 +315,7 @@ class GuestlistService
         $ends = [
             GuestPhase::OPENING => $opening,
             GuestPhase::MORNING => $starts[GuestPhase::LUNCH_RUSH],
-            GuestPhase::LUNCH_RUSH => $starts[GuestPhase::AFTERNOON],
+            GuestPhase::LUNCH_RUSH => Carbon::parse($date . ' ' . self::LUNCH_LAST_ARRIVAL),
             GuestPhase::AFTERNOON => $last,
         ];
 
@@ -342,11 +392,17 @@ class GuestlistService
     {
         return [
             'budget' => $order->budget,
-            'prefer_prepared' => $order->prefer_prepared,
+            'kitchen_preference' => $order->kitchen_preference,
+            'sales_preference' => $order->sales_preference,
             // Options saved before a list, the chance or the meal existed get it empty, or the default
             'auto_order' => array_map(fn (array $option) => $option + array_fill_keys(self::OPTION_LISTS, []) + ['chance' => AutoOrderService::DEFAULT_CHANCE, 'meal' => OrderMeal::MAIN], $order->auto_order ?? []),
             'meals' => $this->describeMeals($order),
             'manual_order' => $order->manual_order,
+            'stay_min' => $order->stay_min,
+            'stay_max' => $order->stay_max,
+            'extension_min' => $order->extension_min,
+            'extension_max' => $order->extension_max,
+            'max_stay' => $order->max_stay,
         ];
     }
 
@@ -357,7 +413,7 @@ class GuestlistService
      */
     private function describeMeals(Guest|GuestPreset $order): array
     {
-        $default = ['chance' => AutoOrderService::DEFAULT_CHANCE, 'budget' => null];
+        $default = ['chance' => self::DEFAULT_MEAL_CHANCE, 'budget' => null];
 
         return [
             OrderMeal::LUNCH => ($order->meals[OrderMeal::LUNCH] ?? []) + $default,
@@ -400,6 +456,7 @@ class GuestlistService
         } else {
             $customer = new Customer();
             $customer->restaurant_uuid = $restaurant->uuid;
+            $customer->guest_uuid = $guest->uuid;
             $customer->entered_at = $now;
             $customer->name = $person->name;
             $customer->hidden_name = $person->hidden_name;
@@ -407,16 +464,73 @@ class GuestlistService
             $customer->tip_expectation = $person->tip_expectation;
             $customer->tip_rate = $person->tip_rate;
             $customer->tip_cap = $person->tip_cap;
+            $customer->eating_speed = Customer::DEFAULT_EATING_SPEED;
         }
 
         // A manual order leaves the order to the waiter
         $order = $this->getOrder($guest);
         $customer->budget = $order->budget;
-        $customer->prefer_prepared = $order->prefer_prepared;
+        $customer->kitchen_preference = $order->kitchen_preference;
+        $customer->sales_preference = $order->sales_preference;
         $customer->guest_group_uuid = $party;
         // Only the main meal is ordered so far, the others stay on the guest
         $main = array_values(array_filter($order->auto_order ?? [], fn (array $option) => ($option['meal'] ?? OrderMeal::MAIN) === OrderMeal::MAIN));
         $customer->auto_order = $order->manual_order || $main === [] ? null : $main;
+        $customer->visit = $this->startVisit($restaurant, $order, $customer->entered_at ?? $now);
         $customer->save();
+    }
+
+    /**
+     * Describes what a customer plans to do during their visit, for whoever runs the restaurant to see
+     * @param Customer $customer The customer
+     * @return array|null The visit, or null when the customer isn't on one. It has the time they plan to leave, and
+     *                    what they do about staying on: nothing while they are eating, the moment they decide while
+     *                    they are done, or the meal they order and when once they stay on. Times are H:i
+     */
+    public function describeVisit(Customer $customer): ?array
+    {
+        $visit = $customer->visit;
+        if ($visit === null) return null;
+
+        return [
+            'stage' => $visit['stage'],
+            'ends_at' => Carbon::parse($visit['ends_at'])->format('H:i'),
+            'at' => $visit['at'] === null ? null : Carbon::parse($visit['at'])->format('H:i'),
+            // The meal they are on, which is a later one once they stayed on
+            'meal' => $visit['meal'],
+        ];
+    }
+
+    /**
+     * Plans the visit of a customer from when they arrive. They stay for a random time within their stay, and never past their
+     * longest stay or the restaurant's closing time. What they do from there is up to the VisitService
+     * @param Restaurant $restaurant The restaurant
+     * @param Guest|GuestPreset $order The guest or preset whose stay and extra meals the customer has
+     * @param Carbon $arrived When the customer arrived, in the restaurant's time
+     * @return array The visit, with its times as Y-m-d H:i:s
+     */
+    private function startVisit(Restaurant $restaurant, Guest|GuestPreset $order, Carbon $arrived): array
+    {
+        $closing = Carbon::parse($arrived->format('Y-m-d') . ' ' . $restaurant->closing_time);
+        $hardEnd = $arrived->copy()->addMinutes($order->max_stay)->min($closing);
+        $options = $this->describeOrder($order)['auto_order'];
+
+        $meals = [];
+        foreach ($this->describeMeals($order) as $meal => $settings) {
+            $settings['auto_order'] = array_values(array_filter($options, fn (array $option) => $option['meal'] === $meal));
+            $meals[$meal] = $settings;
+        }
+
+        return [
+            'stage' => VisitStage::EATING,
+            'since' => $arrived->format(self::VISIT_FORMAT),
+            'at' => null,
+            'meal' => OrderMeal::MAIN,
+            'rolled' => [],
+            'extension' => [$order->extension_min, $order->extension_max],
+            'ends_at' => $arrived->copy()->addMinutes(random_int($order->stay_min, $order->stay_max))->min($hardEnd)->format(self::VISIT_FORMAT),
+            'hard_end' => $hardEnd->format(self::VISIT_FORMAT),
+            'meals' => $meals,
+        ];
     }
 }

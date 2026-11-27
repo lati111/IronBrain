@@ -40,7 +40,7 @@ class GuestPhaseTest extends AbstractFeatureTester
     {
         $group = new GuestGroup();
         $group->restaurant_uuid = $this->restaurant->uuid;
-        $group->date = '1492-03-02';
+        $group->date = '1492-03-01';
         $group->phase = $phase;
         $group->save();
 
@@ -79,11 +79,11 @@ class GuestPhaseTest extends AbstractFeatureTester
 
     public function test_individual_guest_phase_can_be_set_and_is_listed_in_order(): void
     {
-        $afternoon = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'phase' => 'afternoon', 'date' => '1492-03-02']);
+        $afternoon = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'phase' => 'afternoon', 'date' => '1492-03-01']);
         $group = $this->createGroup('morning');
 
         $afternoon->assertCreated();
-        $response = $this->postAsOwner('guest.edit', ['phase' => 'lunch_rush', 'date' => '1492-03-02'], ['guest_uuid' => $afternoon->json('data.uuid')]);
+        $response = $this->postAsOwner('guest.edit', ['phase' => 'lunch_rush', 'date' => '1492-03-01'], ['guest_uuid' => $afternoon->json('data.uuid')]);
 
         $response->assertOk();
         $this->assertEquals('lunch_rush', $response->json('data.unassigned.0.phase'));
@@ -93,7 +93,7 @@ class GuestPhaseTest extends AbstractFeatureTester
     public function test_moving_into_a_group_takes_its_phase(): void
     {
         $group = $this->createGroup('afternoon');
-        $guest = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'date' => '1492-03-02']);
+        $guest = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'date' => '1492-03-01']);
 
         $this->postAsOwner('guest.move', ['group_uuid' => $group->uuid], ['guest_uuid' => $guest->json('data.uuid')])->assertOk();
 

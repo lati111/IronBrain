@@ -10,7 +10,7 @@ export type OrderMeal = 'main' | 'lunch' | 'extended';
 
 /** The budget and chance of a meal other than the main one */
 export interface MealSettings {
-    /** The chance in percent that the guest has the meal, rolled when they arrive */
+    /** The chance in percent that the guest has the meal, rolled once they have finished eating and consider staying on */
     chance: number;
     /** The most they spend on the meal in total, tips included */
     budget: number | null;
@@ -78,13 +78,25 @@ export interface Guest {
     tip_cap: number;
     /** The most they spend on the main meal in total, tips included */
     budget: number | null;
-    /** Whether they go for meals that are already cooking or cooked */
-    prefer_prepared: boolean;
+    /** How much they go for meals that are already cooking or cooked */
+    kitchen_preference: 'ignores' | 'prefers' | 'always';
+    /** How much they go for meals that are on sale */
+    sales_preference: 'ignores' | 'mildly' | 'prefers' | 'greatly';
     auto_order: OrderOption[];
     /** The settings of the lunch and extended meals */
     meals: Record<'lunch' | 'extended', MealSettings>;
     /** Whether the guest orders at the table, ignoring their own order */
     manual_order: boolean;
+    /** The fewest minutes they stay for, from when they arrive */
+    stay_min: number;
+    /** The most minutes they stay for, from when they arrive */
+    stay_max: number;
+    /** The fewest minutes they extend their stay by */
+    extension_min: number;
+    /** The most minutes they extend their stay by */
+    extension_max: number;
+    /** The most minutes they stay, however often they extend their stay */
+    max_stay: number;
 }
 
 export interface Group {

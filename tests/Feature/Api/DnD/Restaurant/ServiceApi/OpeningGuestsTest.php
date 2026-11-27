@@ -105,7 +105,7 @@ class OpeningGuestsTest extends AbstractFeatureTester
         app(ShiftService::class)->startService($this->restaurant, '08:00');
         $groups = $this->describeGroups();
 
-        $windows = ['morning' => ['08:30', '11:50'], 'lunch_rush' => ['11:50', '13:15'], 'afternoon' => ['13:15', '21:30']];
+        $windows = ['morning' => ['08:30', '11:50'], 'lunch_rush' => ['11:50', '12:45'], 'afternoon' => ['13:15', '21:30']];
         foreach ($windows as $phase => [$first, $last]) {
             $times = array_column(array_filter($groups, fn (array $group) => $group['phase'] === $phase), 'arrives_at');
             $this->assertCount(6, $times);
@@ -180,5 +180,38 @@ class OpeningGuestsTest extends AbstractFeatureTester
             ->assertBadRequest();
 
         $this->assertEquals(0, Customer::whereNotNull('table_uuid')->count());
+    }
+
+    private function strike(GuestGroup $group): \Illuminate\Testing\TestResponse
+    {
+        return $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->post(route('api.dnd.restaurant.floor.guestgroup.strike', [
+                'restaurant_uuid' => $this->restaurant->uuid,
+                'group_uuid' => $group->uuid,
+            ]));
+    }
+
+    public function test_a_struck_group_never_arrives(): void
+    {
+        $this->addGuest('morning');
+        app(ShiftService::class)->startService($this->restaurant, '08:00');
+        $group = GuestGroup::whereNull('added_at')->firstOrFail();
+
+        $this->strike($group)->assertOk();
+        $this->setTime('12:00');
+
+        $this->assertEquals(0, Customer::count());
+        $this->assertEquals(0, Guest::count());
+        $this->assertEquals(0, GuestGroup::count());
+    }
+
+    public function test_a_group_that_arrived_cannot_be_struck(): void
+    {
+        $this->addGuest('opening');
+        app(ShiftService::class)->startService($this->restaurant, '08:00');
+
+        $this->strike(GuestGroup::firstOrFail())->assertUnprocessable();
+
+        $this->assertEquals(1, Guest::count());
     }
 }

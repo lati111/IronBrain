@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\GuestPreset;
+use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -69,6 +70,25 @@ class EndServiceTest extends AbstractFeatureTester
             ['name' => 'Pie', 'amount' => 1, 'total' => 5],
             ['name' => 'Stew', 'amount' => 2, 'total' => 10],
         ], $response->json('data.items'));
+    }
+
+    public function test_meals_done_cooking_stay_done_when_the_service_restarts_earlier(): void
+    {
+        $this->callService('time', ['advance' => 60])->assertOk();
+        $now = $this->restaurant->fresh()->getNow();
+        $done = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_COOKING);
+        $done->cooking_ends_at = $now->copy()->subMinutes(15);
+        $done->save();
+        $cooking = $this->createTestMeal($this->restaurant, $this->pie, Meal::STATUS_COOKING);
+        $cooking->cooking_ends_at = $now->copy()->addMinutes(60);
+        $cooking->save();
+
+        $this->callService('end')->assertOk();
+        app(ShiftService::class)->startService($this->restaurant->fresh(), '09:00');
+
+        $restarted = $this->restaurant->fresh()->getNow();
+        $this->assertEquals(Meal::STATUS_DONE, $done->fresh()->getStatusAt($restarted));
+        $this->assertEquals(Meal::STATUS_COOKING, $cooking->fresh()->getStatusAt($restarted));
     }
 
     public function test_ending_logs_the_service_and_adds_the_profit(): void

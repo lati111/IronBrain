@@ -62,11 +62,11 @@ class CreateGroupTest extends AbstractApiFeatureTester implements PostOperationI
         $this->assertCount(1, $response->json('data.groups'));
     }
 
-    public function test_group_defaults_to_the_day_after_the_restaurants_day(): void
+    public function test_group_defaults_to_the_restaurants_day(): void
     {
         $response = $this->getHttpClient($this->getOperationUser())->post($this->getRoute(), $this->getPostParameters());
 
-        $this->assertEquals('1492-03-02', GuestGroup::where('uuid', $response->json('data.uuid'))->first()->date->format('Y-m-d'));
+        $this->assertEquals('1492-03-01', GuestGroup::where('uuid', $response->json('data.uuid'))->first()->date->format('Y-m-d'));
     }
 
     public function test_group_is_created_on_the_given_day(): void

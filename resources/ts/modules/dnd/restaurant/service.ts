@@ -5,6 +5,7 @@ import {initKitchen} from "./kitchen";
 import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
 import {describeOrder, openOrderDetails} from "./kitchen/order-details";
+import {getCustomerTone} from "./kitchen/order-status";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
 import {
     canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
@@ -32,6 +33,8 @@ interface Customer {
     /** The real name, or for players the hidden name until it is revealed */
     name: string;
     revealed: boolean;
+    /** Whether they are a random guest from the guestlist, rather than a customer of the restaurant */
+    temporary: boolean;
     /** What players see until the name is revealed, only sent to whoever runs the restaurant */
     hidden_name?: string | null;
     description: string | null;
@@ -45,6 +48,19 @@ interface Customer {
     seating: {table_uuid: string, seat: number} | null;
     /** The guestlist group they arrived with, when it was more than one customer. Its party is seated together */
     party_uuid: string | null;
+    /** What they plan for their visit, only sent to whoever runs the restaurant. Null when they aren't on one */
+    visit?: Visit | null;
+}
+
+/** What a customer plans to do during their visit, with times as H:i */
+interface Visit {
+    stage: 'eating' | 'ordering' | 'final';
+    /** When they plan to leave */
+    ends_at: string;
+    /** When they order again, once they stay on */
+    at: string | null;
+    /** The meal they are on, or the one they stay on for */
+    meal: 'main' | 'lunch' | 'extended';
 }
 
 /** A group of guests from the guestlist, which can be sent to the entrance */
@@ -187,7 +203,9 @@ function renderSidebar(): void {
     }
 
     renderSidebarList(floor.customers, (customer) => customer.name, 'No customers yet', (row, customer) => {
-        setField(row, 'meta', customer.revealed || isPlayer() ? describeLocation(customer) : `${describeLocation(customer)} · Players see ${describeHiddenName(customer)}`);
+        const plan = describeVisit(customer);
+        const hidden = customer.revealed || isPlayer() ? null : `Players see ${describeHiddenName(customer)}`;
+        setField(row, 'meta', [describeLocation(customer), plan, hidden].filter((part) => part !== null).join(' · '));
         row.title = customer.description ?? '';
 
         // Whoever runs the restaurant reveals a customer's real name to the players, or hides it again
@@ -215,7 +233,14 @@ function renderGuestlist(): void {
         setField(row, 'meta', `${group.arrives_at !== null ? `Arrives ${group.arrives_at}` : 'No arrival time yet'} · ${pluralize(customers, 'guest', 'guests')}${customers > 1 ? ', seated together' : ''}`);
         row.dataset.phase = group.phase;
 
+        const strike = document.createElement('button');
+        strike.className = 'interactive px-2 text-xs';
+        strike.textContent = '×';
+        strike.title = 'Remove from the guestlist, so they do not arrive';
+        strike.addEventListener('click', () => strikeGuestGroup(group.uuid));
+
         const addButton = getAddButton(row);
+        addButton.after(strike);
         addButton.title = 'Send to the entrance now';
         addButton.addEventListener('click', () => addGuestGroup(group.uuid));
     });
@@ -347,6 +372,11 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
         if (waiter !== null) {
             if (!orders.some((order) => order.status === 'taking' || order.status === 'taken')) {
                 option('Take order', () => startOrder(table));
+                // A table that has ordered before orders again on its latest order
+                const latest = orders[orders.length - 1];
+                if (latest !== undefined && mayWait(table.uuid)) {
+                    option('Order again', () => postService(`/order/${latest.uuid}/reorder`));
+                }
             }
             if (canControl(waiter)) {
                 option(`Remove ${waiter.name}`, () => assignWaiter(table, null));
@@ -362,10 +392,15 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
 
 //| Taking orders
 
-/** The taken orders whose modal was closed without noting them down, which aren't offered again until reloading */
+/** The taken orders whose modal was closed without noting them down, by uuid and round, which aren't offered again until reloading */
 const putOffOrders = new Set<string>();
-/** The taken order the order modal was opened for by itself, to tell when it was closed without being noted down */
+/** The key of the taken order the order modal was opened for by itself, to tell when it was closed without being noted down */
 let offeredOrder: string | null = null;
+
+/** Gets what puts a round of an order off, as a table that orders again has its order taken again */
+function getOrderKey(order: Order): string {
+    return `${order.uuid}:${order.round}`;
+}
 
 /** Sends the table's waiter to take an order, after which what was ordered is noted down */
 async function startOrder(table: Table): Promise<void> {
@@ -392,7 +427,7 @@ function isOfferedOrder(table: Table): boolean {
 function offerTakenOrder(): void {
     const orders = getServiceState()?.orders ?? [];
     if (offeredOrder !== null && !isOrderModalOpen()) {
-        if (orders.some((order) => order.uuid === offeredOrder && order.status === 'taken')) {
+        if (orders.some((order) => getOrderKey(order) === offeredOrder && order.status === 'taken')) {
             putOffOrders.add(offeredOrder);
         }
         offeredOrder = null;
@@ -400,12 +435,12 @@ function offerTakenOrder(): void {
 
     if (document.querySelector('.modal:not(.hidden)') !== null) return;
 
-    const order = orders.find((candidate: Order) => candidate.status === 'taken' && !putOffOrders.has(candidate.uuid)
+    const order = orders.find((candidate: Order) => candidate.status === 'taken' && !putOffOrders.has(getOrderKey(candidate))
         && floor.tables.some((table) => table.uuid === candidate.table_uuid && isOfferedOrder(table)));
     const table = order !== undefined ? floor.tables.find((candidate) => candidate.uuid === order.table_uuid) : undefined;
     if (order === undefined || table === undefined) return;
 
-    offeredOrder = order.uuid;
+    offeredOrder = getOrderKey(order);
     openOrderModal({uuid: table.uuid, name: table.name}, getSeatedCustomers(table), order);
 }
 
@@ -448,11 +483,18 @@ function createCustomerChip(customer: Customer): HTMLElement {
 
     setField(chip, 'name', customer.name);
     chip.title = customer.description ?? customer.name;
+    // A seated customer is ringed in the colour of the order they are a part of
+    const tone = customer.table_uuid !== null ? getCustomerTone(customer.uuid, customer.table_uuid) : null;
+    if (tone !== null) chip.classList.add(`order-${tone}`);
+    chip.classList.toggle('temporary', customer.temporary);
+
+    const plan = describeVisit(customer);
+    if (plan !== null) chip.title = `${chip.title}
+${plan}`;
 
     // Whoever runs the restaurant sees which customers the players don't know the name of yet
     if (!customer.revealed && !isPlayer()) {
         chip.classList.add('unrevealed');
-        chip.title = `${chip.title} (players see ${describeHiddenName(customer)})`;
     }
 
     // A customer a waiter is bringing over shows where they are going
@@ -531,6 +573,19 @@ async function moveToEntrance(uuid: string, atEntrance: boolean): Promise<void> 
 async function addGuestGroup(uuid: string): Promise<void> {
     try {
         const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/add`);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Strikes a group from the guestlist, so its guests never arrive */
+async function strikeGuestGroup(uuid: string): Promise<void> {
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/strike`);
         if (!response?.ok) return;
 
         response.announce();
@@ -660,6 +715,21 @@ function describeHiddenName(customer: Customer): string {
 
 function getCustomer(uuid: string): Customer | null {
     return floor.customers.find((customer) => customer.uuid === uuid) ?? null;
+}
+
+/** Describes how long a customer plans to stay, and whether they stay on to order again and when */
+function describeVisit(customer: Customer): string | null {
+    const visit = customer.visit;
+    if (!visit) return null;
+
+    switch (visit.stage) {
+        case 'eating':
+            return 'Waiting for meal';
+        case 'ordering':
+            return visit.meal === 'lunch' ? `Extended for lunch at ${visit.at} until ${visit.ends_at}` : `Re-orders at ${visit.at}, stays until ${visit.ends_at}`;
+        default:
+            return `Leaves at ${visit.ends_at}, no extensions`;
+    }
 }
 
 function describeLocation(customer: Customer): string {

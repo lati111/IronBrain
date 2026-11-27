@@ -110,31 +110,22 @@
                 <x-form.input-wrapper label_text="Order" cls="flex-1">
                     <select data-option="recipe_uuid" class="underlined"></select>
                 </x-form.input-wrapper>
+                <div class="w-40" data-field="criteria">
+                    <x-form.input-wrapper label_text="Type">
+                        <select data-option="type" class="underlined"></select>
+                    </x-form.input-wrapper>
+                </div>
+                <div class="w-32" data-field="criteria">
+                    <x-form.input-wrapper label_text="Budget (optional)">
+                        <input type="number" data-option="budget" class="underlined" min="0" step="0.01" data-money title="The most this costs, tip included"/>
+                    </x-form.input-wrapper>
+                </div>
                 <div class="w-28">
                     <x-form.input-wrapper label_text="Chance (%)">
                         <input type="number" data-option="chance" class="underlined" min="0" max="100" step="1" title="The chance the guest wants this, rolled when their order is placed"/>
                     </x-form.input-wrapper>
                 </div>
-                <div class="w-48" data-field="criteria">
-                    <x-form.input-wrapper label_text="Budget (optional)">
-                        <input type="number" data-option="budget" class="underlined" min="0" step="0.01" data-money title="The most this costs, tip included"/>
-                    </x-form.input-wrapper>
-                </div>
                 <button type="button" class="interactive px-3 py-1" data-action="remove-option" title="Remove option">&times;</button>
-            </div>
-            {{--| What the order taker may do to a set recipe, which costs the service a point of quality |--}}
-            <div class="flex gap-6" data-field="recipe">
-                <label class="flex items-center gap-2" title="The order taker may suggest a variant of the recipe">
-                    <input type="checkbox" data-option="accepts_variants" class="w-4 h-4"/> Accepts variants
-                </label>
-                <label class="flex items-center gap-2" title="The order taker may suggest any recipe of the same category">
-                    <input type="checkbox" data-option="accepts_substitutes" class="w-4 h-4"/> Accepts substitutes
-                </label>
-            </div>
-            <div class="w-48" data-field="criteria">
-                <x-form.input-wrapper label_text="Type">
-                    <select data-option="type" class="underlined"></select>
-                </x-form.input-wrapper>
             </div>
             {{--| Comma separated lists, where a recipe has one of the categories and all of the tags and ingredients |--}}
             <div class="flex gap-3" data-field="criteria">
@@ -159,9 +150,18 @@
                     <input type="text" data-option="forbidden_ingredients" class="underlined" maxlength="255" placeholder="None of these ingredients..."/>
                 </x-form.input-wrapper>
             </div>
-            <label class="flex items-center gap-2" data-field="criteria" title="They ask for a recipe that fits, which the order taker chooses">
-                <input type="checkbox" data-option="recommendation" class="w-4 h-4"/> Recommendation
-            </label>
+            {{--| What the order taker may do to what is ordered, which costs the service a point of quality, or whether they ask for a recipe that fits |--}}
+            <div class="grid grid-cols-3 gap-3">
+                <label class="flex items-center justify-center gap-2" title="The order taker may suggest a variant of the recipe">
+                    <input type="checkbox" data-option="accepts_variants" class="w-4 h-4"/> Accepts variants
+                </label>
+                <label class="flex items-center justify-center gap-2" title="The order taker may suggest any recipe of the same category">
+                    <input type="checkbox" data-option="accepts_substitutes" class="w-4 h-4"/> Accepts substitutes
+                </label>
+                <label class="flex items-center justify-center gap-2" data-field="criteria" title="They ask for a recipe that fits, which the order taker chooses">
+                    <input type="checkbox" data-option="recommendation" class="w-4 h-4"/> Recommendation
+                </label>
+            </div>
         </li>
     </template>
 
@@ -211,6 +211,7 @@
                         <input type="number" name="{{$phase}}_max" class="underlined" min="0" max="100" step="1" value="0" required dusk="fill-{{$phase}}-max"/>
                     </x-form.input-wrapper>
                 </div>
+
             @endforeach
             <button type="submit" class="hidden"></button>
         </form>
@@ -267,46 +268,83 @@
                         <input type="text" name="hidden_name" class="underlined" maxlength="64" placeholder="{{\App\Models\DnD\Restaurant\Customer::UNKNOWN_NAME}}" title="What players see until the name is revealed"/>
                     </x-form.input-wrapper>
                 </div>
-                <div class="flex gap-3">
-                    <x-form.input-wrapper label_text="Tip expectation" cls="flex-1">
-                        <input type="number" name="tip_expectation" class="underlined" min="1" max="5" step="1" value="1" title="How satisfied, from 1 to 5, a portion has to leave them to tip for it" required/>
-                    </x-form.input-wrapper>
-                    <x-form.input-wrapper label_text="Tip rate (%)" cls="flex-1">
-                        <input type="number" name="tip_rate" class="underlined" min="0" max="10000" step="0.01" value="1" title="What they tip per portion as a share of its price, for meeting their expectation, twice that for one above it, and so on" required/>
-                    </x-form.input-wrapper>
-                    <x-form.input-wrapper label_text="Max tip" cls="flex-1">
-                        <input type="number" name="tip_cap" class="underlined" min="0" step="0.01" value="10" data-money title="The most they tip for an order" required/>
-                    </x-form.input-wrapper>
-                </div>
                 <x-form.input-wrapper label_text="Description (optional)">
                     <textarea name="description" class="underlined" rows="2"></textarea>
                 </x-form.input-wrapper>
-                {{--| Used when a day is filled with random guests |--}}
-                <div class="flex gap-3 items-end">
-                    <x-form.input-wrapper label_text="Rarity (1-10)" cls="w-32">
-                        <input type="number" name="rarity" class="underlined" min="1" max="10" step="1" value="5" title="From 1 for the most common guest to 10 for the rarest, which is the least likely to be picked" required dusk="preset-rarity"/>
-                    </x-form.input-wrapper>
-                    <div class="flex flex-1 flex-wrap gap-4 pb-1" title="The phases the guest can be filled into a day in">
-                        @foreach(['opening' => 'Opening', 'morning' => 'Morning', 'lunch_rush' => 'Lunch rush', 'afternoon' => 'Afternoon'] as $phase => $label)
-                            <label class="flex items-center gap-2">
-                                <input type="checkbox" data-preset-phase="{{$phase}}" class="w-4 h-4" checked dusk="preset-phase-{{$phase}}"/> {{$label}}
-                            </label>
-                        @endforeach
-                    </div>
-                </div>
             </div>
 
-            {{--| What the guest orders by themselves once their order is taken, unless they order manually |--}}
-            <label class="flex items-center gap-2" title="They order at the table, ignoring any auto-order">
-                <input type="checkbox" name="manual_order" class="w-4 h-4" onchange="syncOrderFields()" dusk="guest-manual-order"/> Manual order
-            </label>
-            <div id="guest-own-order" class="flex flex-col gap-3">
-                <x-form.input-wrapper label_text="Prefers">
-                    <select name="prefer_prepared" class="underlined">
-                        <option value="0">Does not care</option>
-                        <option value="1">Already cooking or cooked</option>
+            {{--| How the customer tips, which a customer on the list can change too |--}}
+            <div class="flex gap-3">
+                <x-form.input-wrapper label_text="Tip expectation" cls="flex-1">
+                    <input type="number" name="tip_expectation" class="underlined" min="1" max="5" step="1" value="1" title="How satisfied, from 1 to 5, a portion has to leave them to tip for it" required/>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Tip rate (%)" cls="flex-1">
+                    <input type="number" name="tip_rate" class="underlined" min="0" max="10000" step="0.01" value="5" title="What they tip per portion as a share of its price, for meeting their expectation, twice that for one above it, and so on" required/>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Max tip" cls="flex-1">
+                    <input type="number" name="tip_cap" class="underlined" min="0" step="0.01" value="20" data-money title="The most they tip for an order" required/>
+                </x-form.input-wrapper>
+            </div>
+
+            {{--| How long the guest stays, which they can extend for lunch or another meal, each between a lowest and a
+                highest. The rarity is used when a day is filled with random guests |--}}
+            <div class="flex gap-3">
+                <div id="guest-rarity" class="w-32">
+                    <x-form.input-wrapper label_text="Rarity (1-10)">
+                        <input type="number" name="rarity" class="underlined" min="1" max="10" step="1" value="3" title="From 1 for the most common guest to 10 for the rarest, which is the least likely to be picked" required dusk="preset-rarity"/>
+                    </x-form.input-wrapper>
+                </div>
+                <x-form.input-wrapper label_text="Stay (minutes)" cls="flex-1">
+                    <div class="flex items-center gap-2">
+                        <input type="number" name="stay_min" class="underlined" min="1" max="1440" step="1" value="45" required title="How long the guest stays from when they arrive, at the least" dusk="guest-stay-min"/>
+                        <span>-</span>
+                        <input type="number" name="stay_max" class="underlined" min="1" max="1440" step="1" value="75" required title="How long the guest stays from when they arrive, at the most" dusk="guest-stay-max"/>
+                    </div>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Extension (minutes)" cls="flex-1">
+                    <div class="flex items-center gap-2">
+                        <input type="number" name="extension_min" class="underlined" min="1" max="1440" step="1" value="45" required title="By how much the guest extends their stay, at the least" dusk="guest-extension-min"/>
+                        <span>-</span>
+                        <input type="number" name="extension_max" class="underlined" min="1" max="1440" step="1" value="75" required title="By how much the guest extends their stay, at the most" dusk="guest-extension-max"/>
+                    </div>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Longest stay (minutes)" cls="flex-1">
+                    <input type="number" name="max_stay" class="underlined" min="1" max="1440" step="1" value="180" required title="The longest the guest stays, however often they extend their stay" dusk="guest-max-stay"/>
+                </x-form.input-wrapper>
+            </div>
+
+            <div class="flex gap-3">
+                <x-form.input-wrapper label_text="Kitchen preferences" cls="flex-1">
+                    <select name="kitchen_preference" class="underlined">
+                        <option value="ignores">Does not care</option>
+                        <option value="prefers">Prefers in kitchen</option>
+                        <option value="always">Always in kitchen</option>
                     </select>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Sales preferences" cls="flex-1">
+                    <select name="sales_preference" class="underlined">
+                        <option value="ignores">Ignores sales</option>
+                        <option value="mildly">Mildly prefers sales</option>
+                        <option value="prefers">Prefers sales</option>
+                        <option value="greatly">Greatly prefers sales</option>
+                    </select>
+                </x-form.input-wrapper>
+            </div>
+            <div class="flex items-center gap-4">
+                <label class="flex items-center gap-2" title="They order at the table, ignoring any auto-order">
+                    <input type="checkbox" name="manual_order" class="w-4 h-4" onchange="syncOrderFields()" dusk="guest-manual-order"/> Manual order
+                </label>
+                {{--| The phases a random guest can be filled into a day in |--}}
+                <div id="guest-phases" class="flex flex-1 flex-wrap justify-end gap-4" title="The phases the guest can be filled into a day in">
+                    @foreach(['opening' => 'Opening', 'morning' => 'Morning', 'lunch_rush' => 'Lunch rush', 'afternoon' => 'Afternoon'] as $phase => $label)
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" data-preset-phase="{{$phase}}" class="w-4 h-4" checked dusk="preset-phase-{{$phase}}"/> {{$label}}
+                        </label>
+                    @endforeach
+                </div>
+            </div>
+            {{--| What the guest orders by themselves once their order is taken, unless they order manually |--}}
+            <div id="guest-own-order" class="flex flex-col gap-3">
                 {{--| Each meal has its own tab and list of options |--}}
                 <div class="flex border-b">
                     @foreach(['main' => 'Main', 'lunch' => 'Lunch', 'extended' => 'Extended'] as $meal => $label)
@@ -321,7 +359,7 @@
                             {{--| The main meal always happens, so only the others have a chance |--}}
                             @if($meal !== 'main')
                                 <x-form.input-wrapper label_text="Chance (%)" cls="w-28">
-                                    <input type="number" name="{{$meal}}_chance" class="underlined" min="0" max="100" step="1" value="100" title="The chance the guest has this meal, rolled when they arrive" dusk="meal-chance-{{$meal}}"/>
+                                    <input type="number" name="{{$meal}}_chance" class="underlined" min="0" max="100" step="1" value="0" title="The chance the guest has this meal, rolled once they have finished eating and consider staying on" dusk="meal-chance-{{$meal}}"/>
                                 </x-form.input-wrapper>
                             @endif
                             <x-form.input-wrapper label_text="Total budget (optional)" cls="flex-1">

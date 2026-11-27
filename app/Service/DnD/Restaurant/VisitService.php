@@ -1,0 +1,471 @@
+<?php
+
+namespace App\Service\DnD\Restaurant;
+
+use App\Enum\DnD\Restaurant\OrderMeal;
+use App\Enum\DnD\Restaurant\VisitStage;
+use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Order;
+use App\Models\DnD\Restaurant\OrderItem;
+use App\Models\DnD\Restaurant\Restaurant;
+use App\Models\DnD\Restaurant\Work;
+use Carbon\Carbon;
+
+/**
+ * The visits of customers that arrived from the guestlist. A customer eats, and once they are done picks a moment
+ * before their stay ends to look at staying on: for lunch when the rush is on or about to start, or for another meal
+ * when their stay is about to end. A visit never goes past the customer's longest stay or the restaurant's closing time,
+ * after which the customer pays and leaves
+ */
+class VisitService
+{
+    /** How many minutes before the lunch rush customers start to consider staying for it */
+    public const int LUNCH_LEAD = 30;
+
+    /** How many minutes of the lunch rush have to be left for a customer to stay for it */
+    public const int LUNCH_MINIMUM = 30;
+
+    /** The longest stretch of time that passes in one go while a customer is eating, in minutes, so it is noticed when they finish */
+    private const int EATING_STEP = 5;
+
+    /** The most minutes that pass by themselves while customers are being seated */
+    public const int MAX_SEATING_MINUTES = 30;
+
+    public function __construct(
+        private readonly WorkService $workService,
+        private readonly OrderService $orderService,
+        private readonly FloorService $floorService,
+        private readonly WorkQueueService $workQueueService,
+    ) {
+    }
+
+    //| Time
+
+    /**
+     * Moves the restaurant's time forward, stopping for the moments customers have to be seen to. Whatever the
+     * customers do is done at the time they do it
+     * @param Restaurant $restaurant The restaurant
+     * @param int $minutes How many minutes pass
+     */
+    public function advance(Restaurant $restaurant, int $minutes): void
+    {
+        $end = $restaurant->getNow()->copy()->addMinutes($minutes);
+        $this->process($restaurant);
+
+        while ($restaurant->getNow()->lt($end)) {
+            $now = $restaurant->getNow();
+            [$next, $eating] = $this->getNext($restaurant);
+
+            $step = (int) ceil(($end->getTimestamp() - $now->getTimestamp()) / 60);
+            if ($next !== null) {
+                $step = min($step, max(1, (int) ceil(($next->getTimestamp() - $now->getTimestamp()) / 60)));
+            }
+            if ($eating) {
+                $step = min($step, self::EATING_STEP);
+            }
+
+            $this->workService->advanceTime($restaurant, $step);
+            $this->process($restaurant);
+        }
+    }
+
+    /**
+     * Moves the time forward a minute at a time until everyone who was sent to a seat has sat down and the waiter has
+     * taken the order of their table, so players seating customers don't have to wait it out. It stops when someone is
+     * left at the entrance who hasn't been sent to a seat yet
+     * @param Restaurant $restaurant The restaurant
+     * @param string $tableUuid The uuid of the table they were seated at, whose order is waited for
+     */
+    public function advanceUntilSeated(Restaurant $restaurant, string $tableUuid): void
+    {
+        $tables = [$tableUuid];
+        for ($minutes = 0; $minutes < self::MAX_SEATING_MINUTES; $minutes++) {
+            $seating = Work::where('restaurant_uuid', $restaurant->uuid)->whereNotNull('customer_uuid')->get();
+            $tables = array_unique([...$tables, ...$seating->pluck('table_uuid')->all()]);
+
+            $waiting = Customer::where('restaurant_uuid', $restaurant->uuid)->whereNull('table_uuid')->whereNotNull('entered_at')
+                ->whereNotIn('uuid', $seating->pluck('customer_uuid'))->exists();
+            if ($waiting) return;
+
+            $taking = Work::where('restaurant_uuid', $restaurant->uuid)->whereIn('table_uuid', $tables)
+                ->whereNotNull('order_uuid')->whereNull('served_meal_uuid')->exists();
+            if ($seating->isEmpty() && !$taking) return;
+
+            $this->advance($restaurant, 1);
+        }
+    }
+
+    /**
+     * Sets the restaurant's time on its current date. Moving it forward goes through the moments in between, while
+     * turning it back undoes none
+     * @param Restaurant $restaurant The restaurant
+     * @param string $time The time as H:i
+     */
+    public function setTime(Restaurant $restaurant, string $time): void
+    {
+        $now = $restaurant->getNow();
+        $minutes = intdiv(Carbon::parse($now->format('Y-m-d') . ' ' . $time)->getTimestamp() - $now->getTimestamp(), 60);
+
+        $this->advance($restaurant, max(0, $minutes));
+        $this->workService->setTime($restaurant, $time);
+    }
+
+    /**
+     * Lists the moments customers on a visit order another meal or leave
+     * @param Restaurant $restaurant The restaurant
+     * @return array The events, each with a label and the moment it happens at, in the restaurant's time
+     */
+    public function getEvents(Restaurant $restaurant): array
+    {
+        $now = $restaurant->getNow();
+        $events = [];
+        foreach ($this->getVisitors($restaurant) as $customer) {
+            if ($customer->table_uuid === null) continue;
+
+            $visit = $customer->visit;
+            $event = match ($visit['stage']) {
+                VisitStage::ORDERING => [$customer->getShownName() . ' orders again', $visit['at']],
+                VisitStage::FINAL => [$customer->getShownName() . ' leaves', $visit['ends_at']],
+                default => null,
+            };
+            if ($event === null || $this->time($event[1])->lte($now)) continue;
+
+            $events[] = ['label' => $event[0], 'at' => $this->time($event[1])];
+        }
+
+        return $events;
+    }
+
+    /**
+     * Gets when the next visit has something to do that is known beforehand
+     * @param Restaurant $restaurant The restaurant
+     * @return array{0: Carbon|null, 1: bool} The moment, or null when there is none, and whether anyone is eating
+     */
+    private function getNext(Restaurant $restaurant): array
+    {
+        $next = null;
+        $eating = false;
+        foreach ($this->getVisitors($restaurant) as $customer) {
+            $visit = $customer->visit;
+            $moment = match (true) {
+                $customer->table_uuid === null, $visit['stage'] === VisitStage::EATING => $this->time($visit['hard_end']),
+                $visit['stage'] === VisitStage::FINAL => $this->time($visit['ends_at']),
+                default => $this->time($visit['at']),
+            };
+            $moment = $moment->min($this->time($visit['hard_end']));
+
+            $eating = $eating || ($customer->table_uuid !== null && $visit['stage'] !== VisitStage::FINAL);
+            $next = $next === null ? $moment : $next->min($moment);
+        }
+
+        return [$next, $eating];
+    }
+
+    //| Visits
+
+    /**
+     * Gets the customers that are on a visit
+     * @param Restaurant $restaurant The restaurant
+     * @return Customer[] The customers
+     */
+    private function getVisitors(Restaurant $restaurant): iterable
+    {
+        return Customer::where('restaurant_uuid', $restaurant->uuid)->whereNotNull('visit')->get();
+    }
+
+    /**
+     * Sees to everything the visits have to do by the restaurant's current time
+     * @param Restaurant $restaurant The restaurant
+     */
+    private function process(Restaurant $restaurant): void
+    {
+        $now = $restaurant->getNow();
+        foreach ($this->getVisitors($restaurant) as $customer) {
+            if ($customer->table_uuid === null) {
+                $this->leaveEntrance($customer, $now);
+                continue;
+            }
+
+            while ($this->step($restaurant, $customer, $now)) {
+                // Every step moves the visit on a stage, until it has nothing left to do for now
+            }
+        }
+    }
+
+    /**
+     * Sends a customer who never got seated off once their visit is over
+     * @param Customer $customer The customer, waiting at the entrance
+     * @param Carbon $now The restaurant's current time
+     */
+    private function leaveEntrance(Customer $customer, Carbon $now): void
+    {
+        if ($now->lt($this->time($customer->visit['hard_end']))) return;
+
+        $customer->visit = null;
+        $this->floorService->setAtEntrance($customer, null);
+    }
+
+    /**
+     * Moves the visit of a seated customer on a stage when it is time
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer The customer
+     * @param Carbon $now The restaurant's current time
+     * @return bool Whether the visit moved on, or the customer left
+     */
+    private function step(Restaurant $restaurant, Customer $customer, Carbon $now): bool
+    {
+        $visit = $customer->visit;
+        $stage = $visit['stage'];
+
+        $over = $stage === VisitStage::FINAL && $now->gte($this->time($visit['ends_at'])) && $this->getFinishedAt($customer, $visit) !== null;
+        if ($over || $now->gte($this->time($visit['hard_end']))) {
+            $this->leave($restaurant, $customer);
+            return false;
+        }
+
+        if ($stage === VisitStage::EATING) {
+            // They look into staying on as their order arrives
+            $served = $this->getServedAt($customer, $visit);
+            if ($served === null) return false;
+
+            $visit = $this->decide($visit, $served);
+        } elseif ($stage === VisitStage::ORDERING && $this->time($visit['at'])->lte($now) && $this->getFinishedAt($customer, $visit) !== null) {
+            // They order again once they are done with what they have
+            $visit = $this->order($customer, $visit, $now);
+        } else {
+            return false;
+        }
+
+        $customer->visit = $visit;
+        $customer->save();
+        return true;
+    }
+
+    /**
+     * Gets when a customer finished what they ordered in their latest round, which is once everything they ordered
+     * was eaten. Someone who ordered nothing finishes as the order is placed
+     * @param Customer $customer The customer
+     * @param array $visit Their visit
+     * @return Carbon|null When they finished, or null when they haven't
+     */
+    private function getFinishedAt(Customer $customer, array $visit): ?Carbon
+    {
+        return $this->getRoundMoment($customer, $visit, 'consumed_at');
+    }
+
+    /**
+     * Gets when a customer received what they ordered in their latest round, which is once everything they ordered
+     * was brought to the table. Someone who ordered nothing receives it as the order is placed
+     * @param Customer $customer The customer
+     * @param array $visit Their visit
+     * @return Carbon|null When they received it, or null when they haven't
+     */
+    private function getServedAt(Customer $customer, array $visit): ?Carbon
+    {
+        return $this->getRoundMoment($customer, $visit, 'served_at');
+    }
+
+    /**
+     * Gets the moment the last portion a customer ordered in their latest round reached a state
+     * @param Customer $customer The customer
+     * @param array $visit Their visit
+     * @param string $field The moment of a portion to wait for, served_at or consumed_at
+     * @return Carbon|null The moment, or null while a portion hasn't reached it
+     */
+    private function getRoundMoment(Customer $customer, array $visit, string $field): ?Carbon
+    {
+        if (!empty($customer->auto_order)) {
+            return null;
+        }
+
+        $orders = Order::where('table_uuid', $customer->table_uuid)->where('ordered_at', '>=', $this->time($visit['since']))
+            ->where('status', '!=', Order::STATUS_CANCELLED)->get();
+        if ($orders->isEmpty() || $orders->whereIn('status', [Order::STATUS_TAKING, Order::STATUS_TAKEN])->isNotEmpty()) {
+            return null;
+        }
+
+        $moments = [];
+        foreach (OrderItem::whereIn('order_uuid', $orders->pluck('uuid'))->where('customer_uuid', $customer->uuid)->get() as $item) {
+            $order = $orders->firstWhere('uuid', $item->order_uuid);
+            if ($item->round !== $order->round) continue;
+
+            // An order paid before it was eaten is as good as eaten
+            $moment = $item->$field ?? ($order->status === Order::STATUS_FINISHED ? $order->paid_at : null);
+            if ($moment === null) {
+                return null;
+            }
+
+            $moments[] = $moment;
+        }
+
+        return $moments === [] ? $orders->max('ordered_at') : collect($moments)->max();
+    }
+
+    /**
+     * Looks into whether a customer stays on as their order is served
+     * - Lunch: when the rush is on or about to start and at least the minimum of it is left, within their longest
+     *   stay. They roll for staying, and order somewhere in the rush and stay an extension from then
+     * - Another meal: otherwise, they roll to order when their stay was to end, and stay an extension longer. That
+     *   never reaches into the rush, and the rush is never joined for another meal
+     * Either is only looked into once per visit
+     * @param array $visit The visit of the customer
+     * @param Carbon $at The moment they look into it
+     * @return array The visit, with the customer set to order or to leave
+     */
+    private function decide(array $visit, Carbon $at): array
+    {
+        $day = $at->format('Y-m-d');
+        $rushStart = Carbon::parse($day . ' ' . GuestlistService::LUNCH_START);
+        $rushEnd = Carbon::parse($day . ' ' . GuestlistService::AFTERNOON_START);
+        $hardEnd = $this->time($visit['hard_end']);
+        $endsAt = $this->time($visit['ends_at']);
+
+        $from = $at->copy()->max($rushStart);
+        $minutes = intdiv($rushEnd->min($hardEnd)->getTimestamp() - $from->getTimestamp(), 60);
+        $lunch = !in_array(OrderMeal::LUNCH, $visit['rolled'], true) && $at->lt($rushEnd)
+            && $at->gte($rushStart->copy()->subMinutes(self::LUNCH_LEAD)) && $minutes >= self::LUNCH_MINIMUM;
+        if ($lunch) {
+            $visit['rolled'][] = OrderMeal::LUNCH;
+            if (!$this->roll($visit['meals'][OrderMeal::LUNCH]['chance'])) {
+                return $this->finish($visit);
+            }
+
+            $orderAt = $from->copy()->addMinutes(random_int(0, $minutes - self::LUNCH_MINIMUM));
+            $stayEnd = $orderAt->copy()->addMinutes($this->rollExtension($visit))->min($hardEnd);
+            $visit['ends_at'] = $this->format($endsAt->max($stayEnd));
+            return $this->plan($visit, OrderMeal::LUNCH, $orderAt);
+        }
+
+        // The stay is extended from when it was to end, which stops short of the rush when that is ahead
+        $base = $endsAt->max($at);
+        $extendedEnd = $base->copy()->addMinutes($this->rollExtension($visit))->min($hardEnd);
+        if ($base->lt($rushStart)) {
+            $extendedEnd = $extendedEnd->min($rushStart);
+        }
+        $inRush = $base->gte($rushStart) && $base->lt($rushEnd);
+        if (in_array(OrderMeal::EXTENDED, $visit['rolled'], true) || $inRush || $extendedEnd->lte($base)) {
+            return $this->finish($visit);
+        }
+
+        $visit['rolled'][] = OrderMeal::EXTENDED;
+        if (!$this->roll($visit['meals'][OrderMeal::EXTENDED]['chance'])) {
+            return $this->finish($visit);
+        }
+
+        $visit['ends_at'] = $this->format($extendedEnd);
+        return $this->plan($visit, OrderMeal::EXTENDED, $base);
+    }
+
+    /**
+     * Has a customer stay on for a meal, which they order at a moment
+     * @param array $visit The visit of the customer
+     * @param string $meal One of the OrderMeal constants
+     * @param Carbon $at When they order it
+     * @return array The visit
+     */
+    private function plan(array $visit, string $meal, Carbon $at): array
+    {
+        $visit['stage'] = VisitStage::ORDERING;
+        $visit['meal'] = $meal;
+        $visit['at'] = $this->format($at);
+
+        return $visit;
+    }
+
+    /**
+     * Has a customer stay until their stay is over, without eating anything more
+     * @param array $visit The visit of the customer
+     * @return array The visit
+     */
+    private function finish(array $visit): array
+    {
+        $visit['stage'] = VisitStage::FINAL;
+        $visit['at'] = null;
+
+        return $visit;
+    }
+
+    /**
+     * Places the order of a customer for the meal they stayed on for, and has the waiter take it. Their options and
+     * budget for it are what they order from, and the waiter's order covers the rest of the table too
+     * @param Customer $customer The customer
+     * @param array $visit Their visit
+     * @param Carbon $now The restaurant's current time
+     * @return array The visit, with the customer eating again
+     */
+    private function order(Customer $customer, array $visit, Carbon $now): array
+    {
+        $meal = $visit['meals'][$visit['meal']];
+        $customer->auto_order = $meal['auto_order'] === [] ? null : $meal['auto_order'];
+        $customer->budget = $meal['budget'];
+        $customer->save();
+
+        $this->workQueueService->startOrderTaking($customer->Table, $now, again: true);
+
+        $visit['stage'] = VisitStage::EATING;
+        $visit['since'] = $this->format($now);
+        $visit['at'] = null;
+
+        return $visit;
+    }
+
+    /**
+     * Has a customer pay and leave. Once nobody is left at their table, the waiter settles its orders
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer The customer
+     */
+    private function leave(Restaurant $restaurant, Customer $customer): void
+    {
+        $table = $customer->Table;
+        $customer->visit = null;
+        $this->floorService->unseatCustomer($customer, null);
+
+        if ($table === null || Customer::where('table_uuid', $table->uuid)->exists()) return;
+
+        foreach (Order::where('table_uuid', $table->uuid)->whereIn('status', Order::ACTIVE_STATUSES)->get() as $order) {
+            $this->orderService->finishOrder($restaurant, $order);
+        }
+    }
+
+    //| Helpers
+
+    /**
+     * Picks how long a customer extends their stay by
+     * @param array $visit The visit of the customer
+     * @return int The minutes, between the lowest and highest extension of the visit
+     */
+    private function rollExtension(array $visit): int
+    {
+        return random_int($visit['extension'][0], $visit['extension'][1]);
+    }
+
+    /**
+     * Rolls whether something happens
+     * @param int $chance The chance, as a percentage
+     * @return bool Whether it does
+     */
+    private function roll(int $chance): bool
+    {
+        return random_int(1, 100) <= $chance;
+    }
+
+    /**
+     * Reads a time of a visit
+     * @param string $time The time, as kept on the visit
+     * @return Carbon The time
+     */
+    private function time(string $time): Carbon
+    {
+        return Carbon::parse($time);
+    }
+
+    /**
+     * Writes a time of a visit
+     * @param Carbon $time The time
+     * @return string The time, as kept on the visit
+     */
+    private function format(Carbon $time): string
+    {
+        return $time->format(GuestlistService::VISIT_FORMAT);
+    }
+}

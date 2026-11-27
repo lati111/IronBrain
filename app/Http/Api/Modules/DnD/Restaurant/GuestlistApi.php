@@ -32,7 +32,8 @@ class GuestlistApi extends AbstractApi
     /** @var array The rules for a budget and the order placed within it */
     private const array ORDER_RULES = [
         'budget'                   => 'nullable|numeric|min:0|max:99999999',
-        'prefer_prepared'          => 'nullable|boolean',
+        'kitchen_preference'       => 'nullable|in:ignores,prefers,always',
+        'sales_preference'         => 'nullable|in:ignores,mildly,prefers,greatly',
         'auto_order'               => 'nullable|array|max:20',
         'auto_order.*.recipe_uuid' => 'nullable|string|max:255',
         'auto_order.*.chance'      => 'nullable|integer|min:0|max:100',
@@ -57,6 +58,11 @@ class GuestlistApi extends AbstractApi
         'meals'                    => 'nullable|array',
         'meals.*.chance'           => 'nullable|integer|min:0|max:100',
         'meals.*.budget'           => 'nullable|numeric|min:0|max:99999999',
+        'stay_min'                 => 'nullable|integer|min:1|max:1440',
+        'stay_max'                 => 'nullable|integer|min:1|max:1440',
+        'extension_min'            => 'nullable|integer|min:1|max:1440',
+        'extension_max'            => 'nullable|integer|min:1|max:1440',
+        'max_stay'                 => 'nullable|integer|min:1|max:1440',
     ];
 
     /** @var array The rules for a guest's budget and order, and whether they order at the table instead */
@@ -302,8 +308,11 @@ class GuestlistApi extends AbstractApi
     public function editGuest(Request $request, string $restaurant_uuid, string $guest_uuid): JsonResponse
     {
         $invalid = $this->validateRequest($request, [
-            'phase'    => 'nullable|in:' . implode(',', GuestPhase::all()),
-            'quantity' => 'nullable|integer|min:1|max:' . Guest::MAX_QUANTITY,
+            'phase'           => 'nullable|in:' . implode(',', GuestPhase::all()),
+            'quantity'        => 'nullable|integer|min:1|max:' . Guest::MAX_QUANTITY,
+            'tip_expectation' => 'nullable|integer|min:1|max:5',
+            'tip_rate'        => 'nullable|numeric|min:0|max:10000',
+            'tip_cap'         => 'nullable|numeric|min:0|max:99999999',
         ] + self::GUEST_ORDER_RULES);
         if ($invalid !== null) {
             return $invalid;
@@ -557,6 +566,18 @@ class GuestlistApi extends AbstractApi
         $guest->save();
         $this->guestlistService->rememberOrder($guest);
 
+        $customer = $guest->Customer;
+        if ($request->filled('tip_expectation')) {
+            $customer->tip_expectation = (int) $request->get('tip_expectation');
+        }
+        if ($request->filled('tip_rate')) {
+            $customer->tip_rate = round((float) $request->get('tip_rate'), 2);
+        }
+        if ($request->filled('tip_cap')) {
+            $customer->tip_cap = round((float) $request->get('tip_cap'), 2);
+        }
+        $customer->save();
+
         return $this->respond(Response::HTTP_OK, 'Guest updated', $this->getState($restaurant, $request));
     }
 
@@ -604,8 +625,8 @@ class GuestlistApi extends AbstractApi
     }
 
     /**
-     * Sets the budget, whether prepared meals are preferred, whether the order is left to the waiter and the options of
-     * the order from the fields that are given
+     * Sets the budget, whether prepared meals are preferred, whether the order is left to the waiter, the options of
+     * the order and how long they stay from the fields that are given
      * @param Guest|GuestPreset $model The guest or preset
      * @param Request $request The request parameters as given by Laravel
      * @param Restaurant $restaurant The restaurant
@@ -627,11 +648,21 @@ class GuestlistApi extends AbstractApi
         if ($request->has('budget')) {
             $model->budget = $request->filled('budget') ? round((float) $request->get('budget'), 2) : null;
         }
-        if ($request->has('prefer_prepared')) {
-            $model->prefer_prepared = $request->boolean('prefer_prepared');
+        foreach (['kitchen_preference', 'sales_preference'] as $field) {
+            if ($request->filled($field)) {
+                $model->$field = $request->get($field);
+            }
         }
         if ($request->has('manual_order')) {
             $model->manual_order = $request->boolean('manual_order');
+        }
+        foreach (['stay_min', 'stay_max', 'extension_min', 'extension_max'] as $field) {
+            if ($request->filled($field)) {
+                $model->$field = (int) $request->get($field);
+            }
+        }
+        if ($request->filled('max_stay')) {
+            $model->max_stay = (int) $request->get('max_stay');
         }
 
         return null;
@@ -701,7 +732,7 @@ class GuestlistApi extends AbstractApi
 
             $budget = $entry['budget'] ?? null;
             $meals[$meal] = [
-                'chance' => (int) ($entry['chance'] ?? AutoOrderService::DEFAULT_CHANCE),
+                'chance' => (int) ($entry['chance'] ?? GuestlistService::DEFAULT_MEAL_CHANCE),
                 'budget' => $budget !== null && $budget !== '' ? round((float) $budget, 2) : null,
             ];
         }
@@ -721,8 +752,7 @@ class GuestlistApi extends AbstractApi
     }
 
     /**
-     * Gets the day being viewed, which is the day after the restaurant's current one when the request has none or an
-     * invalid one
+     * Gets the day being viewed, which is the restaurant's current day when the request has none or an invalid one
      * @param Restaurant $restaurant The restaurant
      * @param Request $request The request parameters as given by Laravel
      * @return string The day, as Y-m-d
@@ -730,7 +760,7 @@ class GuestlistApi extends AbstractApi
     private function getDate(Restaurant $restaurant, Request $request): string
     {
         $date = $request->get('date');
-        return is_string($date) && Carbon::hasFormat($date, 'Y-m-d') ? $date : $restaurant->date->copy()->addDay()->format('Y-m-d');
+        return is_string($date) && Carbon::hasFormat($date, 'Y-m-d') ? $date : $restaurant->date->format('Y-m-d');
     }
 
     /**

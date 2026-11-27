@@ -13,6 +13,7 @@ use App\Models\DnD\Restaurant\ServedMeal;
 use App\Service\DnD\Restaurant\KitchenService;
 use App\Service\DnD\Restaurant\PlayerAccessService;
 use App\Service\DnD\Restaurant\ServiceStateService;
+use App\Service\DnD\Restaurant\VisitService;
 use App\Service\DnD\Restaurant\WorkService;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -30,6 +31,7 @@ class MealApi extends AbstractServiceApi
         ServiceStateService $serviceStateService,
         private readonly KitchenService $kitchenService,
         private readonly WorkService $workService,
+        private readonly VisitService $visitService,
     )
     {
         parent::__construct($serviceStateService);
@@ -148,7 +150,7 @@ class MealApi extends AbstractServiceApi
     public function skipMeal(string $restaurant_uuid, string $meal_uuid): JsonResponse
     {
         return $this->withMeal($restaurant_uuid, $meal_uuid, 'Skipped until the meal is done',
-            fn (Restaurant $restaurant, Meal $meal) => $this->workService->skipUntilDone($restaurant, $meal));
+            fn (Restaurant $restaurant, Meal $meal) => $this->visitService->advance($restaurant, $this->kitchenService->getMinutesUntilDone($restaurant, $meal)));
     }
 
     /**

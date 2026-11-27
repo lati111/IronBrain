@@ -20,7 +20,7 @@ class GuestlistDateTest extends AbstractFeatureTester
     {
         parent::setUp();
         $this->restaurant = $this->createTestRestaurant($this->getAdminUser());
-        $this->tonight = $this->createGroup('1492-03-02');
+        $this->tonight = $this->createGroup('1492-03-01');
         $this->tomorrow = $this->createGroup('1492-03-03');
     }
 
@@ -43,12 +43,12 @@ class GuestlistDateTest extends AbstractFeatureTester
         return $method === 'get' ? $client->get($url . '?' . http_build_query($parameters)) : $client->$method($url, $parameters);
     }
 
-    public function test_guestlist_shows_the_day_after_the_restaurants_day_by_default(): void
+    public function test_guestlist_shows_the_restaurants_day_by_default(): void
     {
         $response = $this->callGuestlist('get');
 
         $response->assertOk();
-        $this->assertEquals('1492-03-02', $response->json('data.date'));
+        $this->assertEquals('1492-03-01', $response->json('data.date'));
         $this->assertEquals([$this->tonight->uuid], array_column($response->json('data.groups'), 'uuid'));
     }
 
@@ -67,11 +67,11 @@ class GuestlistDateTest extends AbstractFeatureTester
         $this->assertEquals([], $response->json('data.groups'));
     }
 
-    public function test_invalid_day_falls_back_to_the_day_after_the_restaurants_day(): void
+    public function test_invalid_day_falls_back_to_the_restaurants_day(): void
     {
         $response = $this->callGuestlist('get', 'get', ['date' => 'someday']);
 
-        $this->assertEquals('1492-03-02', $response->json('data.date'));
+        $this->assertEquals('1492-03-01', $response->json('data.date'));
     }
 
     public function test_group_can_be_moved_to_another_day(): void
