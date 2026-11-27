@@ -60,7 +60,8 @@ function renderTableRows(list: HTMLElement, search: string): number {
 
 /** Renders the sidebar rows for customers, returning how many customers exist before filtering */
 function renderCustomerRows(list: HTMLElement, search: string): number {
-    for (const customer of state.floor.customers.filter((customer) => customer.name.toLowerCase().includes(search))) {
+    const customers = state.floor.customers.filter((customer) => !customer.temporary);
+    for (const customer of customers.filter((customer) => customer.name.toLowerCase().includes(search))) {
         const seated = customer.table_uuid !== null
             ? `Seated at ${getTable(customer.table_uuid)?.name ?? 'a table'}, seat ${customer.seat}`
             : 'Not seated';
@@ -71,7 +72,7 @@ function renderCustomerRows(list: HTMLElement, search: string): number {
         list.appendChild(row);
     }
 
-    return state.floor.customers.length;
+    return customers.length;
 }
 
 /** Renders the sidebar rows for employees, returning how many employees exist before filtering */

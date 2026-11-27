@@ -9,6 +9,7 @@ use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\Table;
 use App\Service\DnD\Restaurant\FloorService;
 use App\Service\DnD\Restaurant\GuestlistService;
+use App\Service\DnD\Restaurant\VisitService;
 use App\Service\DnD\Restaurant\WorkService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ class CustomerApi extends AbstractFloorApi
 {
     use ResolvesRestaurant, GuardsPlayers;
 
-    public function __construct(FloorService $floorService, private readonly WorkService $workService, private readonly GuestlistService $guestlistService)
+    public function __construct(FloorService $floorService, private readonly WorkService $workService, private readonly GuestlistService $guestlistService, private readonly VisitService $visitService)
     {
         parent::__construct($floorService);
     }
@@ -88,6 +89,34 @@ class CustomerApi extends AbstractFloorApi
     }
 
     /**
+     * Strikes a group from the guestlist before it arrives, so its guests never come
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $group_uuid The uuid of the group
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function strikeGuestGroup(Request $request, string $restaurant_uuid, string $group_uuid): JsonResponse
+    {
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $group = $this->findInRestaurant(GuestGroup::class, $restaurant, $group_uuid);
+        if ($group === null) {
+            return $this->notFound('Group');
+        }
+
+        if ($group->added_at !== null) {
+            return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, 'Group has already arrived');
+        }
+
+        $this->guestlistService->strikeGroup($group);
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Group struck from the guestlist', $restaurant);
+    }
+
+    /**
      * Updates an existing customer. Any field that is left out keeps its current value
      * @param Request $request The request parameters as given by Laravel
      * @param string $restaurant_uuid The uuid of the restaurant
@@ -127,18 +156,19 @@ class CustomerApi extends AbstractFloorApi
         return $this->respondWithFloor(Response::HTTP_OK, $message, $restaurant);
     }
 
-    /** @var array The rules for the hidden name, whether it is revealed, and how the customer tips */
+    /** @var array The rules for the hidden name, whether it is revealed, how the customer tips, and how fast they eat */
     private const array CUSTOMER_RULES = [
         'hidden_name'     => 'nullable|string|max:64',
         'revealed'        => 'nullable|boolean',
         'tip_expectation' => 'nullable|integer|min:1|max:5',
         'tip_rate'        => 'nullable|numeric|min:0|max:10000',
         'tip_cap'         => 'nullable|numeric|min:0|max:99999999',
+        'eating_speed'    => 'nullable|numeric|min:0.1|max:100',
     ];
 
     /**
-     * Sets the hidden name, whether it is revealed, and how the customer tips, from the fields that are given. A
-     * hidden name that is left empty goes back to none
+     * Sets the hidden name, whether it is revealed, and how the customer tips and how fast they eat, from the fields
+     * that are given. A hidden name that is left empty goes back to none
      */
     private function fillCustomer(Customer $customer, Request $request): void
     {
@@ -156,6 +186,9 @@ class CustomerApi extends AbstractFloorApi
         }
         if ($request->filled('tip_cap')) {
             $customer->tip_cap = round((float) $request->get('tip_cap'), 2);
+        }
+        if ($request->filled('eating_speed')) {
+            $customer->eating_speed = round((float) $request->get('eating_speed'), 2);
         }
     }
 
@@ -213,6 +246,10 @@ class CustomerApi extends AbstractFloorApi
             $waiter = $table?->employee_uuid !== null && $restaurant->isInService() ? Employee::find($table->employee_uuid) : null;
             if ($waiter !== null) {
                 $this->workService->queueSeating($restaurant, $customer, $table, (int) $seat);
+                // Players can't move the clock themselves, so the time passes until they are seated
+                if ($restaurant->isPlayer(Auth::user())) {
+                    $this->visitService->advanceUntilSeated($restaurant, $table->uuid);
+                }
                 return $this->respondWithFloor(Response::HTTP_OK, sprintf('%s is seating %s', $waiter->name, $customer->getShownName()), $restaurant);
             }
 
@@ -290,6 +327,10 @@ class CustomerApi extends AbstractFloorApi
             });
         } catch (InvalidArgumentException $exception) {
             return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
+        }
+
+        if ($waiter !== null && $restaurant->isPlayer(Auth::user())) {
+            $this->visitService->advanceUntilSeated($restaurant, $table->uuid);
         }
 
         $message = $waiter !== null ? sprintf('%s is seating a party of %d', $waiter->name, $party->count()) : 'Party seated';

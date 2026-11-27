@@ -35,7 +35,9 @@ class FloorService
         // Players only know customers by their hidden name until it is revealed, and don't know how they tip
         $user = Auth::user();
         $player = $user !== null && $restaurant->isPlayer($user);
-        $customers = Customer::where('restaurant_uuid', $restaurant->uuid)->get()
+        // Temporary customers are only known while they are at the restaurant
+        $customers = Customer::where('restaurant_uuid', $restaurant->uuid)
+            ->where(fn ($query) => $query->whereNull('guest_uuid')->orWhereNotNull('table_uuid')->orWhereNotNull('entered_at'))->get()
             ->sortBy(fn (Customer $customer) => strtolower($customer->getShownName()));
         $seating = Work::where('restaurant_uuid', $restaurant->uuid)->whereNotNull('customer_uuid')->get()->keyBy('customer_uuid');
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Player')->orderBy('name')->get();
@@ -59,6 +61,7 @@ class FloorService
                 'uuid' => $customer->uuid,
                 'name' => $customer->getShownName(),
                 'revealed' => $customer->revealed,
+                'temporary' => $customer->guest_uuid !== null,
                 'description' => $customer->description,
                 'table_uuid' => $customer->table_uuid,
                 'seat' => $customer->seat,
@@ -77,6 +80,8 @@ class FloorService
                 'tip_expectation' => $customer->tip_expectation,
                 'tip_rate' => $customer->tip_rate,
                 'tip_cap' => $customer->tip_cap,
+                'eating_speed' => $customer->eating_speed,
+                'visit' => $this->guestlistService->describeVisit($customer),
             ]))->values()->all(),
             'employees' => $employees->map(fn (Employee $employee) => [
                 'uuid' => $employee->uuid,

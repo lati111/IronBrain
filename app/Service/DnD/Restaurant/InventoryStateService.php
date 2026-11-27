@@ -209,6 +209,7 @@ class InventoryStateService
                 'difficulty' => $recipe->difficulty,
                 'prep_time' => $recipe->prep_time,
                 'cooking_time' => $recipe->cooking_time,
+                'consume_time' => $recipe->consume_time,
                 'fresh_for' => $recipe->fresh_for,
                 'good_for' => $recipe->good_for,
                 'expires_in' => $recipe->expires_in,

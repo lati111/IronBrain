@@ -39,6 +39,7 @@ class WorkService
         private readonly FloorService $floorService,
         private readonly SatisfactionService $satisfactionService,
         private readonly GuestlistService $guestlistService,
+        private readonly ConsumptionService $consumptionService,
     ) {
     }
 
@@ -341,6 +342,7 @@ class WorkService
             ->where('table_uuid', $table->uuid)
             ->whereNotNull('served_meal_uuid')
             ->whereNull('carrier_uuid')
+            ->where('clearing', false)
             ->where('work', '>', 0)
             ->where('progress', 0)
             ->withCount('Carried')
@@ -418,17 +420,6 @@ class WorkService
         });
     }
 
-    /**
-     * Passes time until a cooking meal is done, with the work areas getting work done in the meantime
-     * @param Restaurant $restaurant The restaurant
-     * @param Meal $meal The meal
-     * @throws InvalidArgumentException Thrown when the meal isn't cooking
-     */
-    public function skipUntilDone(Restaurant $restaurant, Meal $meal): void
-    {
-        $this->advanceTime($restaurant, $this->kitchenService->getMinutesUntilDone($restaurant, $meal));
-    }
-
     //| Doing work
 
     /**
@@ -472,6 +463,8 @@ class WorkService
         foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
             $this->doWaiting($waiter, $minutes, $start);
         }
+
+        $this->consumptionService->advance($restaurant, $start, $minutes);
     }
 
     /**

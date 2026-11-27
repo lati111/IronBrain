@@ -24,9 +24,12 @@ class RecipeApi extends AbstractApi
 
     /**
      * @var string[] The whole number fields of a recipe of at least 0: its difficulty, and its durations. Prep time,
-     * cooking time and fresh for are in minutes, good for is in hours and expires in is in days
+     * cooking time, consume time and fresh for are in minutes, good for is in hours and expires in is in days
      */
-    private const array INTEGER_FIELDS = ['difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in'];
+    private const array INTEGER_FIELDS = ['difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
+
+    /** @var int How many minutes a recipe takes to eat when not specified */
+    private const int DEFAULT_CONSUME_TIME = 10;
 
     /** @var int How many portions a recipe produces when not specified */
     private const int DEFAULT_PORTIONS = 1;
@@ -62,7 +65,9 @@ class RecipeApi extends AbstractApi
             'description' => 'nullable|string',
             'price'       => 'required|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
-        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'), $this->getComponentRules()));
+        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'), [
+            'consume_time' => 'nullable|integer|min:0',
+        ], $this->getComponentRules()));
 
         if ($validator->fails()) {
             return $this->respond(Response::HTTP_BAD_REQUEST, ErrorEnum::VALIDATION_FAIL, $validator->errors());
@@ -93,7 +98,7 @@ class RecipeApi extends AbstractApi
         $recipe->price           = (float) $request->get('price');
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
         foreach (self::INTEGER_FIELDS as $field) {
-            $recipe->{$field} = (int) $request->get($field);
+            $recipe->{$field} = (int) $request->get($field, $field === 'consume_time' ? self::DEFAULT_CONSUME_TIME : null);
         }
 
         $this->saveRecipe($recipe, $components, $this->getCategories($request), $meals);

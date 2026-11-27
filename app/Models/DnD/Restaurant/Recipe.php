@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer difficulty How difficult the recipe is to make
  * @property integer prep_time How long the recipe takes to prepare, in minutes
  * @property integer cooking_time How long the recipe takes to cook, in minutes
+ * @property integer consume_time How long a portion takes to eat at normal speed, in minutes
  * @property integer fresh_for How long the dish stays fresh, in minutes
  * @property integer good_for How long the dish stays good, in hours
  * @property integer expires_in After how long the dish expires, in days
@@ -36,7 +37,7 @@ class Recipe extends RestaurantDataModel
     protected $table = self::TABLE_NAME;
 
     /** @var string[] The stats a variant adds to its base recipe's */
-    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in'];
+    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
 
     /** @var string[] The lists a variant can add to or take away from its base recipe's */
     public const array VARIANT_LISTS = ['ingredients', 'equipment', 'byproducts', 'categories', 'meals'];
@@ -49,6 +50,7 @@ class Recipe extends RestaurantDataModel
         'difficulty'        => 'integer',
         'prep_time'         => 'integer',
         'cooking_time'      => 'integer',
+        'consume_time'      => 'integer',
         'fresh_for'         => 'integer',
         'good_for'          => 'integer',
         'expires_in'        => 'integer',

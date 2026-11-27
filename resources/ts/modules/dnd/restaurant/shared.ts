@@ -21,7 +21,7 @@ export const EXPIRED_STORAGE_KEY = 'dnd-restaurant-expired';
  * @param rating The rating, or null when nothing was rated
  */
 export function formatSatisfaction(rating: number | null): string {
-    return rating === null ? '—' : `★ ${rating.toFixed(1).replace(/\.0$/, '')}`;
+    return rating === null ? '—' : `★ ${(Math.floor(rating * 10 + 1e-9) / 10).toFixed(1).replace(/\.0$/, '')}`;
 }
 
 export function formatMoney(bits: number): string {

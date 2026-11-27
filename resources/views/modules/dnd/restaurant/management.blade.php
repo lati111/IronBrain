@@ -375,6 +375,9 @@
                     <x-form.input-wrapper label_text="Cooking time (min)" cls="flex-1">
                         <input type="number" name="cooking_time" class="underlined" min="0" value="0" required/>
                     </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Eating time (min)" cls="flex-1">
+                        <input type="number" name="consume_time" class="underlined" min="0" value="10" title="How long a customer takes to eat a portion at normal speed" required/>
+                    </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">
                     <x-form.input-wrapper label_text="Fresh for (min)" cls="flex-1">

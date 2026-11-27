@@ -4,8 +4,10 @@ namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\ActiveBoost;
+use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
+use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -20,8 +22,11 @@ use InvalidArgumentException;
 /** Starting and ending services, each of which is logged in the service history */
 class ShiftService
 {
-    public function __construct(private readonly OrderService $orderService, private readonly GuestlistService $guestlistService)
-    {
+    public function __construct(
+        private readonly OrderService $orderService,
+        private readonly GuestlistService $guestlistService,
+        private readonly ConsumptionService $consumptionService,
+    ) {
     }
 
     /**
@@ -103,6 +108,9 @@ class ShiftService
 
         return DB::transaction(function () use ($restaurant) {
             $this->finishOrders($restaurant);
+            $this->consumptionService->clearTables($restaurant);
+            // Whoever is still there is no longer on a visit
+            Customer::where('restaurant_uuid', $restaurant->uuid)->update(['visit' => null]);
             $summary = $this->getSummary($restaurant);
             $now = $restaurant->getNow();
 
@@ -140,6 +148,12 @@ class ShiftService
             // The staff goes home, while prep that is still queued waits for the next service
             Employee::where('restaurant_uuid', $restaurant->uuid)->update(['stations' => null]);
             Table::where('restaurant_uuid', $restaurant->uuid)->update(['employee_uuid' => null]);
+
+            // The clock goes back to the opening time, so meals that are done cooking now are marked as done from the
+            // start of the day. Otherwise they would look unfinished when the next service starts earlier
+            Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)
+                ->where('cooking_ends_at', '<=', $restaurant->getNow())
+                ->update(['cooking_ends_at' => $restaurant->date->format('Y-m-d')]);
 
             $restaurant->addMoney($restaurant->shift_total);
             $restaurant->shift_total = 0;

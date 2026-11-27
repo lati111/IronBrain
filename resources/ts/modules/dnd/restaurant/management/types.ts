@@ -93,7 +93,7 @@ export const COOKER_CATEGORY = 'cooker';
 
 /** The recipe fields that are plain numbers, in the same order as the form */
 export const RECIPE_NUMBER_FIELDS = [
-    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in',
+    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in',
 ] as const;
 
 /** The lists of a recipe, which a variant adds to in the same shape */
@@ -127,6 +127,7 @@ export interface RecipeType extends RecipeLists {
     difficulty: number;
     prep_time: number;
     cooking_time: number;
+    consume_time: number;
     fresh_for: number;
     /** In hours */
     good_for: number;

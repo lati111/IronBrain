@@ -74,6 +74,7 @@ export function openCustomerModal(uuid: string | null): void {
             tip_expectation: String(customer.tip_expectation),
             tip_rate:        String(customer.tip_rate),
             tip_cap:         String(customer.tip_cap),
+            eating_speed:    String(customer.eating_speed),
             description:     customer.description ?? '',
         });
     }

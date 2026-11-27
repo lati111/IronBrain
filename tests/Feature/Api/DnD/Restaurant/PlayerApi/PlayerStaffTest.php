@@ -141,12 +141,7 @@ class PlayerStaffTest extends AbstractFeatureTester
         $response->assertOk();
         $this->assertEquals('Mine is seating Bilbo', $response->json('message'));
 
-        // The waiter walks them over, keeping the seat for them in the meantime
-        $this->assertNull($customer->fresh()->table_uuid);
-        $this->assertEquals(['table_uuid' => $this->table->uuid, 'seat' => 1],
-            collect($response->json('data.floor.customers'))->firstWhere('uuid', $customer->uuid)['seating']);
-        $this->advance(WorkService::SEATING_MINUTES);
-
+        // Players can't move the clock, so the time passes until their waiter has seated them
         $this->assertEquals([$this->table->uuid, 1], [$customer->fresh()->table_uuid, $customer->fresh()->seat]);
     }
 

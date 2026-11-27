@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null customer_uuid The uuid of the customer the waiter is seating
  * @property integer|null seat The seat at the table the customer is taken to
  * @property string|null carrier_uuid The uuid of the waiter's job of the trip this plate is carried along on, which is done for all of them at once
+ * @property bool clearing Whether the trip takes eaten plates back to the kitchen, instead of bringing them to the table
  * @property string|null input_uuid The uuid of the ingredient being converted in the prep area
  * @property float|null input_amount How much of the ingredient is being converted
  * @property string|null output_uuid The uuid of the ingredient it is converted into
@@ -40,6 +41,7 @@ class Work extends RestaurantDataModel
     /** @inheritdoc */
     protected $casts = [
         'station'  => WorkStation::class,
+        'clearing' => 'boolean',
         'amount'   => 'integer',
         'input_amount'  => 'float',
         'output_amount' => 'float',
