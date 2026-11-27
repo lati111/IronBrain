@@ -1,9 +1,10 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {formatMoney, formatSatisfaction, refreshMoneyInputs, setupMoneyInput} from "../shared";
 import {openOrderModal, OrderTable, SeatedCustomer} from "../orders";
+import {describeQualityStages, describeServiceStages, formatShare} from "./breakdown";
 import {createSpan, createTextElement, formatMinutes} from "./elements";
 import {getServiceState, isPlayer, post} from "./state";
-import {Order} from "./types";
+import {Bill, BillItem, Order} from "./types";
 
 /**
  * Looking after an order once it is placed: its portions being eaten, a tip or discount, and editing, finishing or
@@ -65,6 +66,7 @@ function renderOrderDetails(): void {
         const name = item.served ? `✓ ${item.name}` : item.on_the_way ? `${item.name} (on its way)` : item.name;
         const satisfaction = createSpan(item.satisfaction !== null ? formatSatisfaction(item.satisfaction) : '', 'order-satisfaction w-10 text-right');
         satisfaction.title = 'Satisfaction';
+        row.title = describeQualityStages(item.quality_stages ?? {}).join('\n');
         row.append(
             createSpan(name, 'flex-1 truncate'),
             satisfaction,
@@ -80,6 +82,7 @@ function renderOrderDetails(): void {
 
     const uneaten = order.items.some((item) => item.served && !item.consumed);
     document.getElementById('order-consume')!.classList.toggle('hidden', !uneaten || isPlayer());
+    document.getElementById('order-request-bill')!.classList.toggle('hidden', order.bill_requested || isPlayer());
 }
 
 /** Describes how far along an order is, with how long ago it was placed or fully served */
@@ -136,8 +139,74 @@ function consumeOrder(): void {
     orderAction('/consume');
 }
 
-function finishOrder(): void {
-    orderAction('/finish');
+/** Notes that the table asked for the bill, from when the wait until it is settled counts against the service */
+function requestBill(): void {
+    orderAction('/bill');
+}
+
+async function finishOrder(): Promise<void> {
+    if (!await orderAction('/finish')) return;
+
+    const bill = getServiceState()?.bill;
+    if (bill !== undefined) openBill(bill);
+}
+
+//| Bill
+
+/** Shows the bill of a finished order: how satisfied the table was, what each stage added, and what was earned */
+function openBill(bill: Bill): void {
+    document.getElementById('order-bill-title')!.textContent = bill.table_name !== null ? `Bill for ${bill.table_name}` : 'Bill';
+    document.getElementById('order-bill-satisfaction')!.textContent = bill.satisfaction !== null
+        ? `Satisfaction ${formatSatisfaction(bill.satisfaction)}`
+        : 'Nothing was served';
+
+    const items = document.getElementById('order-bill-items') as HTMLElement;
+    items.replaceChildren(...bill.items.map(createBillItem));
+
+    // Meal satisfaction is the quality divided by 5 and service satisfaction the service quality divided by 2, added
+    // together for each portion
+    const service = document.getElementById('order-bill-service') as HTMLElement;
+    service.replaceChildren(
+        ...describeServiceStages(bill.service_stages).map((line) => createTextElement('li', 'order-details-item', line)),
+        createBillRow(`Service quality ${formatShare(bill.service_quality)}`, `${formatShare(bill.service_satisfaction)} satisfaction`),
+    );
+
+    document.getElementById('order-bill-food')!.textContent = formatMoney(bill.food);
+    document.getElementById('order-bill-tip')!.textContent = bill.customer_tip !== bill.tip
+        ? `${formatMoney(bill.tip)} (${formatMoney(bill.customer_tip)} from the customers)`
+        : formatMoney(bill.tip);
+    document.getElementById('order-bill-total')!.textContent = formatMoney(bill.payable);
+    openModal('order-bill-modal');
+}
+
+/** A portion on the bill, with what it earned, how it was liked, and what each stage added to its quality */
+function createBillItem(item: BillItem): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'order-details-item flex-wrap';
+
+    const liked = item.meal_satisfaction !== null
+        ? `Q${item.quality} · meal ${formatShare(item.meal_satisfaction)} · ${formatSatisfaction(item.satisfaction)}`
+        : 'Not served';
+    row.append(
+        createSpan(item.name, 'flex-1 truncate'),
+        createSpan(item.customer_name ?? 'Table', 'text-gray-500'),
+        createSpan(liked, 'order-satisfaction'),
+        createSpan(formatMoney(item.price), 'min-w-16 text-right whitespace-nowrap'),
+    );
+
+    const stages = describeQualityStages(item.quality_stages ?? {});
+    if (stages.length > 0) {
+        row.appendChild(createSpan(stages.join(', '), 'w-full text-xs text-gray-500'));
+    }
+
+    return row;
+}
+
+function createBillRow(label: string, value: string): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'order-details-item font-semibold';
+    row.append(createSpan(label, 'flex-1'), createSpan(value, 'text-right'));
+    return row;
 }
 
 function openCancelOrderModal(): void {
@@ -164,25 +233,28 @@ async function cancelOrder(): Promise<void> {
  * @param path The path of the action, after the order's own path
  * @param formData The parameters of the action
  * @param announce Whether to show the result as a toast
+ * @returns Whether the action succeeded
  */
-async function orderAction(path: string, formData: FormData = new FormData(), announce: boolean = true): Promise<void> {
-    if (details === null) return;
+async function orderAction(path: string, formData: FormData = new FormData(), announce: boolean = true): Promise<boolean> {
+    if (details === null) return false;
 
-    if (!await post(`/order/${details.order.uuid}${path}`, formData, announce)) return;
+    if (!await post(`/order/${details.order.uuid}${path}`, formData, announce)) return false;
 
     const order = getServiceState()?.orders.find((candidate) => candidate.uuid === details?.order.uuid) ?? null;
     if (order === null) {
         details = null;
         closeModal('order-details-modal');
-        return;
+        return true;
     }
 
     details.order = order;
     renderOrderDetails();
+    return true;
 }
 
 (<any>window).editOrder            = editOrder;
 (<any>window).consumeOrder         = consumeOrder;
+(<any>window).requestBill          = requestBill;
 (<any>window).finishOrder          = finishOrder;
 (<any>window).openCancelOrderModal = openCancelOrderModal;
 (<any>window).keepOrder            = keepOrder;

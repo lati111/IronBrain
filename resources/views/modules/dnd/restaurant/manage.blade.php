@@ -214,6 +214,9 @@
                 <x-form.input-wrapper label_text="Serving capacity">
                     <input type="number" name="capacity" class="underlined" min="1" max="100" step="1" value="2" title="How many plates they carry to a table at once" required/>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Prep quality">
+                    <input type="number" name="prep_quality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to the meals they prep, which counts towards the meal's difficulty" required/>
+                </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Quality bonus">
                     <input type="number" name="cooking_quality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to meals while they look after the cookers, spread over the whole cooking time" required/>
                 </x-form.input-wrapper>

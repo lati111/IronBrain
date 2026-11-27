@@ -141,6 +141,8 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.service.order.adjust');
             Route::post('/order/{order_uuid}/item/{item_uuid}/consume', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'consumeOrderItem'])
                 ->name('api.dnd.restaurant.service.order.item.consume');
+            Route::post('/order/{order_uuid}/bill', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'requestBill'])
+                ->name('api.dnd.restaurant.service.order.bill');
             Route::post('/order/{order_uuid}/finish', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'finishOrder'])
                 ->name('api.dnd.restaurant.service.order.finish');
             Route::post('/order/{order_uuid}/cancel', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'cancelOrder'])

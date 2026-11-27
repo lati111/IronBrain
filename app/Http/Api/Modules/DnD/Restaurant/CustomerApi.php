@@ -190,7 +190,7 @@ class CustomerApi extends AbstractFloorApi
             }
 
             $this->floorService->seatCustomer($customer, $table, $seat !== null ? (int) $seat : null,
-                $request->boolean('to_entrance') ? $restaurant->getNow() : null);
+                $request->boolean('to_entrance') ? $restaurant->getNow() : null, $restaurant->getNow());
         } catch (InvalidArgumentException $exception) {
             return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
         }

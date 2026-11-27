@@ -97,6 +97,7 @@ export function openIngredientModal(uuid: string | null): void {
             expires_in:  String(ingredient.expires_in),
             size:        String(ingredient.size),
             quality:     String(ingredient.quality),
+            difficulty:  String(ingredient.difficulty),
             parent_uuid: ingredient.parent_uuid ?? '',
         });
     }

@@ -37,6 +37,7 @@ class WorkService
         private readonly InventoryService $inventoryService,
         private readonly BoostService $boostService,
         private readonly FloorService $floorService,
+        private readonly SatisfactionService $satisfactionService,
     ) {
     }
 
@@ -442,6 +443,9 @@ class WorkService
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Tables')->get();
         $start = $restaurant->getNow();
         $end = $start->copy()->addSeconds((int) round($minutes * 60));
+
+        // How well the tables are waited is counted over the time they are waited, by who waits them as it starts
+        $this->satisfactionService->trackService($restaurant, $employees, $minutes);
 
         // Meals in a cooker cook on by themselves, at the speed of their cooker, equipment and boosts, with a cook looking
         // after them for the best quality

@@ -105,6 +105,7 @@ export function openEmployeeModal(uuid: string | null): void {
         setFormValues(form, {
             name:           employee.name,
             prep_speed:     String(employee.prep_speed),
+            prep_quality:   String(employee.prep_quality),
             cleaning_speed: String(employee.cleaning_speed),
             capacity:       String(employee.capacity),
             cooking_quality: String(employee.cooking_quality),

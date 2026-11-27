@@ -17,7 +17,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property float price The price of the recipe when it was ordered
  * @property Carbon|null served_at When the portion was brought to the table, in the restaurant's time
  * @property Carbon|null consumed_at When the portion was eaten, in the restaurant's time
- * @property integer|null satisfaction How satisfied the customer was with the portion, from 1 to 5, rated once served
+ * @property float|null satisfaction How satisfied the customer was with the portion and the service together, from 1
+ *                                   to 5, rated once the order is finished
+ * @property float|null meal_satisfaction How satisfied the customer was with the meal alone, rated once served
+ * @property float|null quality The quality of the portion served, kept for the bill as its plate is gone once eaten
+ * @property array|null quality_stages What each stage of the meal added to that quality, keyed by stage
  */
 class OrderItem extends DndRestaurantModel
 {
@@ -31,7 +35,10 @@ class OrderItem extends DndRestaurantModel
         'price'     => 'float',
         'served_at'   => 'datetime',
         'consumed_at' => 'datetime',
-        'satisfaction' => 'integer',
+        'satisfaction' => 'float',
+        'meal_satisfaction' => 'float',
+        'quality' => 'float',
+        'quality_stages' => 'array',
     ];
 
     //| Relationships

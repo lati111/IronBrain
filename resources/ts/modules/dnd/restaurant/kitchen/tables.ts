@@ -1,5 +1,6 @@
 import {setField, setupDropTarget} from "../shared";
 import {OrderTable} from "../orders";
+import {describeServiceStages, formatShare} from "./breakdown";
 import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedPlate, PLATE_MIME} from "./drag";
 import {formatMinutes, pluralize} from "./elements";
 import {onRightClick} from "./menu";
@@ -108,16 +109,22 @@ function renderOrderIndicator(element: HTMLElement, orders: Order[]): void {
     if (waiting.length > 0) {
         // The longest waiting order is the one that matters most
         indicator.textContent = `Ordered ${formatMinutes(Math.max(...waiting.map((order) => order.ordered_minutes_ago)))} ago`;
-        indicator.title = waiting.map(describeOrder).join('\n');
+        indicator.title = waiting.map(describeOrderService).join('\n\n');
     } else if (fulfilled.length > 0) {
         indicator.textContent = `Served ${formatMinutes(Math.min(...fulfilled.map((order) => order.fulfilled_minutes_ago ?? 0)))} ago`;
-        indicator.title = fulfilled.map(describeOrder).join('\n');
+        indicator.title = fulfilled.map(describeOrderService).join('\n\n');
     } else {
         indicator.textContent = '';
         indicator.title = '';
     }
 
     renderOrderProgress(element, [...waiting, ...fulfilled]);
+}
+
+/** Describes how far along an order is, with its service quality so far and what each step added to it */
+function describeOrderService(order: Order): string {
+    const stages = describeServiceStages(order.service_stages).map((line) => `  ${line}`);
+    return [describeOrder(order), `Service ${formatShare(order.service_quality)}`, ...stages].join('\n');
 }
 
 /** Fills the table's completion bar with how many of the portions ordered there have been served */

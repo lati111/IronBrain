@@ -1,4 +1,5 @@
 import {describeSpeedBonus, formatMoney, setField, setupDropTarget} from "./shared";
+import {describeQualityStages} from "./kitchen/breakdown";
 import {getDraggedMeal, MEAL_MIME, setupBoostTarget, setupPlateDrag} from "./kitchen/drag";
 import {
     addAction, cloneTemplate, createNote, createProgressBar, describeJobTimer, formatMinutes, makeReadOnly,
@@ -226,6 +227,7 @@ function createPlateChip(plate: Plate): HTMLElement {
     chip.className = 'inventory-item kitchen-plate';
     chip.classList.toggle('spoiled', plate.spoiled);
     chip.textContent = describePlate(plate);
+    chip.title = describeQualityStages(plate.quality_stages ?? {}).join('\n');
 
     // Plates are brought to tables by their waiters, so players bring them to the tables their employees wait
     if (mayWaitAny()) {

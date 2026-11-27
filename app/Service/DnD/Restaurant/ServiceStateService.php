@@ -297,15 +297,13 @@ class ServiceStateService
             'expires_in_minutes' => $meal->expires_at !== null ? $this->minutesUntil($now, $meal->expires_at) : null,
             'spoiled' => $meal->isSpoiledAt($now),
             'portions_left' => $meal->portions_left,
-            // The quality it is served at, made up of how it turned out and what is added to it
+            // The quality it is served at once rolled, and what each stage added to it so far
             'quality' => $meal->getServedQuality(),
             'quality_roll' => $meal->quality,
-            'quality_bonus' => $meal->quality_bonus,
-            'ingredient_quality' => $meal->ingredient_quality,
-            // What the cooking and the equipment add, which the cooking only knows of once it has gone on a while
-            'cooking_quality' => $meal->getCookingQuality(),
-            'equipment_bonus' => $meal->equipment_bonus,
-            'equipment_multiplier' => $meal->equipment_multiplier,
+            'quality_stages' => $meal->getQualityStages(),
+            // The difficulty its true quality has to meet, and whether it fell short so it can't be served
+            'difficulty' => $meal->getDifficulty(),
+            'substandard' => $meal->isSubstandard(),
             // A finished meal without a quality yet asks for it
             'finished' => $meal->isFinishedAt($now),
             // Other meals still to be put in while it is being prepared, with how many portions of each
@@ -368,6 +366,7 @@ class ServiceStateService
                 'recipe_uuid' => $plate->recipe_uuid,
                 'name' => $plate->Recipe->name,
                 'quality' => $plate->quality,
+                'quality_stages' => $plate->quality_stages,
                 'expires_in_minutes' => $plate->expires_at !== null ? $this->minutesUntil($now, $plate->expires_at) : null,
                 'spoiled' => $plate->expires_at !== null && $now->gte($plate->expires_at),
             ])->values()->all();

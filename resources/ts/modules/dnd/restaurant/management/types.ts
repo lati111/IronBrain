@@ -37,8 +37,10 @@ export interface IngredientType {
     icon: string | null;
     size: number;
     expires_in: number;
-    /** Added to the quality of meals made with it, averaged over their ingredients */
+    /** Added to the bonus quality of meals made with it */
     quality: number;
+    /** Added to the difficulty of meals made with it */
+    difficulty: number;
     /** The ingredient this is a variant of, which it can be used instead of */
     parent_uuid: string | null;
     stored: number;
@@ -55,7 +57,10 @@ export interface EquipmentType {
     size: number;
     cleaning_time: number;
     multiplier: number;
-    /** What meals made with it gain in quality, flat, and as a multiplier that adds up with the other equipment used */
+    /**
+     * What meals made with it gain in bonus quality, and the share of the quality they have when they reach it that
+     * they gain as true quality, which adds up with the other equipment used
+     */
     quality_bonus: number;
     quality_multiplier: number;
     parent_uuid: string | null;

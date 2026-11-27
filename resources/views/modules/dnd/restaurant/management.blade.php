@@ -229,9 +229,12 @@
             <x-form.input-wrapper label_text="Size">
                 <input type="number" name="size" class="underlined" min="0.01" step="0.01" value="1" required/>
             </x-form.input-wrapper>
-            {{-- Meals add the average quality of the ingredients they are made with --}}
+            {{-- Meals add up the quality of the ingredients they are made with as bonus quality, and their difficulty to the meal's --}}
             <x-form.input-wrapper label_text="Quality">
                 <input type="number" name="quality" class="underlined" min="-9999" max="9999" step="1" value="0" required/>
+            </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Difficulty">
+                <input type="number" name="difficulty" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the difficulty of meals made with it" required/>
             </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Variant of (optional)">
                 <select id="ingredient-parent-select" name="parent_uuid" class="underlined">
@@ -283,7 +286,7 @@
                     <input type="number" name="quality_bonus" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the quality of meals made with it"/>
                 </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Quality multiplier" cls="flex-1">
-                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="0" title="Added up with the other equipment used, so 0.1 and 0.2 make how well the meal turned out 30% more"/>
+                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="0" title="The share of the quality a meal has when it reaches this equipment that it gains as true quality, added up with the other equipment used, so 0.1 and 0.2 add 30%"/>
                 </x-form.input-wrapper>
             </div>
             <x-form.input-wrapper label_text="Storage">

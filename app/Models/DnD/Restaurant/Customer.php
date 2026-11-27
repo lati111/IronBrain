@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Auth;
  * @property integer|null seat The seat at the table the customer is seated on, from 1 up to its capacity
  * @property \Carbon\Carbon|null entered_at When the customer arrived at the entrance, in the restaurant's time, while
  *                                         they wait there to be seated
+ * @property integer entrance_wait How many minutes the customer waited at the entrance, until it counts against the
+ *                                 service of the next order at their table
  * @property string name The real name of the customer
  * @property string|null hidden_name What players know the customer as until their name is revealed
  * @property bool revealed Whether players know the customer's real name
@@ -37,6 +39,7 @@ class Customer extends RestaurantDataModel
     protected $casts = [
         'entered_at' => 'datetime',
         'seat' => 'integer',
+        'entrance_wait' => 'integer',
         'revealed' => 'boolean',
         'tip_expectation' => 'integer',
         'tip_rate' => 'float',

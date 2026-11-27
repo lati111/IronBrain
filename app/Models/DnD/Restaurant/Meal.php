@@ -13,16 +13,23 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string recipe_uuid The uuid of the recipe the meal is made from
  * @property string status The stored status: planned, prepped, cooking or serving
  * @property integer portions_left How many portions are left to be plated once cooked
- * @property integer|null quality How well the meal turned out, set once it is finished
- * @property integer quality_bonus Added to the quality by boosts, so the quality it is served at is both together
+ * @property integer|null quality What the cook rolled for how well the meal turned out, set once it is finished
+ * @property integer quality_bonus The bonus quality added by boosts
+ * @property integer prep_quality The true quality added by the prep quality of the best employee at prep
+ * @property integer prep_equipment_bonus The bonus quality added by the equipment it was prepped with
+ * @property float prep_multiplier The true quality added by the multiplier of the equipment it was prepped with, on
+ *                                 the quality it had from prep
  * @property integer fresh_for_bonus Added to the recipe's fresh for time by boosts, in minutes
- * @property integer ingredient_quality The average quality of the ingredients it was made with, also added to the
- *                                      quality it is served at
- * @property integer equipment_bonus What the equipment it was made with adds to the quality it is served at
- * @property float equipment_multiplier What the equipment it was made with adds to the multiplier on how well it turned out
+ * @property integer ingredient_quality The bonus quality of the ingredients it was made with, added up
+ * @property integer ingredient_difficulty The difficulty of the ingredients it was made with, added up, which adds to
+ *                                         the difficulty of the recipe
+ * @property integer equipment_bonus The bonus quality added by the cooker and the equipment it was cooked with
+ * @property float cooking_multiplier The true quality added by the multiplier of the cooker and the equipment it was
+ *                                    cooked with, on the quality it had when put in
  * @property float cooking_minutes How many minutes the meal has been cooked for, in the restaurant's time
- * @property float cooking_absent How many of those minutes nobody cooked, where a cook busy prepping counts for part
- * @property float cooking_skill The skill of the cooks over the cooking, added up per minute
+ * @property float cooking_absent How many of those minutes no cook was there
+ * @property float cooking_skill The cooking quality of the cooks over the cooking, added up per minute
+ * @property float burnt The true quality lost while it was done in the cooker without a cook
  * @property string|null cooker_uuid The uuid of the cooker equipment the meal is in, while cooking
  * @property integer|null cooker_slot Which piece of the cooker equipment the meal occupies, from 1
  * @property Carbon|null cooking_ends_at When the meal is done cooking, in the restaurant's time. While it is still
@@ -51,8 +58,11 @@ class Meal extends RestaurantDataModel
     /** @var string The meal has been taken out of the cooker to be served */
     public const string STATUS_SERVING = 'serving';
 
-    /** @var int What a meal loses in quality when nobody cooks it for its whole cooking time. Less is lost for less time */
-    public const int ABSENCE_PENALTY = 20;
+    /**
+     * @var string[] The stages that add to the true quality, which has to meet the difficulty before the recipe's
+     *               difficulty is taken off it. The rest is bonus quality
+     */
+    public const array TRUE_STAGES = ['prep', 'prep_multiplier', 'cooking_multiplier', 'cooking', 'roll', 'absence', 'burnt'];
 
     /** @inheritdoc */
     public const string TABLE_NAME = 'dnd__restaurant_meal';
@@ -67,7 +77,12 @@ class Meal extends RestaurantDataModel
         'ingredient_quality' => 'integer',
         'fresh_for_bonus' => 'integer',
         'equipment_bonus' => 'integer',
-        'equipment_multiplier' => 'float',
+        'prep_quality'    => 'integer',
+        'prep_equipment_bonus' => 'integer',
+        'prep_multiplier' => 'float',
+        'cooking_multiplier' => 'float',
+        'ingredient_difficulty' => 'integer',
+        'burnt'           => 'float',
         'cooking_minutes' => 'float',
         'cooking_absent'  => 'float',
         'cooking_skill'   => 'float',
@@ -107,32 +122,69 @@ class Meal extends RestaurantDataModel
     }
 
     /**
-     * Gets what the cooking added to the quality: what the cooks' skill gave over the time they looked after the meal,
-     * less what the time nobody did took off
-     * @return int The quality, negative when the cooking went badly
+     * Gets what each stage added to the quality so far, in the order they happen. The cooking adds the cooks' quality
+     * for the share of the time they were there, and the time nobody was takes that share off the true quality. Last the
+     * recipe's difficulty is taken off
+     * @return array<string, float> The quality added, keyed by stage, where the TRUE_STAGES add to the true quality
      */
-    public function getCookingQuality(): int
+    public function getQualityStages(): array
     {
-        if ($this->cooking_minutes <= 0) {
-            return 0;
-        }
+        $cooking = $this->cooking_minutes > 0 ? $this->cooking_skill / $this->cooking_minutes : 0.0;
+        $absent = $this->cooking_minutes > 0 ? $this->cooking_absent / $this->cooking_minutes : 0.0;
+        $true = $this->prep_quality + $this->prep_multiplier + $this->cooking_multiplier + $cooking + ($this->quality ?? 0);
 
-        return (int) round($this->cooking_skill / $this->cooking_minutes - self::ABSENCE_PENALTY * $this->cooking_absent / $this->cooking_minutes);
+        return [
+            'prep' => (float) $this->prep_quality,
+            'prep_equipment' => (float) $this->prep_equipment_bonus,
+            'prep_multiplier' => (float) $this->prep_multiplier,
+            'cooking_equipment' => (float) $this->equipment_bonus,
+            'cooking_multiplier' => (float) $this->cooking_multiplier,
+            'cooking' => round($cooking, 2),
+            'roll' => (float) ($this->quality ?? 0),
+            'absence' => round(-max(0.0, $true) * $absent, 2),
+            'burnt' => -$this->burnt,
+            'boosts' => (float) $this->quality_bonus,
+            'ingredients' => (float) $this->ingredient_quality,
+            'difficulty' => (float) -$this->Recipe->difficulty,
+        ];
     }
 
     /**
-     * Gets the quality the meal is served at: how well it turned out, made more by the equipment's multiplier, with what
-     * boosts, its ingredients, the cooking and the equipment's bonuses added
-     * @return int|null The quality, or null when it hasn't been set yet
+     * Gets the difficulty the true quality has to meet: the recipe's, with what its ingredients add
+     * @return int The difficulty
      */
-    public function getServedQuality(): ?int
+    public function getDifficulty(): int
+    {
+        return $this->Recipe->difficulty + $this->ingredient_difficulty;
+    }
+
+    /**
+     * Checks whether the meal turned out substandard: its true quality falls short of its difficulty, so it can't be
+     * served. This is only known once the cook rolled for it
+     * @return bool Whether it is substandard
+     */
+    public function isSubstandard(): bool
+    {
+        if ($this->quality === null) {
+            return false;
+        }
+
+        $true = array_sum(array_intersect_key($this->getQualityStages(), array_flip(self::TRUE_STAGES)));
+        return $true < $this->getDifficulty();
+    }
+
+    /**
+     * Gets the quality the meal is served at: its true quality less the recipe's difficulty, with its bonus quality
+     * added
+     * @return float|null The quality, or null when the cook hasn't rolled for it yet
+     */
+    public function getServedQuality(): ?float
     {
         if ($this->quality === null) {
             return null;
         }
 
-        return (int) round($this->quality * (1 + $this->equipment_multiplier))
-            + $this->quality_bonus + $this->ingredient_quality + $this->getCookingQuality() + $this->equipment_bonus;
+        return round(array_sum($this->getQualityStages()), 2);
     }
 
     /**

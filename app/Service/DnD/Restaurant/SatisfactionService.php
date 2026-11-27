@@ -2,55 +2,162 @@
 
 namespace App\Service\DnD\Restaurant;
 
+use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
-use App\Models\DnD\Restaurant\Recipe;
+use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
+use App\Models\DnD\Restaurant\Table;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
- * How satisfied customers are with what they were served, from 1 to 5. A portion starts at 3, and goes up or down with
- * how well it turned out against the recipe's difficulty, how long the order waited for it, and whether it had spoiled
- * by the time it arrived. It is rated once, when it is served, so changing a recipe later leaves past ratings as they were
+ * How satisfied customers are, from 1 to 5, made up of how they liked their meal and how they liked the service.
+ * A meal is rated by its quality as it is served. The service is rated for the order as a whole, by how long the table
+ * waited at each step and how well it was waited, and only counts once the order is finished
  */
 class SatisfactionService
 {
-    /** @var int What a portion is rated at before anything counts for or against it */
-    public const int BASE = 3;
     /** @var int The lowest rating */
     public const int MIN = 1;
     /** @var int The highest rating */
     public const int MAX = 5;
 
-    /** @var int How many points of quality above the recipe's difficulty add a satisfaction */
-    public const int QUALITY_PER_SATISFACTION = 5;
-    /** @var int What turning out below the recipe's difficulty adds, by up to this many points under it */
-    private const int QUALITY_UNDER = -1;
-    /** @var int What turning out further below the recipe's difficulty than that adds */
-    private const int QUALITY_WORST = -2;
-
-    /** @var array<int, int> What waiting adds, by the most minutes waited from ordering until the portion arrived */
-    private const array WAIT = [20 => 1, 40 => 0, 60 => -1];
-    /** @var int What waiting longer than that adds */
-    private const int WAIT_WORST = -2;
-
-    /** @var int What serving a portion that had already spoiled adds */
+    /** @var int How many points of meal quality add a satisfaction */
+    public const int MEAL_QUALITY_PER_SATISFACTION = 5;
+    /** @var int How many points of service quality add a satisfaction */
+    public const int SERVICE_QUALITY_PER_SATISFACTION = 2;
+    /** @var int What serving a portion that had already spoiled adds to how the meal is liked */
     private const int SPOILED = -2;
 
-    /**
-     * Rates how satisfied the customer is with a portion as it is served
-     * @param OrderItem $item The order entry being served, with its order
-     * @param ServedMeal $plate The plated portion served for it
-     * @param Carbon $at When it was served, in the restaurant's time
-     * @return int The rating, from MIN to MAX
-     */
-    public function rate(OrderItem $item, ServedMeal $plate, Carbon $at): int
-    {
-        $rating = self::BASE
-            + $this->rateQuality($plate->quality, $item->recipe_uuid !== null ? Recipe::find($item->recipe_uuid) : null)
-            + $this->rateWait((int) floor(($at->getTimestamp() - $item->Order->ordered_at->getTimestamp()) / 60))
-            + ($plate->expires_at !== null && $at->gte($plate->expires_at) ? self::SPOILED : 0);
+    /** @var int How many minutes of waiting for the waiter to take the order or bring the bill cost a point of service */
+    public const int WAIT_MINUTES_PER_POINT = 5;
+    /** @var int What the food arriving well before the table's wait offset adds, half of that in time */
+    private const int SERVED_EARLY = 2;
+    /** @var int What the food arriving before the table's wait offset adds */
+    private const int SERVED_IN_TIME = 1;
+    /** @var float The share of the service lost for each table a waiter waits beside this one, within their capacity */
+    public const float EXTRA_TABLE_PENALTY = 0.1;
+    /** @var float The share of the service lost for each table a waiter waits beyond their capacity */
+    public const float OVER_CAPACITY_PENALTY = 0.25;
 
-        return max(self::MIN, min(self::MAX, $rating));
+    //| Meals
+
+    /**
+     * Rates how satisfied the customer is with the meal of a portion as it is served: its quality divided by 5, less
+     * when it had already spoiled. A portion plated without a quality counts as 0
+     * @param ServedMeal $plate The plated portion
+     * @param Carbon $at When it was served, in the restaurant's time
+     * @return float The rating of the meal, before the service is added
+     */
+    public function rateMeal(ServedMeal $plate, Carbon $at): float
+    {
+        $spoiled = $plate->expires_at !== null && $at->gte($plate->expires_at) ? self::SPOILED : 0;
+        return round(($plate->quality ?? 0) / self::MEAL_QUALITY_PER_SATISFACTION + $spoiled, 2);
+    }
+
+    /**
+     * Gets how much the customers liked their meals over their whole stay: the average of what each served entry was
+     * rated, leaving out those that weren't served
+     * @param iterable<OrderItem> $items The entries of the order
+     * @return float|null The rating of the meals, or null while none was served
+     */
+    public function getMealRating(iterable $items): ?float
+    {
+        $ratings = collect($items)->pluck('meal_satisfaction')->filter(fn (?float $rating) => $rating !== null);
+        return $ratings->isEmpty() ? null : round($ratings->avg(), 2);
+    }
+
+    //| Service
+
+    /**
+     * Gets what each step of an order added to its service quality, as it stands at a moment
+     * - entrance: a point for every minute the table waited at the entrance before being seated
+     * - ordering: a point for every 5 minutes it waited for the waiter to come and take the order
+     * - waiter: the hospitality of the waiters, by the share of the time they waited the table
+     * - serving: a point for every 5 minutes the food took past the wait offset, or up to 2 for coming in time
+     * - bill: a point for every 5 minutes it waited for the bill once it asked for it
+     * - workload: the share lost to the other tables the waiter waited at the same time
+     * @param Order $order The order
+     * @param Carbon $now The restaurant's current time
+     * @return array<string, float> What each step added, keyed by step
+     */
+    public function getServiceStages(Order $order, Carbon $now): array
+    {
+        $stages = [
+            'entrance' => (float) -$order->entrance_wait,
+            'ordering' => (float) -floor($order->order_wait / self::WAIT_MINUTES_PER_POINT),
+            'waiter' => round($this->getWaiterBonus($order), 2),
+            'serving' => (float) $this->rateServing($order, $now),
+            'bill' => $order->bill_requested_at !== null
+                ? (float) -floor($this->minutesBetween($order->bill_requested_at, $now) / self::WAIT_MINUTES_PER_POINT)
+                : 0.0,
+        ];
+
+        $workload = $order->service_minutes > 0 ? $order->workload_minutes / $order->service_minutes : 0.0;
+        $stages['workload'] = round(-abs(array_sum($stages)) * $workload, 2);
+
+        return $stages;
+    }
+
+    /**
+     * Gets the service quality of an order, as it stands at a moment
+     * @param Order $order The order
+     * @param Carbon $now The restaurant's current time
+     * @return float The service quality
+     */
+    public function getServiceQuality(Order $order, Carbon $now): float
+    {
+        return round(array_sum($this->getServiceStages($order, $now)), 2);
+    }
+
+    /**
+     * Combines how a meal was liked with the service quality of its order into a rating
+     * @param float $meal The rating of the meal
+     * @param float $service The service quality of the order
+     * @return float The rating, from MIN to MAX
+     */
+    public function combine(float $meal, float $service): float
+    {
+        return round(max(self::MIN, min(self::MAX, $meal + $service / self::SERVICE_QUALITY_PER_SATISFACTION)), 2);
+    }
+
+    /**
+     * Rates every served entry of an order, combining how the meals were liked over the stay with the service as the
+     * order finishes. Entries that were never served go without
+     * @param Order $order The order
+     * @param Carbon $now The restaurant's current time
+     */
+    public function rateOrder(Order $order, Carbon $now): void
+    {
+        $service = $this->getServiceQuality($order, $now);
+        foreach ($order->Items as $item) {
+            if ($item->meal_satisfaction === null) {
+                continue;
+            }
+        $meal = $this->getMealRating($order->Items);
+
+            $item->satisfaction = $this->combine($meal, $service);
+            $item->save();
+        }
+    }
+
+    /**
+     * Gets how satisfied the customer is with an entry: its rating once the order is finished, or what it would be
+     * when finished with the meals and service as they stand
+     * @param OrderItem $item The entry
+     * @param float $service The service quality of its order as it stands
+     * @return float|null The rating, or null while it isn't served
+     */
+    public function estimate(OrderItem $item, ?float $meal, float $service): ?float
+     * @param float|null $meal The rating of the meals of its order as it stands
+    {
+        if ($item->satisfaction !== null || $item->meal_satisfaction === null) {
+            return $item->satisfaction;
+        }
+
+        return $this->combine($meal, $service);
     }
 
     /**
@@ -60,40 +167,107 @@ class SatisfactionService
      */
     public function average(iterable $items): ?float
     {
-        $ratings = collect($items)->pluck('satisfaction')->filter(fn (?int $rating) => $rating !== null);
+        $ratings = collect($items)->pluck('satisfaction')->filter(fn (?float $rating) => $rating !== null);
         return $ratings->isEmpty() ? null : round($ratings->avg(), 1);
     }
 
     /**
-     * What the quality a meal turned out at adds, against the difficulty of its recipe: one for every 5 points above it,
-     * and a penalty when it is below. Nothing counts when the quality wasn't set, or the recipe no longer exists
+     * Moves the minutes the customers seated at a table waited at the entrance onto a new order there. The table waited
+     * as long as the one who waited longest
+     * @param Table $table The table
+     * @return int How many minutes they waited
      */
-    private function rateQuality(?int $quality, ?Recipe $recipe): int
+    public function takeEntranceWait(Table $table): int
     {
-        if ($quality === null || $recipe === null) {
-            return 0;
-        }
+        $wait = (int) Customer::where('table_uuid', $table->uuid)->max('entrance_wait');
+        Customer::where('table_uuid', $table->uuid)->update(['entrance_wait' => 0]);
 
-        // Every 5 points above the difficulty adds one
-        $margin = $quality - $recipe->difficulty;
-        if ($margin >= 0) {
-            return intdiv($margin, self::QUALITY_PER_SATISFACTION);
-        }
-
-        return $margin >= -self::QUALITY_PER_SATISFACTION ? self::QUALITY_UNDER : self::QUALITY_WORST;
+        return $wait;
     }
 
     /**
-     * What waiting a number of minutes adds
+     * Keeps track of how well the active orders of a restaurant are waited over a stretch of time: by whom, and how
+     * many other tables their waiter waits at the same time
+     * @param Restaurant $restaurant The restaurant
+     * @param Collection<Employee> $employees The restaurant's employees
+     * @param float $minutes How many minutes pass
      */
-    private function rateWait(int $minutes): int
+    public function trackService(Restaurant $restaurant, Collection $employees, float $minutes): void
     {
-        foreach (self::WAIT as $most => $change) {
-            if ($minutes <= $most) {
-                return $change;
+        $orders = Order::where('restaurant_uuid', $restaurant->uuid)->whereIn('status', Order::ACTIVE_STATUSES)
+            ->with('Table')->get();
+        $waiters = $employees->filter(fn (Employee $employee) => $employee->stations === null)->keyBy('uuid');
+        // How many tables with an active order each waiter waits
+        $tables = $orders->filter(fn (Order $order) => $order->Table?->employee_uuid !== null)
+            ->groupBy(fn (Order $order) => $order->Table->employee_uuid)
+            ->map(fn ($waited) => $waited->pluck('table_uuid')->unique()->count());
+
+        foreach ($orders as $order) {
+            $order->service_minutes = round($order->service_minutes + $minutes, 2);
+
+            $waiter = $waiters[$order->Table?->employee_uuid ?? ''] ?? null;
+            if ($waiter !== null) {
+                $order->hospitality_minutes = round($order->hospitality_minutes + $minutes * $waiter->hospitality, 2);
+                $order->workload_minutes = round($order->workload_minutes + $minutes * $this->getWorkload($tables[$waiter->uuid], $waiter->waiting_capacity), 2);
             }
+
+            $order->save();
+        }
+    }
+
+    /**
+     * Gets the share of the service a waiter loses by waiting several tables at once
+     * @param int $tables How many tables they wait
+     * @param int $capacity How many tables they can wait at once
+     * @return float The share lost, where 0 loses nothing
+     */
+    public function getWorkload(int $tables, int $capacity): float
+    {
+        $capacity = max(1, $capacity);
+        return self::EXTRA_TABLE_PENALTY * (min($tables, $capacity) - 1) + self::OVER_CAPACITY_PENALTY * max(0, $tables - $capacity);
+    }
+
+    /**
+     * What the waiters add to the service: their hospitality by the share of the time they waited the table. Before any
+     * time has passed, that of the table's waiter as they wait it now
+     */
+    private function getWaiterBonus(Order $order): float
+    {
+        if ($order->service_minutes > 0) {
+            return $order->hospitality_minutes / $order->service_minutes;
         }
 
-        return self::WAIT_WORST;
+        $waiter = Employee::find($order->Table?->employee_uuid);
+        return $waiter !== null && $waiter->stations === null ? (float) $waiter->hospitality : 0.0;
+    }
+
+    /**
+     * What the time the food took adds to the service, counted from when the order was taken until the last portion
+     * arrived, or until now while some still have to. The time the waiter spends bringing it doesn't count
+     */
+    private function rateServing(Order $order, Carbon $now): int
+    {
+        // Until the order is noted down, nothing is being made for it
+        if ($order->status === Order::STATUS_TAKING || $order->status === Order::STATUS_TAKEN) {
+            return 0;
+        }
+
+        $wait = $this->minutesBetween($order->ordered_at, $order->fulfilled_at ?? $now) - OrderService::DELIVERY_MINUTES;
+        if ($wait < $order->wait_offset / 2) {
+            return self::SERVED_EARLY;
+        }
+        if ($wait < $order->wait_offset) {
+            return self::SERVED_IN_TIME;
+        }
+
+        return -(int) floor(($wait - $order->wait_offset) / self::WAIT_MINUTES_PER_POINT);
+    }
+
+    /**
+     * Gets how many minutes passed between two moments
+     */
+    private function minutesBetween(Carbon $from, Carbon $to): float
+    {
+        return max(0, ($to->getTimestamp() - $from->getTimestamp()) / 60);
     }
 }

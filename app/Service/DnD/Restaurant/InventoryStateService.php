@@ -124,6 +124,7 @@ class InventoryStateService
                 'size' => $ingredient->size,
                 'expires_in' => $ingredient->expires_in,
                 'quality' => $ingredient->quality,
+                'difficulty' => $ingredient->difficulty,
                 'parent_uuid' => $ingredient->parent_uuid,
                 'stored' => $stored[$ingredient->uuid] ?? 0,
             ])->values()->all();

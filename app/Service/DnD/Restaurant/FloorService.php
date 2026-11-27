@@ -78,6 +78,7 @@ class FloorService
                 'icon' => $employee->icon !== null ? asset('img/' . $employee->icon) : null,
                 'cleaning_speed' => $employee->cleaning_speed,
                 'prep_speed' => $employee->prep_speed,
+                'prep_quality' => $employee->prep_quality,
                 'capacity' => $employee->capacity,
                 'cooking_quality' => $employee->cooking_quality,
                 'hospitality' => $employee->hospitality,
@@ -155,20 +156,27 @@ class FloorService
      * @param Customer $customer The customer to seat
      * @param Table|null $table The table to seat them at, or null to unseat them
      * @param int|null $seat The seat at the table, from 1 up to its capacity
+     * @param Carbon|null $toEntrance When unseating, when they arrive back at the entrance, or null when they leave
+     * @param Carbon|null $pickedUp When they stopped waiting at the entrance, as a waiter came to seat them, in the
+     *                              restaurant's time. The minutes until then count against the service of their table
      * @throws InvalidArgumentException Thrown when the seat does not exist at the table or is already taken
      */
-    public function seatCustomer(Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null): void
+    public function seatCustomer(Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null, ?Carbon $pickedUp = null): void
     {
         if ($table === null) {
             $this->unseatCustomer($customer, $toEntrance);
             return;
         }
 
-        DB::transaction(function () use ($customer, $table, $seat) {
+        DB::transaction(function () use ($customer, $table, $seat, $pickedUp) {
             $this->assertSeatFree($customer, $table, $seat);
 
             // A customer seated straight away isn't on their way anymore, nor waiting at the entrance
             Work::where('customer_uuid', $customer->uuid)->delete();
+
+            if ($customer->entered_at !== null && $pickedUp !== null) {
+                $customer->entrance_wait = max(0, intdiv($pickedUp->getTimestamp() - $customer->entered_at->getTimestamp(), 60));
+            }
 
             $customer->table_uuid = $table->uuid;
             $customer->seat = $seat;

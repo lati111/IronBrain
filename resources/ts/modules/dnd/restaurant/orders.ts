@@ -32,6 +32,9 @@ interface DraftItem {
     served: boolean;
 }
 
+/** How many minutes a table may wait for its food before the service suffers, unless set otherwise when ordering */
+const DEFAULT_WAIT_OFFSET = 10;
+
 let orderTable: OrderTable | null = null;
 let orderCustomers: SeatedCustomer[] = [];
 let draftItems: DraftItem[] = [];
@@ -66,6 +69,7 @@ export function openOrderModal(table: OrderTable, customers: SeatedCustomer[], o
     document.getElementById('order-modal-title')!.textContent = editing ? `Edit order for ${table.name}` : `Order for ${table.name}`;
     document.getElementById('order-place')!.textContent = editing ? 'Save order' : 'Place order';
     (document.getElementById('order-recipe-search') as HTMLInputElement).value = '';
+    (document.getElementById('order-wait-offset') as HTMLInputElement).value = String(order?.wait_offset ?? DEFAULT_WAIT_OFFSET);
 
     renderOrderRecipes();
     renderOrderItems();
@@ -251,16 +255,18 @@ function renderOrderItems(): void {
 
 /** Places the order being taken, or saves the one being edited */
 async function placeOrder(): Promise<void> {
-    if (orderTable === null || draftItems.length === 0) return;
+    const offset = document.getElementById('order-wait-offset') as HTMLInputElement;
+    if (orderTable === null || draftItems.length === 0 || !offset.reportValidity()) return;
 
     // Sent as JSON, as the items are nested. Existing items are sent by their uuid, new ones by their recipe
     const items = draftItems.map((item) => item.uuid !== null
         ? {uuid: item.uuid, customer_uuid: item.customerUuid}
         : {recipe_uuid: item.recipeUuid, customer_uuid: item.customerUuid});
+    const wait_offset = Number(offset.value);
 
     const saved = editingOrder !== null
-        ? await post(`/order/${editingOrder.uuid}/edit`, JSON.stringify({items}))
-        : await post('/order', JSON.stringify({table_uuid: orderTable.uuid, items}));
+        ? await post(`/order/${editingOrder.uuid}/edit`, JSON.stringify({items, wait_offset}))
+        : await post('/order', JSON.stringify({table_uuid: orderTable.uuid, items, wait_offset}));
 
     if (saved) {
         editingOrder = null;

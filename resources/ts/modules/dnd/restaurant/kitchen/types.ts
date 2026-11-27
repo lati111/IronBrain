@@ -110,18 +110,15 @@ export interface Meal {
     expires_in_minutes: number | null;
     spoiled: boolean;
     portions_left: number;
-    /** The quality the meal is served at: how well it turned out, asked for once it is finished, with boosts added */
+    /** The quality the meal is served at, once the cook rolled for it */
     quality: number | null;
-    /** What boosts added to the quality */
-    quality_bonus: number;
-    /** How well it turned out, as set by whoever runs the service, before anything is added or multiplied */
+    /** How well it turned out, as rolled by the cook, before anything is added */
     quality_roll: number | null;
-    /** What the cooking added to the quality, negative when nobody looked after the cookers, and what the equipment adds */
-    cooking_quality: number;
-    equipment_bonus: number;
-    equipment_multiplier: number;
-    /** The average quality of the ingredients it was made with, also added to the quality */
-    ingredient_quality: number;
+    quality_stages: QualityStages;
+    /** The difficulty its true quality has to meet: the recipe's, with what its ingredients add */
+    difficulty: number;
+    /** Whether its true quality fell short of its difficulty, so it can't be served */
+    substandard: boolean;
     /** How fast it is being worked on while prepped or cooking, where 1 is normal */
     speed: number | null;
     /** Whether the meal is done cooking or ready to serve */
@@ -129,6 +126,16 @@ export interface Meal {
     /** Other meals still to be put in before it can be cooked */
     missing_meals: MissingMeal[];
 }
+
+/**
+ * What each stage added to a meal's quality, in the order they happen. Prep, the equipment multipliers, cooking, the
+ * roll, the absence and burning make up the true quality, which has to meet the difficulty, while the rest is bonus
+ * quality
+ */
+export type QualityStages = Record<string, number>;
+
+/** What each step of an order added to its service quality */
+export type ServiceStages = Record<string, number>;
 
 /** Another meal a meal still waits on: of a specific recipe, or of any recipe of a category */
 export interface MissingMeal {
@@ -143,8 +150,9 @@ export interface Plate {
     uuid: string;
     recipe_uuid: string;
     name: string;
-    /** The quality of the meal it was plated from */
+    /** The quality of the meal it was plated from, with the serving equipment added */
     quality: number | null;
+    quality_stages: QualityStages | null;
     /** Minutes until the portion spoils, as the meal would in the serving area */
     expires_in_minutes: number | null;
     spoiled: boolean;
@@ -161,7 +169,12 @@ export interface OrderItem {
     /** Whether a plate was set aside for it, which the waiter is bringing */
     on_the_way: boolean;
     consumed: boolean;
-    /** How satisfied the customer was, from 1 to 5, once served */
+    /** The quality it was served at, and what each stage added to it */
+    quality: number | null;
+    quality_stages: QualityStages | null;
+    /** How the customer liked the meal itself, before the service is added, once served */
+    meal_satisfaction: number | null;
+    /** How satisfied the customer is, from 1 to 5, with the service as it stands until the order is finished */
     satisfaction: number | null;
 }
 
@@ -178,11 +191,44 @@ export interface Order {
     discount: number;
     /** What the table pays once the order is finished: the items, less the discount, plus the tip */
     payable: number;
+    /** How many minutes the table may wait for its food before the service suffers */
+    wait_offset: number;
     ordered_at: string;
     ordered_minutes_ago: number;
     fulfilled_minutes_ago: number | null;
+    /** Whether the table asked for the bill, after which the wait until it is settled counts against the service */
+    bill_requested: boolean;
     items: OrderItem[];
     /** How satisfied the table is with what has been served so far, or null before anything was */
+    satisfaction: number | null;
+    service_quality: number;
+    service_stages: ServiceStages;
+}
+
+/** The bill of an order that was just finished, with how satisfied the table was and why */
+export interface Bill {
+    table_name: string | null;
+    service_stages: ServiceStages;
+    service_quality: number;
+    /** What the service added to the satisfaction of each portion */
+    service_satisfaction: number;
+    satisfaction: number | null;
+    items: BillItem[];
+    /** What was paid for the food, less the discount */
+    food: number;
+    /** The tip in total, and the part of it the customers gave as they paid */
+    tip: number;
+    customer_tip: number;
+    payable: number;
+}
+
+export interface BillItem {
+    name: string;
+    customer_name: string | null;
+    price: number;
+    quality: number | null;
+    quality_stages: QualityStages | null;
+    meal_satisfaction: number | null;
     satisfaction: number | null;
 }
 
@@ -309,6 +355,8 @@ export interface ServiceState {
     online: string[];
     /** How many changes the restaurant has seen, sent along when refreshing to learn whether anything changed */
     version: number;
+    /** The bill of the order just finished, only sent in reply to finishing it */
+    bill?: Bill;
 }
 
 /** A job of a table's waiter: taking an order there, or bringing a plated portion */

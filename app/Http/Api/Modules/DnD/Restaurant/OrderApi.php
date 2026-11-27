@@ -45,6 +45,7 @@ class OrderApi extends AbstractServiceApi
             'items'                 => 'nullable|array|max:200',
             'items.*.recipe_uuid'   => 'required|string|max:255',
             'items.*.customer_uuid' => 'nullable|string|max:255',
+            'wait_offset'           => 'nullable|integer|min:0|max:1440',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -72,7 +73,8 @@ class OrderApi extends AbstractServiceApi
         }
 
         $message = $items === [] ? 'Taking the order' : 'Order placed';
-        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items), Response::HTTP_CREATED);
+        $waitOffset = $request->get('wait_offset') !== null ? (int) $request->get('wait_offset') : null;
+        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items, $waitOffset), Response::HTTP_CREATED);
     }
 
     /**
@@ -90,6 +92,7 @@ class OrderApi extends AbstractServiceApi
             'items.*.uuid'          => 'nullable|string|max:255',
             'items.*.recipe_uuid'   => 'required_without:items.*.uuid|nullable|string|max:255',
             'items.*.customer_uuid' => 'nullable|string|max:255',
+            'wait_offset'           => 'nullable|integer|min:0|max:1440',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -101,7 +104,8 @@ class OrderApi extends AbstractServiceApi
                 return $items;
             }
 
-            return $this->attempt($restaurant, 'Order updated', fn () => $this->orderService->editOrder($restaurant, $order, $items));
+            $waitOffset = $request->get('wait_offset') !== null ? (int) $request->get('wait_offset') : null;
+            return $this->attempt($restaurant, 'Order updated', fn () => $this->orderService->editOrder($restaurant, $order, $items, $waitOffset));
         });
     }
 
@@ -205,15 +209,34 @@ class OrderApi extends AbstractServiceApi
     //| Finishing & cancelling
 
     /**
-     * Finishes an order, paying it into the shift total
+     * Has the table of an order ask for the bill, after which the wait until it is settled counts against the service
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $order_uuid The uuid of the order
      * @return JsonResponse The updated service state in JSON format
      */
+    public function requestBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
+            $restaurant, 'Bill requested', fn () => $this->orderService->requestBill($restaurant, $order)
+        ));
+    }
+
+    /**
+     * Finishes an order, paying it into the shift total
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
+     */
     public function finishOrder(string $restaurant_uuid, string $order_uuid): JsonResponse
     {
         return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
-            $restaurant, 'Order finished', fn () => $this->orderService->finishOrder($restaurant, $order)
+            $restaurant, 'Order finished', function () use ($restaurant, $order) {
+                $now = $restaurant->getNow();
+                $tips = $this->orderService->finishOrder($restaurant, $order);
+                $bill = $this->orderService->describeBill($order->fresh(['Items.Customer', 'Table']), $tips, $now);
+
+                return $this->respond(Response::HTTP_OK, 'Order finished', $this->getState($restaurant->fresh()) + ['bill' => $bill]);
+            }
         ));
     }
 

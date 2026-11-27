@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null icon The path of the employee's icon
  * @property float cleaning_speed How much faster than normal the employee cleans, so 2 cleans twice as fast
  * @property float prep_speed How much faster than normal the employee preps, so 2 preps twice as fast
+ * @property integer prep_quality How much true quality the employee adds to the meals they prep
  * @property integer cooking_quality How much quality the employee adds to the meals they cook over their whole cooking time
  * @property integer hospitality How much quality the employee adds to the service
  * @property integer waiting_capacity How many tables the employee can wait at once, as a waiter
@@ -43,6 +44,7 @@ class Employee extends RestaurantDataModel
     protected $casts = [
         'cleaning_speed' => 'float',
         'prep_speed'     => 'float',
+        'prep_quality'   => 'integer',
         'capacity'       => 'integer',
         'cooking_quality' => 'integer',
         'hospitality'    => 'integer',

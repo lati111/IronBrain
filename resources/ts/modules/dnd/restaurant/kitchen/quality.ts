@@ -1,5 +1,5 @@
 import {openModal, closeModal} from "../../../../components/modal";
-import {formatBonus} from "./elements";
+import {describeQualityStages} from "./breakdown";
 import {getServiceState, isOnline, post} from "./state";
 import {Meal} from "./types";
 
@@ -40,15 +40,12 @@ export function openQualityModal(meal: Meal): void {
     // The quality asked for is how well it turned out, before anything is added or multiplied
     input.value = meal.quality_roll !== null ? String(meal.quality_roll) : '';
 
-    const extras = [];
-    if (meal.equipment_multiplier !== 0) extras.push(`equipment ×${(1 + meal.equipment_multiplier).toFixed(2)} on the roll`);
-    if (meal.equipment_bonus !== 0) extras.push(`equipment ${formatBonus(meal.equipment_bonus)}`);
-    if (meal.cooking_quality !== 0) extras.push(`cooking ${formatBonus(meal.cooking_quality)}`);
-    if (meal.ingredient_quality !== 0) extras.push(`ingredients ${formatBonus(meal.ingredient_quality)}`);
-    if (meal.quality_bonus !== 0) extras.push(`boosts ${formatBonus(meal.quality_bonus)}`);
+    // The roll, what is lost to absence and the recipe's difficulty only follow from the quality asked for
+    const {roll, absence, difficulty, ...added} = meal.quality_stages;
+    const extras = describeQualityStages(added);
     const hint = document.getElementById('meal-quality-hint') as HTMLElement;
-    hint.textContent = extras.length > 0 ? `Added on top: ${extras.join(', ')}` : '';
-    hint.classList.toggle('hidden', extras.length === 0);
+    hint.textContent = (extras.length > 0 ? `Added on top: ${extras.join(', ')}. ` : '')
+        + `Prep, cooking and the roll have to reach a difficulty of ${meal.difficulty}`;
     openModal('meal-quality-modal');
     input.focus();
 }

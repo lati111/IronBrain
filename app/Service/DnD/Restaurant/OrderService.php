@@ -50,33 +50,83 @@ class OrderService
             ->orderBy('ordered_at')
             ->orderBy('created_at')
             ->get()
-            ->map(fn (Order $order) => [
-                'uuid' => $order->uuid,
-                'table_uuid' => $order->table_uuid,
-                'status' => $order->status,
-                'total_price' => $order->total_price,
-                'tip' => $order->tip,
-                'discount' => $order->discount,
-                'payable' => $order->getPayable(),
-                'ordered_at' => $order->ordered_at->format('H:i'),
-                'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
-                'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
-                // How satisfied the table is with what has been served so far, or null before anything was
-                'satisfaction' => $this->satisfactionService->average($order->Items),
-                'items' => $order->Items->sortBy('created_at')->map(fn (OrderItem $item) => [
-                    'uuid' => $item->uuid,
-                    'recipe_uuid' => $item->recipe_uuid,
-                    'name' => $item->name,
-                    'customer_uuid' => $item->customer_uuid,
-                    'customer_name' => $item->Customer?->getShownName(),
-                    'price' => $item->price,
-                    'served' => $item->served_at !== null,
-                    // A plate set aside for it, which the waiter is bringing
-                    'on_the_way' => $item->served_at === null && $item->ServedMeal !== null,
-                    'consumed' => $item->consumed_at !== null,
-                    'satisfaction' => $item->satisfaction,
-                ])->values()->all(),
-            ])->values()->all();
+            ->map(function (Order $order) use ($now) {
+                $stages = $this->satisfactionService->getServiceStages($order, $now);
+                $service = round(array_sum($stages), 2);
+                $items = $order->Items->sortBy('created_at');
+                // How satisfied the table would be paying now, or null before anything was served
+                $meal = $this->satisfactionService->getMealRating($items);
+                $ratings = $items->map(fn (OrderItem $item) => $this->satisfactionService->estimate($item, $meal, $service))
+                    ->filter(fn (?float $rating) => $rating !== null);
+
+                return [
+                    'uuid' => $order->uuid,
+                    'table_uuid' => $order->table_uuid,
+                    'status' => $order->status,
+                    'total_price' => $order->total_price,
+                    'tip' => $order->tip,
+                    'discount' => $order->discount,
+                    'payable' => $order->getPayable(),
+                    'wait_offset' => $order->wait_offset,
+                    'ordered_at' => $order->ordered_at->format('H:i'),
+                    'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
+                    'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
+                    'bill_requested' => $order->bill_requested_at !== null,
+                    'satisfaction' => $ratings->isEmpty() ? null : round($ratings->avg(), 1),
+                    'service_quality' => $service,
+                    'service_stages' => $stages,
+                    'items' => $items->map(fn (OrderItem $item) => [
+                        'uuid' => $item->uuid,
+                        'recipe_uuid' => $item->recipe_uuid,
+                        'name' => $item->name,
+                        'customer_uuid' => $item->customer_uuid,
+                        'customer_name' => $item->Customer?->getShownName(),
+                        'price' => $item->price,
+                        'served' => $item->served_at !== null,
+                        // A plate set aside for it, which the waiter is bringing
+                        'on_the_way' => $item->served_at === null && $item->ServedMeal !== null,
+                        'consumed' => $item->consumed_at !== null,
+                        'quality' => $item->quality,
+                        'quality_stages' => $item->quality_stages,
+                        'meal_satisfaction' => $item->meal_satisfaction,
+                        'satisfaction' => $this->satisfactionService->estimate($item, $meal, $service),
+                    ])->values()->all(),
+                ];
+            })->values()->all();
+    }
+
+    /**
+     * Describes the bill of a finished order: what each customer had and how much they liked it, what each step added
+     * to the service, and what was paid for the food and in tips
+     * @param Order $order The finished order
+     * @param float $customerTips What the customers tipped as they paid, in bits
+     * @param Carbon $now When it was finished, in the restaurant's time
+     * @return array The bill
+     */
+    public function describeBill(Order $order, float $customerTips, Carbon $now): array
+    {
+        $stages = $this->satisfactionService->getServiceStages($order, $now);
+
+        return [
+            'table_name' => $order->Table?->name,
+            'service_stages' => $stages,
+            'service_quality' => round(array_sum($stages), 2),
+            'service_satisfaction' => round(array_sum($stages) / SatisfactionService::SERVICE_QUALITY_PER_SATISFACTION, 2),
+            'satisfaction' => $this->satisfactionService->average($order->Items),
+            'items' => $order->Items->sortBy('created_at')->map(fn (OrderItem $item) => [
+                'name' => $item->name,
+                'customer_name' => $item->Customer?->getShownName(),
+                'price' => $item->price,
+                'quality' => $item->quality,
+                'quality_stages' => $item->quality_stages,
+                'meal_satisfaction' => $item->meal_satisfaction,
+                'satisfaction' => $item->satisfaction,
+            ])->values()->all(),
+            'food' => round($order->total_price - $order->discount, 2),
+            'tip' => $order->tip,
+            'customer_tip' => $customerTips,
+            'payable' => $order->getPayable(),
+        ];
     }
 
     //| Placing & editing
@@ -89,11 +139,12 @@ class OrderService
      * @param Table $table The table ordering
      * @param array $items The items, each with a recipe and the customer it is for, or null for the table. Without any,
      *                     the waiter goes to take the order, and what was ordered is noted down once they are done
+     * @param int|null $waitOffset How many minutes the table may wait for its food, or null for the default
      * @return Order The placed order
      * @throws InvalidArgumentException Thrown when nobody waits the table, an order is already being taken there, or a
      *                                  customer isn't seated there
      */
-    public function placeOrder(Restaurant $restaurant, Table $table, array $items): Order
+    public function placeOrder(Restaurant $restaurant, Table $table, array $items, ?int $waitOffset = null): Order
     {
         if ($table->employee_uuid === null) {
             throw new InvalidArgumentException('Nobody is waiting ' . $table->name);
@@ -108,7 +159,7 @@ class OrderService
 
         $sales = $restaurant->getSalePrices();
 
-        return DB::transaction(function () use ($restaurant, $table, $items, $sales) {
+        return DB::transaction(function () use ($restaurant, $table, $items, $sales, $waitOffset) {
             $order = new Order();
             $order->restaurant_uuid = $restaurant->uuid;
             $order->table_uuid = $table->uuid;
@@ -116,6 +167,8 @@ class OrderService
             $order->status = Order::STATUS_TAKING;
             $order->ordered_at = $restaurant->getNow();
             $order->total_price = 0;
+            $order->wait_offset = $waitOffset ?? Order::DEFAULT_WAIT_OFFSET;
+            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
             $order->save();
 
             foreach ($items as ['recipe' => $recipe, 'customer' => $customer]) {
@@ -139,10 +192,11 @@ class OrderService
      * @param Order $order The order
      * @param array $entries The items the order should have: existing ones with their item and customer, and new
      *                       ones with their recipe and customer
+     * @param int|null $waitOffset How many minutes the table may wait for its food, or null to leave it as it is
      * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, or
      *                                  a customer isn't seated at the table
      */
-    public function editOrder(Restaurant $restaurant, Order $order, array $entries): void
+    public function editOrder(Restaurant $restaurant, Order $order, array $entries, ?int $waitOffset = null): void
     {
         $this->assertActive($order);
         if ($entries === []) {
@@ -157,7 +211,7 @@ class OrderService
         $table = $order->Table;
         $sales = $restaurant->getSalePrices();
 
-        DB::transaction(function () use ($restaurant, $order, $entries, $table, $sales) {
+        DB::transaction(function () use ($restaurant, $order, $entries, $table, $sales, $waitOffset) {
             $kept = [];
             foreach ($entries as $entry) {
                 /** @var OrderItem|null $item */
@@ -187,6 +241,9 @@ class OrderService
             // Noting down what was ordered opens it to be served
             if ($order->status === Order::STATUS_TAKEN) {
                 $order->status = Order::STATUS_OPEN;
+            }
+            if ($waitOffset !== null) {
+                $order->wait_offset = $waitOffset;
             }
 
             $order->recalculate($restaurant->getNow());
@@ -306,23 +363,44 @@ class OrderService
     //| Finishing & cancelling
 
     /**
-     * Finishes an order, as the table pays and is done. What they pay goes into the shift total, and the serving
-     * equipment of anything still on the table returns dirty
+     * The table asks for the bill, after which the time until it is settled counts against the service
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order
+     * @throws InvalidArgumentException Thrown when the order is done, or the bill was already asked for
+     */
+    public function requestBill(Restaurant $restaurant, Order $order): void
+    {
+        $this->assertActive($order);
+        if ($order->bill_requested_at !== null) {
+            throw new InvalidArgumentException($order->Table?->name . ' already asked for the bill');
+        }
+
+        $order->bill_requested_at = $restaurant->getNow();
+        $order->save();
+    }
+
+    /**
+     * Finishes an order, as the table pays and is done. The customers rate their portions together with the service,
+     * what they pay goes into the shift total, and the serving equipment of anything still on the table returns dirty
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @return float What the customers tipped as they paid, in bits
      * @throws InvalidArgumentException Thrown when the order is already done
      */
-    public function finishOrder(Restaurant $restaurant, Order $order): void
+    public function finishOrder(Restaurant $restaurant, Order $order): float
     {
         $this->assertActive($order);
 
-        DB::transaction(function () use ($restaurant, $order) {
+        return DB::transaction(function () use ($restaurant, $order) {
             $this->clearTable($restaurant, $order);
+            $this->satisfactionService->rateOrder($order, $restaurant->getNow());
 
             // Orders placed before they were paid on finishing are already in the shift total. The customers tip as
             // they pay, for the portions that satisfied them enough
+            $tips = 0.0;
             if ($order->paid_at === null) {
-                $order->tip = round($order->tip + $this->getCustomerTips($order), 2);
+                $tips = $this->getCustomerTips($order);
+                $order->tip = round($order->tip + $tips, 2);
                 $restaurant->shift_total = round($restaurant->shift_total + $order->getPayable(), 2);
                 $restaurant->save();
                 $order->paid_at = $restaurant->getNow();
@@ -330,6 +408,8 @@ class OrderService
 
             $order->status = Order::STATUS_FINISHED;
             $order->save();
+
+            return $tips;
         });
     }
 

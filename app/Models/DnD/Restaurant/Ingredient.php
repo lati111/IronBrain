@@ -15,7 +15,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null icon The path to the icon for the ingredient, if any
  * @property integer expires_in After how long the ingredient expires, in days, where 0 never expires
  * @property float size How much storage capacity a single unit of the ingredient takes up
- * @property integer quality How good the ingredient is, which meals made with it add on top of how well they turned out
+ * @property integer quality How good the ingredient is, which meals made with it gain as bonus quality
+ * @property integer difficulty How hard the ingredient is to work with, which adds to the difficulty of meals made with it
  */
 class Ingredient extends RestaurantDataModel
 {
@@ -29,6 +30,7 @@ class Ingredient extends RestaurantDataModel
         'expires_in' => 'integer',
         'size'       => 'float',
         'quality'    => 'integer',
+        'difficulty' => 'integer',
     ];
 
     /**

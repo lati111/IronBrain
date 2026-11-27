@@ -17,6 +17,7 @@ use App\Models\DnD\Restaurant\Work;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Collection as BaseCollection;
+use InvalidArgumentException;
 
 /**
  * The queues of the work areas and of the waiters: adding jobs to them, looking them up, how fast they are worked
@@ -305,7 +306,7 @@ class WorkQueueService
     public function finishWaitingJob(Work $job, Carbon $at): void
     {
         if ($job->Order !== null) {
-            $this->finishTakingOrder($job->Order, $at);
+            $this->finishTakingOrder($job->Order, $at, $job->work);
         }
 
         if ($job->ServedMeal !== null) {
@@ -327,7 +328,8 @@ class WorkQueueService
         // the entrance to be seated elsewhere
         if ($customer !== null && $table !== null) {
             try {
-                $this->floorService->seatCustomer($customer, $table, $job->seat);
+                $pickedUp = $at->copy()->subSeconds((int) round($job->work * 60));
+                $this->floorService->seatCustomer($customer, $table, $job->seat, pickedUp: $pickedUp);
             } catch (InvalidArgumentException) {
                 return;
             }
@@ -358,6 +360,8 @@ class WorkQueueService
         $order->status = Order::STATUS_TAKING;
         $order->ordered_at = $at;
         $order->total_price = 0;
+        $order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
+        $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
         $order->save();
 
         $this->createJob($restaurant, WorkStation::WAITING, $table->Customers()->count() * OrderService::ORDER_MINUTES_PER_CUSTOMER, table: $table, order: $order);
@@ -368,13 +372,15 @@ class WorkQueueService
      * ordered to be noted down, while one placed with its items straight away opens to be served
      * @param Order $order The order
      * @param Carbon $at When they were done, in the restaurant's time
+     * @param float $taking How many minutes taking it took, which the table doesn't count as waiting for the waiter
      */
-    public function finishTakingOrder(Order $order, Carbon $at): void
+    public function finishTakingOrder(Order $order, Carbon $at, float $taking = 0): void
     {
         if ($order->status !== Order::STATUS_TAKING) {
             return;
         }
 
+        $order->order_wait = round(max(0, ($at->getTimestamp() - $order->ordered_at->getTimestamp()) / 60 - $taking), 2);
         $order->status = $order->Items()->exists() ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
         // The table has ordered once the waiter has taken it, which is what its waiting is counted from
         $order->ordered_at = $at;
@@ -384,7 +390,7 @@ class WorkQueueService
 
     /**
      * The waiter arrived with a plated portion, which serves the order entry it was set aside for. The customer rates
-     * how satisfied they are with it there and then
+     * how they like the meal there and then, while the service only counts once the order is finished
      * @param ServedMeal $plate The plated portion
      * @param Carbon $at When they arrived, in the restaurant's time
      */
@@ -396,7 +402,9 @@ class WorkQueueService
         }
 
         $item->served_at = $at;
-        $item->satisfaction = $this->satisfactionService->rate($item, $plate, $at);
+        $item->meal_satisfaction = $this->satisfactionService->rateMeal($plate, $at);
+        $item->quality = $plate->quality;
+        $item->quality_stages = $plate->quality_stages;
         $item->save();
 
         $order = $item->Order;

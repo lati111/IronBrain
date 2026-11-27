@@ -295,7 +295,7 @@
                 <input id="meal-quality-input" type="number" name="quality" class="underlined" min="-9999" max="9999" step="1" required/>
             </x-form.input-wrapper>
             {{-- What the ingredients and boosts add to the quality entered --}}
-            <p id="meal-quality-hint" class="text-sm text-center opacity-75 hidden"></p>
+            <p id="meal-quality-hint" class="text-sm text-center opacity-75"></p>
         </form>
         <x-slot:buttons>
             <button class="cancel_interactive px-5 py-2.5" onclick="putOffQuality()">Later</button>
@@ -348,6 +348,10 @@
                 <p class="text-right text-sm">Total: <span id="order-total" class="font-semibold"></span></p>
             </section>
         </div>
+        {{--| How long the table may wait for its food before the service suffers |--}}
+        <x-form.input-wrapper label_text="Expected wait (minutes)" cls="w-full">
+            <input id="order-wait-offset" type="number" class="underlined" min="0" max="1440" step="1" required dusk="order-wait-offset"/>
+        </x-form.input-wrapper>
         <x-slot:buttons>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-modal')">Cancel</button>
             <button id="order-place" class="interactive px-5 py-2.5 disabled:opacity-40" dusk="order-place" onclick="placeOrder()">Place order</button>
@@ -377,7 +381,30 @@
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-details-modal')">Close</button>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-edit" onclick="editOrder()">Edit</button>
             <button id="order-consume" class="interactive px-5 py-2.5 hidden" dusk="order-consume" onclick="consumeOrder()">All consumed</button>
+            <button id="order-request-bill" class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-request-bill" onclick="requestBill()">Request bill</button>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-finish" onclick="finishOrder()">Finish order</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| Bill of a finished order, with how satisfied the table was, what each stage added and what was earned |--}}
+    <x-modal id="order-bill-modal">
+        <h3 id="order-bill-title" class="title py-1"></h3>
+        <p id="order-bill-satisfaction" class="text-center text-sm text-gray-500"></p>
+        <section class="flex flex-col gap-1 w-full">
+            <span class="kitchen-area-title">Meals</span>
+            <ul id="order-bill-items" class="w-full"></ul>
+        </section>
+        <section class="flex flex-col gap-1 w-full">
+            <span class="kitchen-area-title">Service</span>
+            <ul id="order-bill-service" class="w-full"></ul>
+        </section>
+        <div class="order-details-totals w-full">
+            <span>Food</span><span id="order-bill-food"></span>
+            <span>Tips</span><span id="order-bill-tip"></span>
+            <span class="font-semibold">Total</span><span id="order-bill-total" class="font-semibold"></span>
+        </div>
+        <x-slot:buttons>
+            <button class="interactive px-5 py-2.5" dusk="order-bill-close" onclick="closeModal('order-bill-modal')">Close</button>
         </x-slot:buttons>
     </x-modal>
 
