@@ -329,6 +329,12 @@
                         <option value="greatly">Greatly prefers sales</option>
                     </select>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Menu preferences" cls="flex-1">
+                    <select name="menu_preference" class="underlined">
+                        <option value="on_menu">Orders from the menu</option>
+                        <option value="ignores">Also orders off the menu</option>
+                    </select>
+                </x-form.input-wrapper>
             </div>
             <div class="flex items-center gap-4">
                 <label class="flex items-center gap-2" title="They order at the table, ignoring any auto-order">

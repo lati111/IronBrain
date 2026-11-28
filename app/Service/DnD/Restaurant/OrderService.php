@@ -621,11 +621,15 @@ class OrderService
     /**
      * Adds a portion of a recipe to an order, at its sale price when it is on sale
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
-     * @throws InvalidArgumentException Thrown when the customer isn't seated in the group of the order
+     * @throws InvalidArgumentException Thrown when the customer isn't seated in the group of the order, or only orders
+     *                                  from the menu and the recipe is off it
      */
     private function addItem(Order $order, ?Table $table, Recipe $recipe, ?Customer $customer, array $sales): OrderItem
     {
         $this->assertSeated($customer, $table, $order->group);
+        if ($customer !== null && !$customer->ordersRecipe($recipe)) {
+            throw new InvalidArgumentException($customer->getShownName() . ' only orders from the menu, and ' . $recipe->name . ' is off it');
+        }
 
         $item = new OrderItem();
         $item->order_uuid = $order->uuid;

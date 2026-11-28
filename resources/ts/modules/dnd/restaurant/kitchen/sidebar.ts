@@ -2,7 +2,7 @@ import {openModal, closeModal} from "../../../../components/modal";
 import {describeMealBoostEffects, describeSpeedBonus, formatMoney, refreshMoneyInputs, setField, setupMoneyInput} from "../shared";
 import {setupBoostDrag} from "./drag";
 import {cloneTemplate, createEmptyRow, describeJobTimer, formatMinutes} from "./elements";
-import {getServiceState, mayWait, mayWorkAt, post} from "./state";
+import {getServiceState, mayWait, mayWorkAt, onMenuFirst, post} from "./state";
 import {KitchenRecipe, ServiceBoost, ServiceConversion, ServiceIngredient, WorkStationCode} from "./types";
 
 /**
@@ -73,7 +73,7 @@ export function renderKitchenTab(tab: KitchenTab): void {
             renderSidebarList(state?.boosts ?? [], (boost) => boost.name, 'No boosts yet', fillBoostRow);
             break;
         case 'sale':
-            renderSidebarList(state?.recipes ?? [], (recipe) => recipe.name, 'No recipes yet', fillSaleRow);
+            renderSidebarList(onMenuFirst(state?.recipes ?? []), (recipe) => recipe.name, 'No recipes yet', fillSaleRow);
             break;
     }
 }
@@ -215,6 +215,7 @@ function describeBoostEffects(boost: ServiceBoost): string {
 function fillSaleRow(row: HTMLElement, recipe: KitchenRecipe): void {
     row.classList.add('clickable');
     row.classList.toggle('on-sale', recipe.on_sale);
+    row.classList.toggle('off-menu', !recipe.on_menu);
     setField(row, 'meta', recipe.on_sale
         ? `${formatMoney(recipe.base_price)} → ${formatMoney(recipe.price)}`
         : formatMoney(recipe.base_price));

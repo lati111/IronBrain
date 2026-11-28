@@ -11,7 +11,7 @@ export const state = {
     apiUrl: '',
     /** Players only move ingredients between the storage spaces and out of the pile */
     isPlayer: false,
-    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], conversions: [], recipes: []} as Inventory,
+    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], conversions: [], recipes: [], menu_presets: []} as Inventory,
     activeTab: 'ingredient' as SidebarTab,
     /** The uuid of what is open in the edit modal of each sidebar tab, or null when the modal is for something new */
     editing: {ingredient: null, equipment: null, recipe: null, conversion: null} as Record<SidebarTab, string | null>,
@@ -49,11 +49,12 @@ export function render(): void {
 /**
  * Posts to an inventory endpoint and shows the updated inventory it returns
  * @param announce Whether to show the message the server responds with
+ * @param repeatable Whether the same request is meant to be sent again straight away
  * @return The response data, or null when the request failed
  */
-export async function postInventory(url: string, data: FormData | string = new FormData(), announce: boolean = false): Promise<any | null> {
+export async function postInventory(url: string, data: FormData | string = new FormData(), announce: boolean = false, repeatable: boolean = false): Promise<any | null> {
     try {
-        const response = await postOnce(url, data);
+        const response = await postOnce(url, data, repeatable);
         if (!response?.ok) return null;
         if (announce) response.announce();
 

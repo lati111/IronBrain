@@ -48,13 +48,15 @@ const recipeRemoved: Record<RecipeListKind, Set<string>> = {
 export function renderRecipeRows(list: HTMLElement, search: string): number {
     // Variants are listed under their base recipe
     const recipes = state.inventory.recipes;
-    const ordered = recipes.filter((recipe) => recipe.parent_uuid === null).flatMap((base) =>
-        [base, ...recipes.filter((recipe) => recipe.parent_uuid === base.uuid)]);
+    const onMenuFirst = (list: RecipeType[]) => [...list].sort((a, b) => Number(b.on_menu) - Number(a.on_menu));
+    const ordered = onMenuFirst(recipes.filter((recipe) => recipe.parent_uuid === null)).flatMap((base) =>
+        [base, ...onMenuFirst(recipes.filter((recipe) => recipe.parent_uuid === base.uuid))]);
 
     for (const recipe of ordered.filter((recipe) => recipe.name.toLowerCase().includes(search))) {
         const row = createListRow();
         row.classList.add('clickable');
         row.classList.toggle('recipe-variant-row', recipe.parent_uuid !== null);
+        row.classList.toggle('off-menu', !recipe.on_menu);
         setIcon(row, null);
         setField(row, 'name', recipe.parent_uuid !== null ? `↳ ${recipe.name}` : recipe.name);
         setField(row, 'stored', formatMoney(recipe.price));

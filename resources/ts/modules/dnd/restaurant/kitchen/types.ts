@@ -35,6 +35,8 @@ export interface KitchenRecipe {
     /** The usual price of the recipe */
     base_price: number;
     on_sale: boolean;
+    /** Whether the recipe is on the menu, which guests who order from the menu are limited to */
+    on_menu: boolean;
     prep_time: number;
     cooking_time: number;
     /** Ingredients taken by category, of which the one to use is chosen when planning the meal */

@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *                                  KitchenPreference constants
  * @property string sales_preference How much the guest goes for meals that are on sale, one of the SalesPreference
  *                                  constants
+ * @property string menu_preference Whether the guest only orders what is on the menu, one of the MenuPreference
+ *                                  constants
  * @property array|null auto_order The options the guest orders by themselves, each with a recipe_uuid or criteria
  *                                 (type, category, tags), and a budget for the option
  * @property array|null meals The budget and chance of the lunch and extended meals, keyed by meal

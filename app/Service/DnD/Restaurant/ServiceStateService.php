@@ -177,6 +177,7 @@ class ServiceStateService
                 // What kind of recipe it is, such as a meal or drink, which the menu is split by
                 'type' => $recipe->type,
                 'category' => $recipe->category,
+                'on_menu' => $recipe->on_menu,
                 'tags' => $recipe->getTags(),
                 // What it is ordered at, which is its sale price while it is on sale
                 'price' => $sales[$recipe->uuid] ?? $recipe->price,

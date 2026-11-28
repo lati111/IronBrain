@@ -7,6 +7,7 @@ use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\OwnedEquipment;
 use App\Models\DnD\Restaurant\PileIngredient;
+use App\Models\DnD\Restaurant\MenuPreset;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\RecipeByproduct;
 use App\Models\DnD\Restaurant\RecipeCategory;
@@ -86,6 +87,8 @@ class InventoryStateService
             'equipment' => $this->describeEquipment($restaurant, $storedEquipment),
             'conversions' => $this->describeConversions($restaurant),
             'recipes' => $this->describeRecipes($restaurant),
+            'menu_presets' => MenuPreset::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
+                ->map(fn (MenuPreset $preset) => ['uuid' => $preset->uuid, 'name' => $preset->name])->all(),
         ];
     }
 
@@ -213,6 +216,7 @@ class InventoryStateService
                 'fresh_for' => $recipe->fresh_for,
                 'good_for' => $recipe->good_for,
                 'expires_in' => $recipe->expires_in,
+                'on_menu' => $recipe->on_menu,
                 'ingredients' => $recipe->RecipeIngredients
                     ->map(fn (RecipeIngredient $link) => ['uuid' => $link->ingredient_uuid, 'amount' => $link->amount])
                     ->values()->all(),

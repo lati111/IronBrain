@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer fresh_for How long the dish stays fresh, in minutes
  * @property integer good_for How long the dish stays good, in hours
  * @property integer expires_in After how long the dish expires, in days
+ * @property bool on_menu Whether the recipe is on the menu, which guests who order from the menu only stay within
  * @property array|null variant_changes For a variant, what it changes about its base recipe: the stats it adds as
  *                                      stats, the components it adds as add and those it takes away as remove, both
  *                                      per list of VARIANT_LISTS
@@ -54,6 +55,7 @@ class Recipe extends RestaurantDataModel
         'fresh_for'         => 'integer',
         'good_for'          => 'integer',
         'expires_in'        => 'integer',
+        'on_menu'           => 'boolean',
     ];
 
     /**

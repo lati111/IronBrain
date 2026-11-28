@@ -133,6 +133,8 @@ export interface RecipeType extends RecipeLists {
     good_for: number;
     /** In days */
     expires_in: number;
+    /** Whether guests can order the recipe, which those who order from the menu only stay within */
+    on_menu: boolean;
 }
 
 /** The lists a variant can add to or take away from, as the server knows them */
@@ -205,6 +207,13 @@ export interface Inventory {
     equipment: EquipmentType[];
     conversions: ConversionType[];
     recipes: RecipeType[];
+    menu_presets: MenuPreset[];
+}
+
+/** A saved menu, which can be loaded to put its recipes on the menu */
+export interface MenuPreset {
+    uuid: string;
+    name: string;
 }
 
 /** The sidebar lists the storable item types, plus recipes and conversions */

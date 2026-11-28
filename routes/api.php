@@ -344,6 +344,19 @@ Route::prefix('/dnd/restaurant')
             Route::post('/recipe/{recipe_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\RecipeApi::class, 'deleteRecipe'])
                 ->name('api.dnd.restaurant.inventory.recipe.delete');
 
+            Route::post('/menu/recipes', [\App\Http\Api\Modules\DnD\Restaurant\MenuApi::class, 'setRecipes'])
+                ->name('api.dnd.restaurant.inventory.menu.recipes')
+                ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/menu/preset/create', [\App\Http\Api\Modules\DnD\Restaurant\MenuApi::class, 'createPreset'])
+                ->name('api.dnd.restaurant.inventory.menu.preset.create')
+                ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/menu/preset/{preset_uuid}/update', [\App\Http\Api\Modules\DnD\Restaurant\MenuApi::class, 'updatePreset'])
+                ->name('api.dnd.restaurant.inventory.menu.preset.update')
+                ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/menu/preset/{preset_uuid}/load', [\App\Http\Api\Modules\DnD\Restaurant\MenuApi::class, 'loadPreset'])
+                ->name('api.dnd.restaurant.inventory.menu.preset.load')
+                ->withoutMiddleware('dnd.restaurant.manager');
+
             Route::post('/conversion/create', [\App\Http\Api\Modules\DnD\Restaurant\ConversionApi::class, 'createConversion'])
                 ->name('api.dnd.restaurant.inventory.conversion.create');
             Route::post('/conversion/{conversion_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\ConversionApi::class, 'editConversion'])

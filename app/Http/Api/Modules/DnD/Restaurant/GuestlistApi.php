@@ -34,6 +34,7 @@ class GuestlistApi extends AbstractApi
         'budget'                   => 'nullable|numeric|min:0|max:99999999',
         'kitchen_preference'       => 'nullable|in:ignores,prefers,always',
         'sales_preference'         => 'nullable|in:ignores,mildly,prefers,greatly',
+        'menu_preference'          => 'nullable|in:on_menu,ignores',
         'auto_order'               => 'nullable|array|max:20',
         'auto_order.*.recipe_uuid' => 'nullable|string|max:255',
         'auto_order.*.chance'      => 'nullable|integer|min:0|max:100',
@@ -648,7 +649,7 @@ class GuestlistApi extends AbstractApi
         if ($request->has('budget')) {
             $model->budget = $request->filled('budget') ? round((float) $request->get('budget'), 2) : null;
         }
-        foreach (['kitchen_preference', 'sales_preference'] as $field) {
+        foreach (['kitchen_preference', 'sales_preference', 'menu_preference'] as $field) {
             if ($request->filled($field)) {
                 $model->$field = $request->get($field);
             }

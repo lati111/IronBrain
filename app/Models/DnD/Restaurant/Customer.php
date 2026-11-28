@@ -2,6 +2,7 @@
 
 namespace App\Models\DnD\Restaurant;
 
+use App\Enum\DnD\Restaurant\MenuPreference;
 use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
@@ -30,6 +31,8 @@ use Illuminate\Support\Facades\Auth;
  * @property string kitchen_preference How much the customer goes for meals that are already cooking or cooked, one of the
  *                                  KitchenPreference constants
  * @property string sales_preference How much the customer goes for meals that are on sale, one of the SalesPreference
+ *                                  constants
+ * @property string menu_preference Whether the customer only orders what is on the menu, one of the MenuPreference
  *                                  constants
  * @property array|null auto_order The options the customer orders by themselves, until their order is placed
  * @property array|null guest_order The budget, auto-order, meals and manual order the customer was last put on the
@@ -84,6 +87,16 @@ class Customer extends RestaurantDataModel
     }
 
     //| Getters
+
+    /**
+     * Checks whether the customer orders a recipe, which they only do off the menu when they ignore it
+     * @param Recipe $recipe The recipe
+     * @return bool Whether they order it
+     */
+    public function ordersRecipe(Recipe $recipe): bool
+    {
+        return $recipe->on_menu || $this->menu_preference === MenuPreference::IGNORES;
+    }
 
     /**
      * Get the table the customer is seated at. Not named getTable, as that would override Eloquent's getter for the

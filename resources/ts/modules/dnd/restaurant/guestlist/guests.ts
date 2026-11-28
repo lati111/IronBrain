@@ -220,6 +220,7 @@ function fillGuestModal(guest: Guest | null, kind: 'guest' | 'preset'): void {
         extended_chance: String(guest?.meals.extended.chance ?? 0),
         kitchen_preference: guest?.kitchen_preference ?? 'prefers',
         sales_preference: guest?.sales_preference ?? 'prefers',
+        menu_preference: guest?.menu_preference ?? 'on_menu',
         stay_min: String(guest?.stay_min ?? 45),
         stay_max: String(guest?.stay_max ?? 75),
         extension_min: String(guest?.extension_min ?? 45),
@@ -274,6 +275,7 @@ export async function saveGuest(): Promise<void> {
         budget: values.budget === '' ? null : values.budget,
         kitchen_preference: values.kitchen_preference,
         sales_preference: values.sales_preference,
+        menu_preference: values.menu_preference,
         auto_order: readOrderOptions(),
         meals: {
             lunch: {chance: Number(values.lunch_chance), budget: values.lunch_budget === '' ? null : values.lunch_budget},

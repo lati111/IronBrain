@@ -1,7 +1,7 @@
 import {getData} from "../../../../main";
 import {postOnce} from "../shared";
 import {isMenuOpen} from "./menu";
-import {Employee, ServiceState, StaffArea} from "./types";
+import {Employee, KitchenRecipe, ServiceState, StaffArea} from "./types";
 
 /** The service state, which the kitchen, the floor and the sidebar are all shown from, and the requests changing it */
 
@@ -21,6 +21,11 @@ let dragging = false;
 
 export function getServiceState(): ServiceState | null {
     return state;
+}
+
+/** Puts the recipes on the menu before those off it, keeping the order within each */
+export function onMenuFirst(recipes: KitchenRecipe[]): KitchenRecipe[] {
+    return [...recipes].sort((a, b) => Number(b.on_menu) - Number(a.on_menu));
 }
 
 export function onServiceState(listener: (state: ServiceState) => void): void {

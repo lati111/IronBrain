@@ -187,7 +187,7 @@ class AutoOrderService
     private function getChoices(Customer $customer, array $option, Collection $recipes, array $sales): Collection
     {
         if (!empty($option['recommendation'])) {
-            return $recipes->filter(fn (Recipe $recipe) => $this->matches($recipe, $option) && $this->affordable($customer, $recipe, $option, $sales, 0, 0));
+            return $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $option) && $this->affordable($customer, $recipe, $option, $sales, 0, 0));
         }
 
         $asked = $recipes->firstWhere('uuid', $option['recipe_uuid']);
@@ -195,9 +195,9 @@ class AutoOrderService
             return collect();
         }
 
-        return $recipes->filter(fn (Recipe $recipe) => $recipe->uuid === $asked->uuid
+        return $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && ($recipe->uuid === $asked->uuid
             || (!empty($option['accepts_variants']) && $recipe->parent_uuid === $asked->uuid)
-            || (!empty($option['accepts_substitutes']) && !empty($asked->category) && $recipe->category === $asked->category));
+            || (!empty($option['accepts_substitutes']) && !empty($asked->category) && $recipe->category === $asked->category)));
     }
 
     /**
@@ -289,7 +289,7 @@ class AutoOrderService
                 $reserve += $this->getCheapestCost($customer, $later, $recipes, $sales) ?? 0.0;
             }
 
-            $candidates = $recipes->filter(fn (Recipe $recipe) => $this->matches($recipe, $option))
+            $candidates = $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $option))
                 ->filter(fn (Recipe $recipe) => $this->affordable($customer, $recipe, $option, $sales, $food, $tips, $reserve));
             if ($customer->kitchen_preference === KitchenPreference::ALWAYS) {
                 $candidates = $candidates->filter(fn (Recipe $recipe) => isset($prepared[$recipe->uuid]));
@@ -383,7 +383,7 @@ class AutoOrderService
      */
     private function getCheapestCost(Customer $customer, array $option, Collection $recipes, array $sales): ?float
     {
-        $costs = $recipes->filter(fn (Recipe $recipe) => $this->matches($recipe, $option) && $this->affordable($customer, $recipe, $option, $sales, 0, 0))
+        $costs = $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $option) && $this->affordable($customer, $recipe, $option, $sales, 0, 0))
             ->map(function (Recipe $recipe) use ($customer, $sales) {
                 $price = $sales[$recipe->uuid] ?? $recipe->price;
                 return $price + min($this->getMaxTip($customer, $price), $customer->tip_cap);

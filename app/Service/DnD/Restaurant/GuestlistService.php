@@ -129,6 +129,7 @@ class GuestlistService
             'budget' => $guest->budget,
             'kitchen_preference' => $guest->kitchen_preference,
             'sales_preference' => $guest->sales_preference,
+            'menu_preference' => $guest->menu_preference,
             'auto_order' => $guest->auto_order,
             'meals' => $guest->meals,
             'manual_order' => $guest->manual_order,
@@ -153,6 +154,7 @@ class GuestlistService
         $guest->budget = $order['budget'];
         $guest->kitchen_preference = $order['kitchen_preference'] ?? $guest->kitchen_preference;
         $guest->sales_preference = $order['sales_preference'] ?? $guest->sales_preference;
+        $guest->menu_preference = $order['menu_preference'] ?? $guest->menu_preference;
         $guest->auto_order = $order['auto_order'];
         $guest->meals = $order['meals'];
         $guest->manual_order = $order['manual_order'];
@@ -394,6 +396,7 @@ class GuestlistService
             'budget' => $order->budget,
             'kitchen_preference' => $order->kitchen_preference,
             'sales_preference' => $order->sales_preference,
+            'menu_preference' => $order->menu_preference,
             // Options saved before a list, the chance or the meal existed get it empty, or the default
             'auto_order' => array_map(fn (array $option) => $option + array_fill_keys(self::OPTION_LISTS, []) + ['chance' => AutoOrderService::DEFAULT_CHANCE, 'meal' => OrderMeal::MAIN], $order->auto_order ?? []),
             'meals' => $this->describeMeals($order),
@@ -472,6 +475,7 @@ class GuestlistService
         $customer->budget = $order->budget;
         $customer->kitchen_preference = $order->kitchen_preference;
         $customer->sales_preference = $order->sales_preference;
+        $customer->menu_preference = $order->menu_preference;
         $customer->guest_group_uuid = $party;
         // Only the main meal is ordered so far, the others stay on the guest
         $main = array_values(array_filter($order->auto_order ?? [], fn (array $option) => ($option['meal'] ?? OrderMeal::MAIN) === OrderMeal::MAIN));

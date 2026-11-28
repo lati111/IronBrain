@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\DnD\Restaurant\GuestlistApi;
 
 use App\Enum\DnD\Restaurant\KitchenPreference;
+use App\Enum\DnD\Restaurant\MenuPreference;
 use App\Enum\DnD\Restaurant\SalesPreference;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Ingredient;
@@ -511,5 +512,51 @@ class AutoOrderTest extends AbstractFeatureTester
 
         $this->expectException(InvalidArgumentException::class);
         app(OrderService::class)->editOrder($this->restaurant, $this->order, [['item' => $item, 'customer' => null]]);
+    }
+
+    /** Takes a recipe off the menu */
+    private function takeOffMenu(Recipe $recipe): void
+    {
+        $recipe->on_menu = false;
+        $recipe->save();
+    }
+
+    public function test_customers_who_order_from_the_menu_skip_what_is_off_it(): void
+    {
+        $this->takeOffMenu($this->createRecipe('Soup', 5));
+        $stew = $this->createRecipe('Stew', 5);
+        // Everyone has the same pick, so a few guests make sure it isn't down to chance
+        for ($seat = 1; $seat <= 6; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::IGNORES, $seat);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(6, $items);
+        $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_customers_who_ignore_the_menu_also_order_what_is_off_it(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $this->takeOffMenu($soup);
+        $customer = $this->seatCustomer([['type' => 'dish']]);
+        $customer->menu_preference = MenuPreference::IGNORES;
+        $customer->save();
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($soup->uuid, $items[0]->recipe_uuid);
+    }
+
+    public function test_customers_who_order_from_the_menu_order_nothing_when_it_has_nothing_to_offer(): void
+    {
+        $this->takeOffMenu($this->createRecipe('Soup', 5));
+        $this->seatCustomer([['type' => 'dish']]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
     }
 }

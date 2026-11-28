@@ -20,6 +20,9 @@ export function renderSidebar(): void {
     const search = (document.getElementById('inventory-search') as HTMLInputElement).value.trim().toLowerCase();
     const tab = state.activeTab;
 
+    // The menu is of the recipes
+    document.getElementById('inventory-menu')!.classList.toggle('hidden', tab !== 'recipe');
+
     list.replaceChildren();
     const total = tab === 'recipe'
         ? renderRecipeRows(list, search)

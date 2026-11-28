@@ -77,6 +77,8 @@
                 <div class="inventory-sidebar-body flex flex-col gap-2 p-2">
                     <input id="inventory-search" type="search" class="underlined w-full" placeholder="Search..." oninput="renderSidebar()">
                     <ul id="inventory-list" class="inventory-list"></ul>
+                    {{--| Players choose what is on the menu as well |--}}
+                    <button id="inventory-menu" class="interactive text-sm" onclick="openMenuModal()" dusk="menu-open">Menu</button>
                     @unless($isPlayer)
                         <button id="inventory-create-type" class="interactive text-sm" onclick="openCreateTypeModal()">+ New Ingredient</button>
                     @endunless
@@ -129,6 +131,35 @@
             <button class="interactive px-2" data-action="remove" title="Remove">&minus;</button>
             <button class="interactive px-2" data-action="add" title="Add">+</button>
         </li>
+    </template>
+
+    {{--| The menu lists its recipes by type, then by category |--}}
+    <template id="menu-type-template">
+        <section class="menu-type">
+            <h4 data-field="name" class="menu-type-name"></h4>
+            <div data-field="groups"></div>
+        </section>
+    </template>
+
+    <template id="menu-group-template">
+        <div class="menu-group">
+            <label class="menu-group-name">
+                <input type="checkbox" data-field="toggle" class="w-4 h-4" title="Put the whole category on the menu or take it off">
+                <span data-field="name"></span>
+            </label>
+            <div data-field="recipes"></div>
+        </div>
+    </template>
+
+    <template id="menu-row-template">
+        <label class="menu-row">
+            <input type="checkbox" data-field="toggle" class="w-4 h-4">
+            <span data-field="name" class="truncate"></span>
+        </label>
+    </template>
+
+    <template id="menu-empty-template">
+        <p class="text-center text-gray-400 text-sm py-4">No recipes yet</p>
     </template>
 
     <template id="recipe-component-template">
@@ -408,6 +439,26 @@
             <button id="recipe-modal-delete" class="interactive px-5 py-2.5 hidden" onclick="openDeleteTypeModal('recipe')">Delete</button>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('recipe-modal')">Cancel</button>
             <button id="recipe-modal-submit" class="interactive px-5 py-2.5" onclick="saveRecipe()">Create</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| The menu, with the presets it is saved to and loaded from |--}}
+    <x-modal id="menu-modal">
+        <h3 class="title py-1">Menu</h3>
+        <div class="flex flex-col gap-2 w-full">
+            <div class="flex items-center gap-2">
+                <select id="menu-preset-select" class="underlined flex-1" dusk="menu-preset-select"></select>
+                <button class="interactive px-2" onclick="loadMenuPreset()" dusk="menu-preset-load">Load</button>
+                <button class="interactive px-2" onclick="updateMenuPreset()" dusk="menu-preset-update">Update</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <input id="menu-preset-name" type="text" class="underlined flex-1" maxlength="64" placeholder="Name of a new saved menu" dusk="menu-preset-name">
+                <button class="interactive px-2" onclick="saveMenuPreset()" dusk="menu-preset-save">Save</button>
+            </div>
+        </div>
+        <div id="menu-list" class="menu-list w-full"></div>
+        <x-slot:buttons>
+            <button class="interactive px-5 py-2.5" onclick="closeModal('menu-modal')">Close</button>
         </x-slot:buttons>
     </x-modal>
 

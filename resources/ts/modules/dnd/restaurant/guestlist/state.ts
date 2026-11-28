@@ -82,6 +82,8 @@ export interface Guest {
     kitchen_preference: 'ignores' | 'prefers' | 'always';
     /** How much they go for meals that are on sale */
     sales_preference: 'ignores' | 'mildly' | 'prefers' | 'greatly';
+    /** Whether they only order what is on the menu */
+    menu_preference: 'on_menu' | 'ignores';
     auto_order: OrderOption[];
     /** The settings of the lunch and extended meals */
     meals: Record<'lunch' | 'extended', MealSettings>;

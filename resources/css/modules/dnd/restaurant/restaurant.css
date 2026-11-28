@@ -141,6 +141,50 @@
     visibility: hidden;
 }
 
+/*| Menu |*/
+
+.menu-list {
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+.menu-type-name {
+    position: sticky;
+    top: 0;
+    padding: 0.25rem 0;
+    background-color: white;
+    border-bottom: 1px solid rgb(229 231 235);
+    font-weight: 600;
+    text-transform: capitalize;
+}
+
+.menu-group-name {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0 0.25rem;
+    font-size: 0.875rem;
+    color: rgb(107 114 128);
+}
+
+.menu-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.125rem 0 0.125rem 1.5rem;
+    cursor: pointer;
+}
+
+.menu-row.menu-variant {
+    padding-left: 3rem;
+    font-size: 0.875rem;
+}
+
+/* A recipe that is not on the menu, in the lists that offer recipes */
+.off-menu {
+    color: rgb(156 163 175);
+}
+
 /*| Storage spaces |*/
 
 .inventory-storage-list {

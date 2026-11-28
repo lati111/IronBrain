@@ -38,6 +38,11 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.inventory.get',
         'api.dnd.restaurant.inventory.transfer',
         'api.dnd.restaurant.inventory.conversion.convert',
+        // Choosing what is on the menu
+        'api.dnd.restaurant.inventory.menu.recipes',
+        'api.dnd.restaurant.inventory.menu.preset.create',
+        'api.dnd.restaurant.inventory.menu.preset.update',
+        'api.dnd.restaurant.inventory.menu.preset.load',
         // The finances, and adding transactions to them
         'api.dnd.restaurant.finances.get',
         'api.dnd.restaurant.finances.create',

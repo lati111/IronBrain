@@ -1,7 +1,7 @@
 import {openModal, closeModal} from "../../../components/modal";
 import {formatMoney} from "./shared";
 import {createEmptyRow, createSpan, pluralize} from "./kitchen/elements";
-import {getServiceState, post} from "./kitchen/state";
+import {getServiceState, onMenuFirst, post} from "./kitchen/state";
 import {KitchenRecipe, Order, PendingOption} from "./kitchen/types";
 
 /**
@@ -110,8 +110,8 @@ function renderOrderRecipes(): void {
     // The menu is split by type, such as meals and drinks, alphabetically. Variants share their base recipe's type
     const types = [...new Set(all.map((recipe) => recipe.type))].sort((a, b) => a.localeCompare(b));
     for (const type of types) {
-        const section = all.filter((recipe) => recipe.parent_uuid === null && recipe.type === type);
-        const rows = section.flatMap((base) => renderOrderRecipeGroup(base, all.filter((recipe) => recipe.parent_uuid === base.uuid), matches, search));
+        const section = onMenuFirst(all.filter((recipe) => recipe.parent_uuid === null && recipe.type === type));
+        const rows = section.flatMap((base) => renderOrderRecipeGroup(base, onMenuFirst(all.filter((recipe) => recipe.parent_uuid === base.uuid)), matches, search));
         if (rows.length === 0) continue;
 
         const header = document.createElement('li');
@@ -148,6 +148,7 @@ function renderOrderRecipeGroup(base: KitchenRecipe, variants: KitchenRecipe[], 
     const header = document.createElement('li');
     header.className = 'order-recipe order-recipe-group';
     header.classList.toggle('expanded', expanded);
+    header.classList.toggle('off-menu', ![base, ...variants].some((recipe) => recipe.on_menu));
     header.append(
         createSpan(expanded ? '▾' : '▸', 'text-xs text-gray-500 w-3'),
         createSpan(base.name, 'flex-1 truncate'),
@@ -186,6 +187,7 @@ function createOrderRecipeRow(recipe: KitchenRecipe, label: string = recipe.name
     const row = document.createElement('li');
     row.className = 'order-recipe';
     row.dataset.orderable = '';
+    row.classList.toggle('off-menu', !recipe.on_menu);
     row.append(
         createSpan(label, 'flex-1 truncate'),
         createSpan(formatMoney(recipe.price), 'text-xs text-gray-500 whitespace-nowrap'),
