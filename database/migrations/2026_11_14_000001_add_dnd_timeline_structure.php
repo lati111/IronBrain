@@ -7,8 +7,9 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations. The timeline module's tables: timelines, the categories of a timeline, and the events,
-     * timespans and periods that make up a timeline
+     * Run the migrations. The timeline module's tables: timelines, the categories of a timeline, the events,
+     * timespans and periods that make up a timeline, and saved presets of the tag lists a timeline can be filtered and
+     * highlighted by
      */
     public function up(): void
     {
@@ -36,6 +37,8 @@ return new class extends Migration
             $table->text('description')->nullable();
             // As #RRGGBB
             $table->char('color', 7);
+            // Whether the category is filtered out when the timeline is opened
+            $table->boolean('hidden_by_default')->default(false);
             $table->timestamps();
 
             $table->unique(['timeline_uuid', 'name']);
@@ -79,6 +82,20 @@ return new class extends Migration
             $table->index(['timeline_uuid', 'start_year']);
             $this->addItemForeigns($table);
         });
+
+        Schema::create('dnd__timeline_filter_preset', function (Blueprint $table) {
+            $table->uuid('uuid')->primary();
+            $table->foreignUuid('timeline_uuid');
+            $table->string('name', 64);
+            // Comma separated lists of tags: those that hide an item, those an item must all have, and those that highlight it
+            $table->text('blacklist')->nullable();
+            $table->text('whitelist')->nullable();
+            $table->text('highlight')->nullable();
+            $table->timestamps();
+
+            $table->unique(['timeline_uuid', 'name']);
+            $table->foreign('timeline_uuid')->references('uuid')->on('dnd__timeline_timeline')->onDelete('cascade')->onUpdate('no action');
+        });
     }
 
     /**
@@ -112,6 +129,7 @@ return new class extends Migration
      */
     public function down(): void
     {
+        Schema::dropIfExists('dnd__timeline_filter_preset');
         Schema::dropIfExists('dnd__timeline_period');
         Schema::dropIfExists('dnd__timeline_timespan');
         Schema::dropIfExists('dnd__timeline_event');
