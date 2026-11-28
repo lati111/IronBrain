@@ -125,6 +125,26 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->assertEquals(0.4, $this->deliver($this->plate(12))->meal_satisfaction);
     }
 
+    public function test_a_meal_is_liked_at_most_5_stars(): void
+    {
+        $this->order([], $this->bilbo);
+
+        $this->assertEquals(5, $this->deliver($this->plate(100))->meal_satisfaction);
+    }
+
+    public function test_the_order_shows_the_meals_apart_from_the_service(): void
+    {
+        $this->order([], $this->bilbo, $this->frodo);
+        $this->deliver($this->plate(30));
+        $this->deliver($this->plate(12));
+
+        $order = $this->getState()->json('data.orders.0');
+
+        // Meals liked for 4 and 0.4 on average, while the service adds on top of that
+        $this->assertEquals(2.2, $order['meal_satisfaction']);
+        $this->assertArrayHasKey('service_satisfaction', $order);
+    }
+
     public function test_spoiled_portions_disappoint(): void
     {
         $this->order([], $this->bilbo);
@@ -184,7 +204,7 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->finish($order);
 
         $this->assertEquals(1, $low->fresh()->satisfaction);
-        $this->assertGreaterThan(1, $high->fresh()->satisfaction);
+        $this->assertEquals(1, $high->fresh()->satisfaction);
     }
 
     public function test_each_meal_is_rated_by_how_it_was_liked_with_the_service(): void

@@ -145,6 +145,9 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.service.order.adjust');
             Route::post('/order/{order_uuid}/item/{item_uuid}/consume', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'consumeOrderItem'])
                 ->name('api.dnd.restaurant.service.order.item.consume');
+            Route::post('/order/{order_uuid}/reorder', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'reorder'])
+                ->name('api.dnd.restaurant.service.order.reorder')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/order/{order_uuid}/bill', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'requestBill'])
                 ->name('api.dnd.restaurant.service.order.bill');
             Route::post('/order/{order_uuid}/finish', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'finishOrder'])
@@ -241,6 +244,8 @@ Route::prefix('/dnd/restaurant')
 
             Route::post('/guestgroup/{group_uuid}/add', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'addGuestGroup'])
                 ->name('api.dnd.restaurant.floor.guestgroup.add');
+            Route::post('/guestgroup/{group_uuid}/strike', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'strikeGuestGroup'])
+                ->name('api.dnd.restaurant.floor.guestgroup.strike');
             Route::post('/guestgroup/{group_uuid}/seat', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'seatParty'])
                 ->name('api.dnd.restaurant.floor.guestgroup.seat')
                 ->withoutMiddleware('dnd.restaurant.manager');

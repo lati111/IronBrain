@@ -32,10 +32,16 @@
                 </div>
                 {{--| Players only control their employees, so the clock runs as whoever runs the service moves it |--}}
                 @unless($isPlayer)
-                    <div class="flex items-center gap-1">
+                    <div class="flex flex-wrap items-center justify-end gap-1">
                         @foreach([1 => '+1m', 5 => '+5m', 15 => '+15m', 60 => '+1h'] as $minutes => $label)
                             <button class="service-clock-step interactive" onclick="advanceTime({{$minutes}})" dusk="advance-{{$minutes}}">{{$label}}</button>
                         @endforeach
+                        {{--| Skips to the closest event, or to one picked from the list of what happens next |--}}
+                        <div class="relative flex items-center">
+                            <button id="skip-next" class="service-clock-step interactive" onclick="skipToNext()" dusk="skip-next">Skip to</button>
+                            <button id="skip-toggle" class="service-clock-step interactive" onclick="toggleSkipMenu()" title="Choose what to skip to" dusk="skip-toggle">&#9662;</button>
+                            <ul id="skip-menu" class="skip-menu hidden" dusk="skip-menu"></ul>
+                        </div>
                         <button class="interactive text-sm font-semibold ml-2" onclick="openEndServiceModal()" dusk="service-end">End service</button>
                     </div>
                 @endunless
@@ -196,16 +202,12 @@
                 {{--| The employee waiting the table, dropped on it from the staff |--}}
                 <span class="service-table-waiter" data-waiter></span>
             </div>
-            <span data-field="order" class="service-table-order"></span>
+            {{--| Each order of the table, with its status and a bar for how far along it is |--}}
+            <div data-orders class="service-table-orders"></div>
             {{--| The job the waiter is on at the table, such as taking its order or bringing a plate |--}}
             <div data-waiter-job class="service-table-job hidden">
                 <span data-field="job" class="truncate"></span>
                 <div class="service-table-job-bar"><div data-waiter-job-fill></div></div>
-            </div>
-            {{--| How many of the ordered portions have been served |--}}
-            <div data-order-progress class="service-table-progress hidden">
-                <div class="service-table-progress-bar"><div data-order-progress-fill class="service-table-progress-fill"></div></div>
-                <span data-field="order-progress" class="service-table-progress-count"></span>
             </div>
             <div class="service-seats" data-seats></div>
         </div>
@@ -352,13 +354,11 @@
                     <span class="kitchen-area-title">Auto-orders</span>
                     <ul id="order-pending" class="order-list"></ul>
                 </div>
-                <span class="kitchen-area-title">Order</span>
-                <ul id="order-items" class="order-list"></ul>
-                {{-- Orders of auto-ordering customers are looked over rather than composed, so the menu and what is added from it stay closed until asked for --}}
-                <button id="order-menu-toggle" type="button" class="interactive hidden self-start px-2 text-sm" onclick="toggleOrderMenu()">Additional items</button>
-                <div id="order-extra-section" class="hidden flex flex-col gap-1">
-                    <span class="kitchen-area-title">Additional items</span>
-                    <ul id="order-extra-items" class="order-list"></ul>
+                {{-- Orders of auto-ordering customers are looked over rather than composed, so the order and the menu to add to it stay closed until asked for --}}
+                <button id="order-menu-toggle" type="button" class="interactive hidden self-start px-2 text-sm" onclick="toggleOrderMenu()">Show order</button>
+                <div id="order-items-section" class="flex flex-col gap-1">
+                    <span class="kitchen-area-title">Order</span>
+                    <ul id="order-items" class="order-list"></ul>
                 </div>
                 <p class="text-right text-sm">Total: <span id="order-total" class="font-semibold"></span></p>
             </section>
@@ -394,8 +394,9 @@
         <x-slot:buttons>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-cancel" onclick="openCancelOrderModal()">Cancel order</button>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-details-modal')">Close</button>
-            <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-edit" onclick="editOrder()">Edit</button>
+            <button id="order-edit" class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-edit" onclick="editOrder()">Edit</button>
             <button id="order-consume" class="interactive px-5 py-2.5 hidden" dusk="order-consume" onclick="consumeOrder()">All consumed</button>
+            <button id="order-reorder" class="interactive px-5 py-2.5 hidden" dusk="order-reorder" onclick="reorder()">Order again</button>
             <button id="order-request-bill" class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-request-bill" onclick="requestBill()">Request bill</button>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-finish" onclick="finishOrder()">Finish order</button>
         </x-slot:buttons>

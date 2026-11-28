@@ -38,7 +38,7 @@ const DEFAULT_WAIT_OFFSET = 10;
 let orderTable: OrderTable | null = null;
 let orderCustomers: SeatedCustomer[] = [];
 let draftItems: DraftItem[] = [];
-/** Whether the order in the modal is one of customers ordering by themselves, whose own items are listed apart */
+/** Whether the order in the modal is one of customers ordering by themselves, which is looked over rather than composed */
 let autoMode = false;
 /** The order being edited in the order modal, or null while taking a new one */
 let editingOrder: Order | null = null;
@@ -56,7 +56,7 @@ export function openOrderModal(table: OrderTable, customers: SeatedCustomer[], o
     orderTable = table;
     orderCustomers = customers;
     editingOrder = order;
-    draftItems = (order?.items ?? []).map((item) => ({
+    draftItems = (order?.items ?? []).filter((item) => item.round === order!.round).map((item) => ({
         uuid: item.uuid,
         recipeUuid: item.recipe_uuid,
         name: item.name,
@@ -69,11 +69,14 @@ export function openOrderModal(table: OrderTable, customers: SeatedCustomer[], o
     // A taken order is new as far as what was ordered goes, so it is placed rather than edited
     const editing = order !== null && order.status !== 'taken';
     // Customers who order by themselves have already picked, so the waiter only looks it over
-    autoMode = order !== null && order.status === 'taken' && (order.items.length > 0 || order.pending.length > 0);
+    autoMode = order !== null && order.status === 'taken' && (draftItems.length > 0 || order.pending.length > 0);
     document.getElementById('order-modal-title')!.textContent = autoMode ? `Auto-orders for ${table.name}` : editing ? `Edit order for ${table.name}` : `Order for ${table.name}`;
+    // The order stays closed while there are auto-orders to settle, as that is what is looked at first
+    const closed = autoMode && getPendingOptions().length > 0;
     document.getElementById('order-menu-section')!.classList.toggle('hidden', autoMode);
-    document.getElementById('order-extra-section')!.classList.add('hidden');
+    document.getElementById('order-items-section')!.classList.toggle('hidden', closed);
     document.getElementById('order-menu-toggle')!.classList.toggle('hidden', !autoMode);
+    document.getElementById('order-menu-toggle')!.textContent = closed ? 'Show order' : 'Hide order';
     document.getElementById('order-place')!.textContent = editing ? 'Save order' : 'Place order';
     (document.getElementById('order-recipe-search') as HTMLInputElement).value = '';
     (document.getElementById('order-wait-offset') as HTMLInputElement).value = String(order?.wait_offset ?? DEFAULT_WAIT_OFFSET);
@@ -214,9 +217,7 @@ function suggestCustomer(recipe: KitchenRecipe): string | null {
 /** Lists the portions on the order, each with the one customer it is for */
 function renderOrderItems(): void {
     const list = document.getElementById('order-items') as HTMLElement;
-    const extra = document.getElementById('order-extra-items') as HTMLElement;
     list.replaceChildren();
-    extra.replaceChildren();
 
     draftItems.forEach((item, index) => {
         const row = document.createElement('li');
@@ -251,8 +252,7 @@ function renderOrderItems(): void {
             createSpan(formatMoney(item.price), 'min-w-14 text-right text-sm whitespace-nowrap'),
             remove,
         );
-        // What was added from the menu is apart from what the customers ordered themselves
-        (autoMode && item.uuid === null ? extra : list).appendChild(row);
+        list.appendChild(row);
     });
 
     if (list.childElementCount === 0) {
@@ -299,29 +299,42 @@ function renderPendingOptions(): void {
 }
 
 /**
- * Creates the row of a part of an auto-order, where a recipe is picked for it or it is taken off. Another recipe than
- * the one asked for costs the service a point of quality, and taking it off costs a point of satisfaction
+ * Creates the row of a part of an auto-order, where a recipe is picked for it or it is taken off. A recipe the customer
+ * asked for by name is ordered as it is while it can be made, and otherwise another can be picked, which costs the
+ * service a point of quality. Taking it off costs a point of satisfaction
  */
 function createPendingRow(option: PendingOption): HTMLElement {
     const row = document.createElement('li');
     row.className = 'order-item';
 
-    const choice = document.createElement('select');
-    choice.className = 'underlined text-sm w-40';
-    if (option.recommendation) choice.appendChild(new Option('Pick a recipe', ''));
-    for (const recipe of option.choices) {
-        const swapped = !option.recommendation && recipe.uuid !== option.recipe_uuid;
-        choice.appendChild(new Option(`${recipe.name}${swapped ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
-    }
-    choice.value = option.recipe_uuid ?? '';
-
+    // A recipe set by name has nothing to choose from unless variants or substitutes are accepted
+    const fixed = !option.recommendation && option.choices.length <= 1;
+    let pick: () => string;
+    let choice: HTMLElement;
     const accept = document.createElement('button');
+    if (fixed) {
+        const recipe = option.choices[0];
+        choice = createSpan(recipe !== undefined ? formatMoney(recipe.price) : 'Unavailable', 'text-sm');
+        pick = () => recipe?.uuid ?? '';
+    } else {
+        const select = document.createElement('select');
+        select.className = 'underlined text-sm w-40';
+        if (option.recommendation) select.appendChild(new Option('Pick a recipe', ''));
+        for (const recipe of option.choices) {
+            const swapped = !option.recommendation && recipe.uuid !== option.recipe_uuid;
+            select.appendChild(new Option(`${recipe.name}${swapped ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
+        }
+        select.value = option.recipe_uuid ?? '';
+        select.addEventListener('change', () => accept.disabled = select.value === '');
+        choice = select;
+        pick = () => select.value;
+    }
+
     accept.type = 'button';
     accept.className = 'interactive px-2 text-sm';
     accept.textContent = 'Order';
-    accept.disabled = choice.value === '';
-    choice.addEventListener('change', () => accept.disabled = choice.value === '');
-    accept.addEventListener('click', () => settlePendingOption(option, choice.value));
+    accept.disabled = pick() === '';
+    accept.addEventListener('click', () => settlePendingOption(option, pick()));
 
     const refuse = document.createElement('button');
     refuse.type = 'button';
@@ -349,7 +362,7 @@ async function settlePendingOption(option: PendingOption, recipeUuid: string | n
     const known = new Set(draftItems.map((item) => item.uuid));
     const order = getServiceState()!.orders.find((candidate) => candidate.uuid === editingOrder!.uuid);
     for (const item of order?.items ?? []) {
-        if (known.has(item.uuid)) continue;
+        if (known.has(item.uuid) || item.round !== order!.round) continue;
 
         draftItems.push({uuid: item.uuid, recipeUuid: item.recipe_uuid, name: item.name, price: item.price, customerUuid: item.customer_uuid, served: false});
     }
@@ -379,10 +392,11 @@ async function placeOrder(): Promise<void> {
     }
 }
 
-/** Opens the menu of the auto-order modal, to add what the customers didn't order by themselves */
+/** Opens or closes the order of the auto-order modal, along with the menu to add what the customers didn't order by themselves */
 function toggleOrderMenu(): void {
-    document.getElementById('order-menu-section')!.classList.toggle('hidden');
-    document.getElementById('order-extra-section')!.classList.toggle('hidden');
+    const closed = document.getElementById('order-items-section')!.classList.toggle('hidden');
+    document.getElementById('order-menu-section')!.classList.toggle('hidden', closed);
+    document.getElementById('order-menu-toggle')!.textContent = closed ? 'Show order' : 'Hide order';
 }
 
 /** Cancels the modal. An order that is only being taken is called off with it, as it can't be left half taken */

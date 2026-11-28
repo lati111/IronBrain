@@ -161,6 +161,8 @@ export interface Plate {
 
 export interface OrderItem {
     uuid: string;
+    /** The round of the order it was ordered in */
+    round: number;
     recipe_uuid: string | null;
     name: string;
     customer_uuid: string | null;
@@ -170,6 +172,8 @@ export interface OrderItem {
     /** Whether a plate was set aside for it, which the waiter is bringing */
     on_the_way: boolean;
     consumed: boolean;
+    /** How much of the portion has been eaten, from 0 to 1 */
+    eaten: number;
     /** The quality it was served at, and what each stage added to it */
     quality: number | null;
     quality_stages: QualityStages | null;
@@ -199,6 +203,17 @@ export interface PendingOption {
     choices: {uuid: string, name: string, price: number}[];
 }
 
+/** How a round of an order is coming along */
+export interface OrderRound {
+    round: number;
+    status: 'taking' | 'taken' | 'open' | 'fulfilled';
+    ordered_minutes_ago: number;
+    fulfilled_minutes_ago: number | null;
+    wait_offset: number;
+    /** Whether every portion of the round has been eaten */
+    eaten: boolean;
+}
+
 /** An order that is still being served or eaten */
 export interface Order {
     uuid: string;
@@ -206,6 +221,10 @@ export interface Order {
     /** Taking while the waiter takes it, taken until what was ordered is noted down, then open until everything is
      * served */
     status: 'taking' | 'taken' | 'open' | 'fulfilled';
+    /** The round the order is on, as a table that orders again adds a round to its order */
+    round: number;
+    /** How each round is coming along, from the first */
+    rounds: OrderRound[];
     /** What the items are worth together */
     total_price: number;
     tip: number;
@@ -219,11 +238,17 @@ export interface Order {
     fulfilled_minutes_ago: number | null;
     /** Whether the table asked for the bill, after which the wait until it is settled counts against the service */
     bill_requested: boolean;
+    /** Whether every portion has been eaten */
+    eaten: boolean;
     /** What the table's auto-orders still leave to the one taking the order, while the order is taken */
     pending: PendingOption[];
     items: OrderItem[];
     /** How satisfied the table is with what has been served so far, or null before anything was */
     satisfaction: number | null;
+    /** How well the meals served so far were liked on their own, or null before anything was */
+    meal_satisfaction: number | null;
+    /** What the service adds to the satisfaction of each portion */
+    service_satisfaction: number;
     service_quality: number;
     service_stages: ServiceStages;
 }
@@ -373,6 +398,8 @@ export interface ServiceState {
     /** The jobs of the waiters: taking orders and bringing plates */
     waiting: WaitingJob[];
     orders: Order[];
+    /** What happens next, closest first, besides cleaning */
+    events: ServiceEvent[];
     viewer: Viewer;
     /** The players controlling employees that have the page open */
     online: string[];
@@ -380,6 +407,15 @@ export interface ServiceState {
     version: number;
     /** The bill of the order just finished, only sent in reply to finishing it */
     bill?: Bill;
+}
+
+/** Something that happens ahead, which the clock can be moved forward to */
+export interface ServiceEvent {
+    label: string;
+    /** The time it happens at, as H:i */
+    at: string;
+    /** How many minutes until then */
+    minutes: number;
 }
 
 /** A job of a table's waiter: taking an order there, or bringing a plated portion */

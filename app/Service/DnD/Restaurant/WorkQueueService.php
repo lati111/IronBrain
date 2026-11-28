@@ -26,6 +26,9 @@ use InvalidArgumentException;
  */
 class WorkQueueService
 {
+    /** @var int How many times what a waiter carries to a table they carry back to the kitchen in a trip */
+    public const int CLEARING_CAPACITY_FACTOR = 2;
+
     public function __construct(
         private readonly KitchenService $kitchenService,
         private readonly InventoryService $inventoryService,
@@ -33,6 +36,7 @@ class WorkQueueService
         private readonly BoostService $boostService,
         private readonly FloorService $floorService,
         private readonly AutoOrderService $autoOrderService,
+        private readonly EquipmentService $equipmentService,
     ) {
     }
 
@@ -48,7 +52,7 @@ class WorkQueueService
     public function createJob(
         Restaurant $restaurant, WorkStation $station, float $minutes, ?Meal $meal = null, ?Equipment $equipment = null,
         int $amount = 1, ?Table $table = null, ?Order $order = null, ?ServedMeal $plate = null, ?Customer $customer = null,
-        ?int $seat = null, ?Work $carrier = null,
+        ?int $seat = null, ?Work $carrier = null, bool $clearing = false,
     ): Work
     {
         $job = new Work();
@@ -65,6 +69,7 @@ class WorkQueueService
         $job->work = $minutes;
         $job->progress = 0;
         $job->carrier_uuid = $carrier?->uuid;
+        $job->clearing = $clearing;
         // Plates carried along keep their place right behind the trip they are on
         $job->order = $carrier?->order
             ?? (int) Work::where('restaurant_uuid', $restaurant->uuid)->where('station', $station->value)->max('order') + 1;
@@ -306,6 +311,11 @@ class WorkQueueService
      */
     public function finishWaitingJob(Work $job, Carbon $at): void
     {
+        if ($job->clearing) {
+            $this->finishClearing($job);
+            return;
+        }
+
         if ($job->Order !== null) {
             $this->finishTakingOrder($job->Order, $at, $job->work);
         }
@@ -340,30 +350,36 @@ class WorkQueueService
     }
 
     /**
-     * Has the waiter of a table go and take an order straight after seating a customer there, for everyone seated.
-     * Nothing is started when an order is already being taken, as that one covers the table, or nobody waits it
+     * Has the waiter of a table go and take an order straight after seating a customer there, or once a customer stays
+     * on for another meal, for everyone seated. Nothing is started when an order is already being taken, as that one
+     * covers the table, or nobody waits it
      * @param Table $table The table
-     * @param Carbon $at When the customer was seated, in the restaurant's time
+     * @param Carbon $at When the customer was seated or asked to order, in the restaurant's time
+     * @param bool $again Whether the table orders again, which adds a round to its latest order that is still active
      */
-    private function startOrderTaking(Table $table, Carbon $at): void
+    public function startOrderTaking(Table $table, Carbon $at, bool $again = false): void
     {
-        $beingTaken = Order::where('table_uuid', $table->uuid)->whereIn('status', [Order::STATUS_TAKING, Order::STATUS_TAKEN])
-            ->whereDoesntHave('Items')->exists();
-        if ($table->employee_uuid === null || $beingTaken) {
+        if ($table->employee_uuid === null || Order::where('table_uuid', $table->uuid)->beingTaken()->exists()) {
             return;
         }
 
         $restaurant = $table->getRestaurant();
-        $order = new Order();
-        $order->restaurant_uuid = $restaurant->uuid;
-        $order->table_uuid = $table->uuid;
-        $order->service_uuid = $restaurant->getCurrentService()?->uuid;
-        $order->status = Order::STATUS_TAKING;
-        $order->ordered_at = $at;
-        $order->total_price = 0;
-        $order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
-        $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
-        $order->save();
+        $order = $again ? Order::where('table_uuid', $table->uuid)->whereIn('status', [Order::STATUS_OPEN, Order::STATUS_FULFILLED])
+            ->orderByDesc('ordered_at')->first() : null;
+        if ($order !== null) {
+            $order->startRound($at);
+        } else {
+            $order = new Order();
+            $order->restaurant_uuid = $restaurant->uuid;
+            $order->table_uuid = $table->uuid;
+            $order->service_uuid = $restaurant->getCurrentService()?->uuid;
+            $order->status = Order::STATUS_TAKING;
+            $order->ordered_at = $at;
+            $order->total_price = 0;
+            $order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
+            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
+            $order->save();
+        }
 
         $this->createJob($restaurant, WorkStation::WAITING, $table->Customers()->count() * OrderService::ORDER_MINUTES_PER_CUSTOMER, table: $table, order: $order);
     }
@@ -381,15 +397,61 @@ class WorkQueueService
             return;
         }
 
-        $order->order_wait = round(max(0, ($at->getTimestamp() - $order->ordered_at->getTimestamp()) / 60 - $taking), 2);
+        // Waiting for the waiter adds up over the rounds
+        $order->order_wait = round($order->order_wait + max(0, ($at->getTimestamp() - $order->ordered_at->getTimestamp()) / 60 - $taking), 2);
         // Customers with an order set in advance place it themselves, after which the order stays taken so the waiter can
         // look it over, settle what was left to them and note down what the others at the table ordered
         $auto = $this->autoOrderService->placeOrders($order, $order->getRestaurant(), $at);
-        $order->status = $order->Items()->exists() && $auto === null ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
+        $order->status = $order->Items()->where('round', $order->round)->exists() && $auto === null ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
         // The table has ordered once the waiter has taken it, which is what its waiting is counted from
         $order->ordered_at = $at;
         $order->recalculate($at);
         $order->save();
+    }
+
+    /**
+     * Has the waiter of a table take the plates of an eaten order back to the kitchen, up to twice what they carry to
+     * a table in a trip. Where nobody waits the table, the plates go back at once
+     * @param Restaurant $restaurant The restaurant
+     * @param Table|null $table The table, or null when it is gone
+     * @param Collection<ServedMeal> $plates The plates on the table
+     * @param float $minutes How long a trip takes
+     */
+    public function queueClearing(Restaurant $restaurant, ?Table $table, Collection $plates, float $minutes): void
+    {
+        $capacity = Employee::where('uuid', $table?->employee_uuid)->value('capacity') ?? Employee::DEFAULT_CAPACITY;
+        if ($table?->employee_uuid === null || $minutes <= 0) {
+            $plates->each(fn (ServedMeal $plate) => $this->clearPlate($plate));
+            return;
+        }
+
+        foreach ($plates->chunk(max(1, $capacity * self::CLEARING_CAPACITY_FACTOR)) as $trip) {
+            $leader = $this->createJob($restaurant, WorkStation::WAITING, $minutes, table: $table, plate: $trip->first(), clearing: true);
+            foreach ($trip->skip(1) as $plate) {
+                $this->createJob($restaurant, WorkStation::WAITING, 0, table: $table, plate: $plate, carrier: $leader, clearing: true);
+            }
+        }
+    }
+
+    /**
+     * The waiter arrived in the kitchen with eaten plates, which returns their serving equipment dirty
+     * @param Work $job The job of the trip
+     */
+    private function finishClearing(Work $job): void
+    {
+        $plates = collect([$job])->merge($job->Carried)->map(fn (Work $trip) => $trip->ServedMeal)->filter();
+        $plates->each(fn (ServedMeal $plate) => $this->clearPlate($plate));
+        $job->delete();
+    }
+
+    /**
+     * Takes an eaten plate off for good, returning its serving equipment dirty. The jobs of the plate go with it
+     * @param ServedMeal $plate The plate
+     */
+    public function clearPlate(ServedMeal $plate): void
+    {
+        $this->equipmentService->releaseEquipment($plate->getRestaurant(), $plate->equipment ?? [], dirty: true);
+        $plate->delete();
     }
 
     /**

@@ -258,6 +258,25 @@ class OrderApi extends AbstractServiceApi
         });
     }
 
+    /**
+     * Has the table of an order order again, adding a round to the order that the waiter goes and takes. Players do
+     * so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function reorder(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            return $this->attempt($restaurant, 'Order placed again', fn () => $this->orderService->reorder($restaurant, $order));
+        });
+    }
+
     //| Finishing & cancelling
 
     /**

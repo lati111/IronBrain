@@ -22,6 +22,11 @@ class SatisfactionService
     /** @var int The lowest rating */
     public const int MIN = 1;
 
+    /** @var int The lowest rating of a meal on its own */
+    public const int MEAL_MIN = 0;
+    /** @var int The highest rating of a meal on its own */
+    public const int MEAL_MAX = 5;
+
     /** @var int How many points of meal quality add a satisfaction */
     public const int MEAL_QUALITY_PER_SATISFACTION = 5;
     /** @var int How many points of service quality add a satisfaction */
@@ -46,7 +51,7 @@ class SatisfactionService
 
     /**
      * Rates how satisfied the customer is with the meal of a portion as it is served: its quality divided by 5, less
-     * when it had already spoiled. A portion plated without a quality counts as 0
+     * when it had already spoiled, kept between 0 and 5. A portion plated without a quality counts as 0
      * @param ServedMeal $plate The plated portion
      * @param Carbon $at When it was served, in the restaurant's time
      * @return float The rating of the meal, before the service is added
@@ -54,7 +59,9 @@ class SatisfactionService
     public function rateMeal(ServedMeal $plate, Carbon $at): float
     {
         $spoiled = $plate->expires_at !== null && $at->gte($plate->expires_at) ? self::SPOILED : 0;
-        return round(($plate->quality ?? 0) / self::MEAL_QUALITY_PER_SATISFACTION + $spoiled, 2);
+        $rating = ($plate->quality ?? 0) / self::MEAL_QUALITY_PER_SATISFACTION + $spoiled;
+
+        return round(min(self::MEAL_MAX, max(self::MEAL_MIN, $rating)), 2);
     }
 
     //| Service
@@ -158,6 +165,17 @@ class SatisfactionService
     public function average(iterable $items): ?float
     {
         $ratings = collect($items)->pluck('satisfaction')->filter(fn (?float $rating) => $rating !== null);
+        return $ratings->isEmpty() ? null : round($ratings->avg(), 1);
+    }
+
+    /**
+     * Gets the average of how well the meals of order entries were liked on their own, without the service
+     * @param iterable<OrderItem> $items The order entries
+     * @return float|null The average, with one decimal, or null when none was served
+     */
+    public function averageMeals(iterable $items): ?float
+    {
+        $ratings = collect($items)->pluck('meal_satisfaction')->filter(fn (?float $rating) => $rating !== null);
         return $ratings->isEmpty() ? null : round($ratings->avg(), 1);
     }
 
