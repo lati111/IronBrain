@@ -65,6 +65,7 @@ class FloorService
                 'description' => $customer->description,
                 'table_uuid' => $customer->table_uuid,
                 'seat' => $customer->seat,
+                'group' => $customer->table_group,
                 // Waiting at the entrance to be seated, since when in the restaurant's time, which orders the entrance
                 'at_entrance' => $customer->table_uuid === null && $customer->entered_at !== null,
                 'entered_at' => $customer->table_uuid === null ? $customer->entered_at?->format('Y-m-d H:i:s') : null,
@@ -72,7 +73,7 @@ class FloorService
                 'party_uuid' => $customer->guest_group_uuid,
                 // Where a waiter is taking them, while they are on their way there from the entrance
                 'seating' => isset($seating[$customer->uuid])
-                    ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat]
+                    ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat, 'group' => $seating[$customer->uuid]->group]
                     : null,
             ] + ($player ? [] : [
                 // What players see until the name is revealed, and how the customer tips
@@ -172,17 +173,22 @@ class FloorService
      * @param Carbon|null $toEntrance When unseating, when they arrive back at the entrance, or null when they leave
      * @param Carbon|null $pickedUp When they stopped waiting at the entrance, as a waiter came to seat them, in the
      *                              restaurant's time. The minutes until then count against the service of their table
+     * @param int|null $group The group of the table to seat them in. By default they stay in the group they are in at
+     *                        that table, or join the first group there
      * @throws InvalidArgumentException Thrown when the seat does not exist at the table or is already taken
      */
-    public function seatCustomer(Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null, ?Carbon $pickedUp = null): void
+    public function seatCustomer(
+        Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null, ?Carbon $pickedUp = null, ?int $group = null,
+    ): void
     {
         if ($table === null) {
             $this->unseatCustomer($customer, $toEntrance);
             return;
         }
 
-        DB::transaction(function () use ($customer, $table, $seat, $pickedUp) {
+        DB::transaction(function () use ($customer, $table, $seat, $pickedUp, $group) {
             $this->assertSeatFree($customer, $table, $seat);
+            $group ??= $customer->table_uuid === $table->uuid ? $customer->table_group : $this->getFirstGroup($table);
 
             // A customer seated straight away isn't on their way anymore, nor waiting at the entrance
             Work::where('customer_uuid', $customer->uuid)->delete();
@@ -193,9 +199,32 @@ class FloorService
 
             $customer->table_uuid = $table->uuid;
             $customer->seat = $seat;
+            $customer->table_group = $group;
             $customer->entered_at = null;
             $customer->save();
         });
+    }
+
+    /**
+     * Gets the groups at a table, which are those of the customers seated there and of those on their way
+     * @param Table $table The table
+     * @return int[] The group numbers, from the lowest
+     */
+    public function getGroups(Table $table): array
+    {
+        return Customer::where('table_uuid', $table->uuid)->whereNotNull('table_group')->pluck('table_group')
+            ->merge(Work::where('table_uuid', $table->uuid)->whereNotNull('customer_uuid')->whereNotNull('group')->pluck('group'))
+            ->unique()->sort()->values()->all();
+    }
+
+    /**
+     * Gets the group a customer joins at a table when none is chosen: the first one there, or 1 at an empty table
+     * @param Table $table The table
+     * @return int The group number
+     */
+    public function getFirstGroup(Table $table): int
+    {
+        return $this->getGroups($table)[0] ?? 1;
     }
 
     /**
@@ -250,6 +279,7 @@ class FloorService
 
             $customer->table_uuid = null;
             $customer->seat = null;
+            $customer->table_group = null;
             $customer->entered_at = $toEntrance;
             $customer->save();
         });

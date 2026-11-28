@@ -12,9 +12,12 @@ use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\Table;
+use App\Models\DnD\Restaurant\Work;
 use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\ShiftService;
+use App\Service\DnD\Restaurant\SkipService;
 use Carbon\Carbon;
+use Illuminate\Testing\TestResponse;
 use Tests\Feature\AbstractFeatureTester;
 use Tests\Traits\DnD\RestaurantTestHelper;
 
@@ -99,6 +102,12 @@ class VisitTest extends AbstractFeatureTester
         $item->save();
     }
 
+    private function callOrder(string $action, Order $order): TestResponse
+    {
+        return $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.service.order.' . $action, ['restaurant_uuid' => $this->restaurant->uuid, 'order_uuid' => $order->uuid]));
+    }
+
     /** Gets when the visit of the customer last started eating, and when it ends, as H:i */
     private function visitTimes(): array
     {
@@ -106,26 +115,109 @@ class VisitTest extends AbstractFeatureTester
         return [substr($visit['since'], 11, 5), substr($visit['ends_at'], 11, 5)];
     }
 
-    public function test_a_customer_leaves_when_their_stay_is_over(): void
+    public function test_a_customer_asks_for_the_bill_when_their_stay_is_over(): void
     {
         $this->startAt('09:00');
         $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
 
         $this->advance(59);
-        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::FINAL, $this->bilbo->fresh()->visit['stage']);
+        $this->assertNull(Order::where('table_uuid', $this->table->uuid)->first()->bill_requested_at);
 
         $this->advance(2);
-        $this->assertNull($this->bilbo->fresh()->table_uuid);
-        $this->assertNull($this->bilbo->fresh()->visit);
+        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::BILL, $this->bilbo->fresh()->visit['stage']);
+        $this->assertNotNull(Order::where('table_uuid', $this->table->uuid)->first()->bill_requested_at);
     }
 
-    public function test_the_order_is_paid_once_the_last_customer_leaves(): void
+    public function test_the_waiter_of_the_table_starts_taking_the_bill_at_once(): void
     {
         $this->startAt('09:00');
         $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
 
         $this->advance(61);
 
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        $this->assertTrue(Work::where('order_uuid', $order->uuid)->where('billing', true)->exists() || $order->bill_taken_at !== null);
+    }
+
+    public function test_a_customer_leaves_once_the_bill_is_settled(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $this->advance(61);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+
+        $this->advance(2);
+        $this->assertNotNull($order->fresh()->bill_taken_at);
+        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+
+        $this->callOrder('settle-bill', $order)->assertOk();
+        $this->assertNull($this->bilbo->fresh()->table_uuid);
+        $this->assertNull($this->bilbo->fresh()->visit);
+        $this->assertEquals(Order::STATUS_FINISHED, $order->fresh()->status);
+    }
+
+    public function test_taking_the_bill_takes_two_minutes_for_each_customer_of_the_group(): void
+    {
+        $this->startAt('09:00');
+        $this->createTestCustomer($this->restaurant, $this->table, 'Frodo', 2);
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $this->advance(61);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+
+        $this->assertEquals(4, Work::where('order_uuid', $order->uuid)->where('billing', true)->value('work'));
+        $this->callOrder('take-bill', $order)->assertBadRequest();
+    }
+
+    public function test_taking_the_bill_moves_the_time_until_it_is_taken(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $this->advance(61);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        Work::where('order_uuid', $order->uuid)->delete();
+        $start = $this->restaurant->fresh()->getNow();
+
+        $this->callOrder('take-bill', $order)->assertOk();
+
+        $this->assertEquals(2, $this->restaurant->fresh()->getNow()->diffInMinutes($start, true));
+        $this->assertNotNull($order->fresh()->bill_taken_at);
+    }
+
+    public function test_a_bill_cannot_be_taken_before_it_was_asked_for(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+
+        $this->callOrder('take-bill', $order)->assertBadRequest();
+    }
+
+    public function test_asking_for_the_bill_and_taking_it_can_be_skipped_to(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $labels = fn () => array_column(app(SkipService::class)->getEvents($this->restaurant->fresh()), 'label');
+
+        $this->advance(10);
+        $this->assertContains('Bilbo asks for the bill', $labels());
+
+        $this->advance(51);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        Work::where('order_uuid', $order->uuid)->delete();
+        app(\App\Service\DnD\Restaurant\WorkService::class)->queueBilling($this->restaurant->fresh(), $order, $this->table, 2);
+        $this->assertContains('Bill taken at Booth', $labels());
+    }
+
+    public function test_the_order_is_paid_when_the_customer_leaves_at_their_longest_stay(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+
+        $this->advance(121);
+
+        $this->assertNull($this->bilbo->fresh()->table_uuid);
         $this->assertEquals(Order::STATUS_FINISHED, Order::where('table_uuid', $this->table->uuid)->first()->status);
     }
 
@@ -135,7 +227,7 @@ class VisitTest extends AbstractFeatureTester
         $this->createTestCustomer($this->restaurant, $this->table, 'Frodo', 2);
         $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
 
-        $this->advance(61);
+        $this->advance(121);
 
         $this->assertNull($this->bilbo->fresh()->table_uuid);
         $this->assertEquals(Order::STATUS_FULFILLED, Order::where('table_uuid', $this->table->uuid)->first()->status);
@@ -208,7 +300,7 @@ class VisitTest extends AbstractFeatureTester
 
         $this->advance(61);
 
-        $this->assertNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::BILL, $this->bilbo->fresh()->visit['stage']);
         $this->assertEquals(1, Order::where('table_uuid', $this->table->uuid)->count());
     }
 
@@ -229,7 +321,7 @@ class VisitTest extends AbstractFeatureTester
 
         $this->advance(31);
 
-        $this->assertNull($this->bilbo->fresh()->visit);
+        $this->assertEquals(VisitStage::BILL, $this->bilbo->fresh()->visit['stage']);
     }
 
     public function test_a_customer_can_stay_for_lunch(): void
@@ -258,7 +350,7 @@ class VisitTest extends AbstractFeatureTester
 
         $this->advance(31);
 
-        $this->assertNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::BILL, $this->bilbo->fresh()->visit['stage']);
         $this->assertEquals(1, Order::where('table_uuid', $this->table->uuid)->count());
     }
 

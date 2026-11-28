@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * An order placed at a table, made up of an entry for each portion of a recipe ordered
  * @inheritdoc
  * @property string|null table_uuid The uuid of the table the order was placed at
+ * @property integer group The group of the table the order is for, as each group at a table orders on its own
  * @property string status taking while the waiter takes it, open, fulfilled once every entry is served, finished
  *                         once paid for, or cancelled
  * @property integer round Which round of ordering the order is on, as a table that orders again adds a round
@@ -29,11 +30,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property float hospitality_minutes Those minutes added up times the hospitality of the waiter at the time
  * @property float workload_minutes Those minutes added up times the share of the service lost to the waiter's other
  *                                  tables at the time
+ * @property float crowd_minutes Those minutes added up times how many other groups shared the table at the time
  * @property Carbon ordered_at When the table ordered the current round, in the restaurant's time: once the waiter is
  *                           done taking it, or while they still are, when they went to take it
  * @property Carbon|null fulfilled_at When the last entry was served, in the restaurant's time
  * @property Carbon|null eaten_at When the last entry was eaten, in the restaurant's time
  * @property Carbon|null bill_requested_at When the table asked for the bill, in the restaurant's time
+ * @property Carbon|null bill_taken_at When the waiter arrived with the bill, in the restaurant's time
  * @property Carbon|null paid_at When the order's money went into the shift total, in the restaurant's time
  */
 class Order extends RestaurantDataModel
@@ -61,15 +64,16 @@ class Order extends RestaurantDataModel
     protected $table = self::TABLE_NAME;
 
     /** @inheritdoc */
-    protected $attributes = ['round' => 1];
+    protected $attributes = ['round' => 1, 'group' => 1];
 
     /** @inheritdoc */
     protected $casts = [
         'total_price'  => 'float',
         'tip'          => 'float',
         'discount'     => 'float',
+        'group'        => 'integer',
         'round'        => 'integer',
-        'rounds'       => 'array',
+        'rounds'      => 'array',
         'wait_offset'  => 'integer',
         'entrance_wait' => 'integer',
         'order_wait'   => 'float',
@@ -78,10 +82,12 @@ class Order extends RestaurantDataModel
         'service_minutes' => 'float',
         'hospitality_minutes' => 'float',
         'workload_minutes' => 'float',
+        'crowd_minutes' => 'float',
         'ordered_at'   => 'datetime',
         'fulfilled_at' => 'datetime',
         'eaten_at' => 'datetime',
         'bill_requested_at' => 'datetime',
+        'bill_taken_at' => 'datetime',
         'paid_at'      => 'datetime',
     ];
 
@@ -114,6 +120,7 @@ class Order extends RestaurantDataModel
         $this->fulfilled_at = null;
         $this->eaten_at = null;
         $this->bill_requested_at = null;
+        $this->bill_taken_at = null;
         $this->save();
     }
 
@@ -156,6 +163,15 @@ class Order extends RestaurantDataModel
     public function isActive(): bool
     {
         return in_array($this->status, self::ACTIVE_STATUSES, true);
+    }
+
+    /**
+     * Gets a query for the customers seated in the group of the table the order is for
+     * @return Builder The query
+     */
+    public function getMembers(): Builder
+    {
+        return Customer::where('table_uuid', $this->table_uuid)->where('table_group', $this->group);
     }
 
     //| Relationships

@@ -75,6 +75,8 @@ class SatisfactionService
      * - waiter: the hospitality of the waiters, by the share of the time they waited the table
      * - serving: a point for every 5 minutes the food took past the wait offset, or up to 2 for coming in time
      * - bill: a point for every 5 minutes it waited for the bill once it asked for it
+     * - crowding: a point of satisfaction, so two of quality, for every other group that shared the table, by the share
+     *   of the time they did
      * - workload: the share lost to the other tables the waiter waited at the same time
      * @param Order $order The order
      * @param Carbon $now The restaurant's current time
@@ -92,6 +94,7 @@ class SatisfactionService
             'bill' => $order->bill_requested_at !== null
                 ? (float) -floor($this->minutesBetween($order->bill_requested_at, $now) / self::WAIT_MINUTES_PER_POINT)
                 : 0.0,
+            'crowding' => round(-$this->getCrowd($order) * self::SERVICE_QUALITY_PER_SATISFACTION, 2),
         ];
 
         $workload = $order->service_minutes > 0 ? $order->workload_minutes / $order->service_minutes : 0.0;
@@ -180,17 +183,30 @@ class SatisfactionService
     }
 
     /**
-     * Moves the minutes the customers seated at a table waited at the entrance onto a new order there. The table waited
+     * Moves the minutes the customers of a group waited at the entrance onto a new order of theirs. The group waited
      * as long as the one who waited longest
      * @param Table $table The table
+     * @param int $group The group of the table
      * @return int How many minutes they waited
      */
-    public function takeEntranceWait(Table $table): int
+    public function takeEntranceWait(Table $table, int $group): int
     {
-        $wait = (int) Customer::where('table_uuid', $table->uuid)->max('entrance_wait');
-        Customer::where('table_uuid', $table->uuid)->update(['entrance_wait' => 0]);
+        $members = Customer::where('table_uuid', $table->uuid)->where('table_group', $group);
+        $wait = (int) (clone $members)->max('entrance_wait');
+        $members->update(['entrance_wait' => 0]);
 
         return $wait;
+    }
+
+    /**
+     * Counts the other groups sharing the table of an order, each of which counts once however many it seats
+     * @param Order $order The order
+     * @return int How many other groups are seated at its table
+     */
+    public function countOtherGroups(Order $order): int
+    {
+        return Customer::where('table_uuid', $order->table_uuid)->where('table_group', '!=', $order->group)
+            ->distinct()->count('table_group');
     }
 
     /**
@@ -212,6 +228,8 @@ class SatisfactionService
 
         foreach ($orders as $order) {
             $order->service_minutes = round($order->service_minutes + $minutes, 2);
+
+            $order->crowd_minutes = round($order->crowd_minutes + $minutes * $this->countOtherGroups($order), 2);
 
             $waiter = $waiters[$order->Table?->employee_uuid ?? ''] ?? null;
             if ($waiter !== null) {
@@ -247,6 +265,15 @@ class SatisfactionService
 
         $waiter = Employee::find($order->Table?->employee_uuid);
         return $waiter !== null && $waiter->stations === null ? (float) $waiter->hospitality : 0.0;
+    }
+
+    /**
+     * How many other groups shared the table on average, by the time they did. Before any time has passed, as many as
+     * share it now
+     */
+    private function getCrowd(Order $order): float
+    {
+        return $order->service_minutes > 0 ? $order->crowd_minutes / $order->service_minutes : (float) $this->countOtherGroups($order);
     }
 
     /**

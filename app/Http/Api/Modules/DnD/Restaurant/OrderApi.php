@@ -11,6 +11,7 @@ use App\Models\DnD\Restaurant\Table;
 use App\Service\DnD\Restaurant\AutoOrderService;
 use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\ServiceStateService;
+use App\Service\DnD\Restaurant\VisitService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,7 @@ class OrderApi extends AbstractServiceApi
         ServiceStateService $serviceStateService,
         private readonly OrderService $orderService,
         private readonly AutoOrderService $autoOrderService,
+        private readonly VisitService $visitService,
     ) {
         parent::__construct($serviceStateService);
     }
@@ -46,6 +48,8 @@ class OrderApi extends AbstractServiceApi
     {
         $invalid = $this->validateRequest($request, [
             'table_uuid'            => 'required|string|max:255',
+            // The group of the table ordering, which is the first one there by default
+            'group'                 => 'nullable|integer|min:1',
             'items'                 => 'nullable|array|max:200',
             'items.*.recipe_uuid'   => 'required|string|max:255',
             'items.*.customer_uuid' => 'nullable|string|max:255',
@@ -78,7 +82,8 @@ class OrderApi extends AbstractServiceApi
 
         $message = $items === [] ? 'Taking the order' : 'Order placed';
         $waitOffset = $request->get('wait_offset') !== null ? (int) $request->get('wait_offset') : null;
-        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items, $waitOffset), Response::HTTP_CREATED);
+        $group = $request->get('group') !== null ? (int) $request->get('group') : null;
+        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items, $waitOffset, $group), Response::HTTP_CREATED);
     }
 
     /**
@@ -293,6 +298,50 @@ class OrderApi extends AbstractServiceApi
     }
 
     /**
+     * Has the waiter of a table go and take the bill of an order the table asked for, with the time passing until
+     * they are done. Players do so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function takeBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            return $this->attempt($restaurant, 'Bill taken', function () use ($restaurant, $order) {
+                $this->orderService->takeBill($restaurant, $order);
+                $this->visitService->advanceUntilBilled($restaurant, $order);
+            });
+        });
+    }
+
+    /**
+     * Settles the bill the waiter took, which finishes the order and has the customers waiting for it leave. Players do
+     * so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
+     */
+    public function settleBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+            if ($order->bill_taken_at === null) {
+                return $this->respond(Response::HTTP_BAD_REQUEST, 'The bill has not been taken yet');
+            }
+
+            return $this->finish($restaurant, $order);
+        });
+    }
+
+    /**
      * Finishes an order, paying it into the shift total
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $order_uuid The uuid of the order
@@ -300,15 +349,7 @@ class OrderApi extends AbstractServiceApi
      */
     public function finishOrder(string $restaurant_uuid, string $order_uuid): JsonResponse
     {
-        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
-            $restaurant, 'Order finished', function () use ($restaurant, $order) {
-                $now = $restaurant->getNow();
-                $tips = $this->orderService->finishOrder($restaurant, $order);
-                $bill = $this->orderService->describeBill($order->fresh(['Items.Customer', 'Table']), $tips, $now);
-
-                return $this->respond(Response::HTTP_OK, 'Order finished', $this->getState($restaurant->fresh()) + ['bill' => $bill]);
-            }
-        ));
+        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->finish($restaurant, $order));
     }
 
     /**
@@ -344,6 +385,24 @@ class OrderApi extends AbstractServiceApi
         }
 
         return $this->denyPlayerUnless($restaurant, fn () => false, 'Only a manager can change an order that has been placed');
+    }
+
+    /**
+     * Finishes an order, after which the customers waiting for its bill leave
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
+     */
+    private function finish(Restaurant $restaurant, Order $order): JsonResponse
+    {
+        return $this->attempt($restaurant, 'Order finished', function () use ($restaurant, $order) {
+            $now = $restaurant->getNow();
+            $tips = $this->orderService->finishOrder($restaurant, $order);
+            $bill = $this->orderService->describeBill($order->fresh(['Items.Customer', 'Table']), $tips, $now);
+            $this->visitService->leaveBilled($restaurant, $order);
+
+            return $this->respond(Response::HTTP_OK, 'Order finished', $this->getState($restaurant->fresh()) + ['bill' => $bill]);
+        });
     }
 
     /**

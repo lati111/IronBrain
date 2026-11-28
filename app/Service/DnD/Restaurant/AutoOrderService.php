@@ -45,18 +45,18 @@ class AutoOrderService
     private const float MARGIN = 0.001;
 
     /**
-     * Places what the customers seated at the table of an order have set to order by themselves, adding it to the
+     * Places what the customers in the group of an order have set to order by themselves, adding it to the
      * order. The customers choose from criteria themselves, while a set recipe or a recommendation is left to the one
      * taking the order, so those stay on the customer until they are resolved
      * @param Order $order The order that is being taken
      * @param Restaurant $restaurant The restaurant
      * @param Carbon $at When the order is taken, in the restaurant's time
-     * @return bool|null Whether everyone at the table ordered by themselves with nothing left to decide, or null when
+     * @return bool|null Whether everyone in the group ordered by themselves with nothing left to decide, or null when
      *                   nobody did
      */
     public function placeOrders(Order $order, Restaurant $restaurant, Carbon $at): ?bool
     {
-        $customers = Customer::where('table_uuid', $order->table_uuid)->get();
+        $customers = $order->getMembers()->get();
         $ordering = $customers->filter(fn (Customer $customer) => !empty($customer->auto_order));
         if ($ordering->isEmpty()) {
             return null;
@@ -102,7 +102,7 @@ class AutoOrderService
     public function resolveOption(Order $order, Restaurant $restaurant, Customer $customer, int $index, ?Recipe $recipe): void
     {
         $option = $customer->auto_order[$index] ?? null;
-        if ($option === null || $customer->table_uuid !== $order->table_uuid || $order->status !== Order::STATUS_TAKEN) {
+        if ($option === null || $customer->table_uuid !== $order->table_uuid || $customer->table_group !== $order->group || $order->status !== Order::STATUS_TAKEN) {
             throw new InvalidArgumentException('That part of the order is no longer waiting');
         }
 
@@ -132,7 +132,7 @@ class AutoOrderService
     }
 
     /**
-     * Describes what is left to decide in the auto-orders of the customers seated at the table of an order
+     * Describes what is left to decide in the auto-orders of the customers in the group of an order
      * @param Order $order The order
      * @param Restaurant $restaurant The restaurant
      * @return array[] The parts, each with the customer, its place in their auto-order, what they ask for and the
@@ -140,7 +140,7 @@ class AutoOrderService
      */
     public function describePending(Order $order, Restaurant $restaurant): array
     {
-        $customers = Customer::where('table_uuid', $order->table_uuid)->whereNotNull('auto_order')->get();
+        $customers = $order->getMembers()->whereNotNull('auto_order')->get();
         if ($customers->isEmpty()) {
             return [];
         }

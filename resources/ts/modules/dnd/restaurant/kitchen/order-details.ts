@@ -91,6 +91,7 @@ function renderOrderDetails(): void {
     const settled = order.status === 'open' || order.status === 'fulfilled';
     document.getElementById('order-reorder')!.classList.toggle('hidden', !settled || order.table_uuid === null || !mayWait(order.table_uuid));
     document.getElementById('order-request-bill')!.classList.toggle('hidden', order.bill_requested || isPlayer());
+    document.getElementById('order-settle-bill')!.classList.toggle('hidden', !order.bill_taken || order.table_uuid === null || !mayWait(order.table_uuid));
     // Players note down the orders of their tables once they are taken, but can't change them after
     const taken = order.status === 'taken';
     document.getElementById('order-edit')!.classList.toggle('hidden', isPlayer() && !taken);
@@ -167,7 +168,17 @@ function requestBill(): void {
 }
 
 async function finishOrder(): Promise<void> {
-    if (!await orderAction('/finish')) return;
+    await finish('/finish');
+}
+
+/** Accepts the bill the waiter took, which finishes the order and has its customers leave */
+async function settleBill(): Promise<void> {
+    await finish('/settle-bill');
+}
+
+/** Finishes the order through an endpoint, then shows its bill */
+async function finish(path: string): Promise<void> {
+    if (!await orderAction(path)) return;
 
     const bill = getServiceState()?.bill;
     if (bill !== undefined) openBill(bill);
@@ -301,6 +312,7 @@ async function orderAction(path: string, formData: FormData = new FormData(), an
 (<any>window).consumeOrder         = consumeOrder;
 (<any>window).requestBill          = requestBill;
 (<any>window).reorder              = reorder;
+(<any>window).settleBill           = settleBill;
 (<any>window).finishOrder          = finishOrder;
 (<any>window).openCancelOrderModal = openCancelOrderModal;
 (<any>window).keepOrder            = keepOrder;

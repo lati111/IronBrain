@@ -108,6 +108,48 @@ class SeatingTest extends AbstractFeatureTester
         $this->assertEquals(1, Order::where('table_uuid', $this->table->uuid)->count());
     }
 
+    public function test_customers_join_the_first_group_unless_one_is_given(): void
+    {
+        $frodo = $this->createTestCustomer($this->restaurant, null, 'Frodo');
+        $this->seat($this->bilbo, 1)->assertOk();
+        $this->seat($frodo, 2)->assertOk();
+
+        $this->assertEquals([1, 1], [$this->bilbo->fresh()->table_group, $frodo->fresh()->table_group]);
+    }
+
+    public function test_a_customer_is_seated_in_the_group_given(): void
+    {
+        $this->seat($this->bilbo, 1)->assertOk();
+        $frodo = $this->createTestCustomer($this->restaurant, null, 'Frodo');
+
+        $this->callApi('api.dnd.restaurant.floor.customer.seat', ['table_uuid' => $this->table->uuid, 'seat' => 2, 'group' => 2],
+            ['customer_uuid' => $frodo->uuid])->assertOk();
+
+        $this->assertEquals(2, $frodo->fresh()->table_group);
+    }
+
+    public function test_each_group_has_an_order_of_its_own(): void
+    {
+        $this->assignTestWaiter($this->table, 'Sam');
+        $this->seat($this->bilbo, 1)->assertOk();
+        $frodo = $this->createTestCustomer($this->restaurant, null, 'Frodo');
+        $this->callApi('api.dnd.restaurant.floor.customer.seat', ['table_uuid' => $this->table->uuid, 'seat' => 2, 'group' => 2],
+            ['customer_uuid' => $frodo->uuid])->assertOk();
+
+        $this->callApi('api.dnd.restaurant.service.time', ['advance' => WorkService::SEATING_MINUTES * 2])->assertOk();
+
+        $this->assertEquals([1, 2], Order::where('table_uuid', $this->table->uuid)->orderBy('group')->pluck('group')->all());
+    }
+
+    public function test_leaving_the_table_clears_the_group(): void
+    {
+        $this->seat($this->bilbo, 1)->assertOk();
+
+        $this->callApi('api.dnd.restaurant.floor.customer.seat', [], ['customer_uuid' => $this->bilbo->uuid])->assertOk();
+
+        $this->assertNull($this->bilbo->fresh()->table_group);
+    }
+
     public function test_seating_at_a_table_without_a_waiter_starts_no_order(): void
     {
         $this->seat($this->bilbo, 1)->assertOk();

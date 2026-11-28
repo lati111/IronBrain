@@ -218,6 +218,8 @@ export interface OrderRound {
 export interface Order {
     uuid: string;
     table_uuid: string | null;
+    /** The group at the table that the order belongs to */
+    group: number;
     /** Taking while the waiter takes it, taken until what was ordered is noted down, then open until everything is
      * served */
     status: 'taking' | 'taken' | 'open' | 'fulfilled';
@@ -238,6 +240,8 @@ export interface Order {
     fulfilled_minutes_ago: number | null;
     /** Whether the table asked for the bill, after which the wait until it is settled counts against the service */
     bill_requested: boolean;
+    /** Whether the waiter arrived with the bill, which is then settled to finish the order */
+    bill_taken: boolean;
     /** Whether every portion has been eaten */
     eaten: boolean;
     /** What the table's auto-orders still leave to the one taking the order, while the order is taken */
@@ -423,6 +427,8 @@ export interface WaitingJob {
     uuid: string;
     table_uuid: string;
     order_uuid: string | null;
+    /** Whether the job takes the bill of the order, instead of taking the order itself */
+    billing: boolean;
     served_meal_uuid: string | null;
     /** Such as "Taking an order at Booth" or "Bringing Stew to Booth" */
     task: string;

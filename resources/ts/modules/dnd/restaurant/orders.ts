@@ -408,11 +408,6 @@ async function cancelOrderTaking(): Promise<void> {
     closeModal('order-modal');
 }
 
-/** Whether the order modal is open, so a taken order isn't offered on top of it */
-export function isOrderModalOpen(): boolean {
-    return !document.getElementById('order-modal')!.classList.contains('hidden');
-}
-
 (<any>window).placeOrder           = placeOrder;
 (<any>window).cancelOrderTaking    = cancelOrderTaking;
 (<any>window).toggleOrderMenu      = toggleOrderMenu;

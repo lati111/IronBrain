@@ -30,6 +30,7 @@ const SERVICE_STAGES: Record<string, string> = {
     waiter: 'Waiter',
     serving: 'Service speed',
     bill: 'Waiting for the bill',
+    crowding: 'Sharing the table',
     workload: 'Waiter workload',
 };
 

@@ -45,6 +45,10 @@ export function getOrderStatus(order: Order, taking: number): OrderStatus {
         return {label: 'Waiting for order', text: `ordered ${formatMinutes(order.ordered_minutes_ago)} ago`, tone: wait, progress: null, barTone: wait};
     }
 
+    if (order.bill_requested) {
+        return {label: order.bill_taken ? 'Bill taken' : 'Waiting for bill', text: null, tone: order.bill_taken ? 'green' : 'orange', progress: null, barTone: 'orange'};
+    }
+
     const served = `served ${formatMinutes(order.fulfilled_minutes_ago ?? 0)} ago`;
     if (order.eaten) {
         return {label: 'Relaxing', text: null, tone: 'blue', progress: null, barTone: 'blue'};
@@ -68,13 +72,15 @@ export function getRoundOrders(order: Order): Order[] {
 }
 
 /**
- * Gets the status colour of the round a seated customer is a part of. That is the latest round of their table they have
- * a portion in, or one still being taken, which covers the whole table
+ * Gets the status colour of the round a seated customer is a part of. That is the latest round of their group they have
+ * a portion in, or one still being taken, which covers the whole group
  * @param customerUuid The customer
  * @param tableUuid The table they are seated at
+ * @param group The group they are in at the table
  */
-export function getCustomerTone(customerUuid: string, tableUuid: string): StatusTone | null {
-    const rounds = (getServiceState()?.orders ?? []).filter((order) => order.table_uuid === tableUuid).flatMap(getRoundOrders)
+export function getCustomerTone(customerUuid: string, tableUuid: string, group: number | null): StatusTone | null {
+    const rounds = (getServiceState()?.orders ?? []).filter((order) => order.table_uuid === tableUuid && order.group === group)
+        .flatMap(getRoundOrders)
         .filter((round) => round.items.length === 0 || round.items.some((item) => item.customer_uuid === customerUuid));
     const round = rounds[rounds.length - 1];
     if (round === undefined) return null;

@@ -113,7 +113,7 @@ class ShiftService
             $this->finishOrders($restaurant);
             $this->consumptionService->clearTables($restaurant);
             // Whoever is still there leaves, so the tables and the entrance are empty for the next day
-            Customer::where('restaurant_uuid', $restaurant->uuid)->update(['visit' => null, 'table_uuid' => null, 'seat' => null, 'entered_at' => null]);
+            Customer::where('restaurant_uuid', $restaurant->uuid)->update(['visit' => null, 'table_uuid' => null, 'seat' => null, 'table_group' => null, 'entered_at' => null]);
             $summary = $this->getSummary($restaurant);
             $now = $restaurant->getNow();
 

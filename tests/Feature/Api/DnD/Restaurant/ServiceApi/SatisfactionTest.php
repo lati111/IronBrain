@@ -323,6 +323,26 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->assertEquals(-0.1 * abs(array_sum($stages) - $stages['workload']), $stages['workload']);
     }
 
+    public function test_every_other_group_at_the_table_costs_a_point(): void
+    {
+        $this->frodo->table_group = 2;
+        $this->frodo->save();
+        $sam = $this->createTestCustomer($this->restaurant, $this->table, 'Sam', 3);
+        $sam->table_group = 3;
+        $sam->save();
+
+        $this->order([], $this->bilbo);
+
+        $this->assertEquals(-4, $this->getServiceStages()['crowding']);
+    }
+
+    public function test_a_table_with_a_single_group_is_not_crowded(): void
+    {
+        $this->order([], $this->bilbo, $this->frodo);
+
+        $this->assertArrayNotHasKey('crowding', array_filter($this->getServiceStages()));
+    }
+
     public function test_waiting_more_tables_than_the_capacity_costs_more(): void
     {
         $service = app(SatisfactionService::class);

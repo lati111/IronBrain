@@ -332,7 +332,7 @@ class WorkService
     //| Waiting
 
     /**
-     * Has the waiter of a table take an order there, which takes them a while for everyone seated. An order taken
+     * Has the waiter of a table take an order there, which takes them a while for everyone in the group. An order taken
      * in no time is open straight away
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order being taken, which is taking until the waiter is done
@@ -350,21 +350,36 @@ class WorkService
     }
 
     /**
+     * Has the waiter of a table take the bill of an order there, which takes them a while for everyone in the group
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order whose bill is taken
+     * @param Table $table The table
+     * @param float $minutes How long taking it takes
+     */
+    public function queueBilling(Restaurant $restaurant, Order $order, Table $table, float $minutes): void
+    {
+        $this->workQueueService->createJob($restaurant, WorkStation::WAITING, $minutes, table: $table, order: $order, billing: true);
+    }
+
+    /**
      * Has the waiter of a table seat a customer there, walking them over from the entrance. The customer stays at the
      * entrance until the waiter is done, while their seat is kept for them. Seating them again calls this off first
      * @param Restaurant $restaurant The restaurant
      * @param Customer $customer The customer
      * @param Table $table The table, which has a waiter
      * @param int $seat The seat at the table
+     * @param int|null $group The group of the table to seat them in, which is where they sit already or the first one
+     *                        there by default
      * @throws InvalidArgumentException Thrown when the seat does not exist or is already taken
      */
-    public function queueSeating(Restaurant $restaurant, Customer $customer, Table $table, int $seat): void
+    public function queueSeating(Restaurant $restaurant, Customer $customer, Table $table, int $seat, ?int $group = null): void
     {
-        DB::transaction(function () use ($restaurant, $customer, $table, $seat) {
+        DB::transaction(function () use ($restaurant, $customer, $table, $seat, $group) {
             $this->floorService->assertSeatFree($customer, $table, $seat);
             Work::where('customer_uuid', $customer->uuid)->delete();
 
-            $this->workQueueService->createJob($restaurant, WorkStation::WAITING, self::SEATING_MINUTES, table: $table, customer: $customer, seat: $seat);
+            $group ??= $customer->table_uuid === $table->uuid ? $customer->table_group : $this->floorService->getFirstGroup($table);
+            $this->workQueueService->createJob($restaurant, WorkStation::WAITING, self::SEATING_MINUTES, table: $table, customer: $customer, seat: $seat, group: $group);
         });
     }
 

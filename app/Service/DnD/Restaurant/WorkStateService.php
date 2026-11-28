@@ -158,6 +158,7 @@ class WorkStateService
             $job->output_uuid !== null => sprintf('%s converted', $job->Input?->name ?? 'Ingredients'),
             $job->station === WorkStation::PREP => ($job->Meal?->Recipe?->name ?? 'A meal') . ' finishes prepping',
             $job->clearing => sprintf('%s taken away from %s', $this->describePlates($job), $table),
+            $job->billing => 'Bill taken at ' . $table,
             $job->order_uuid !== null => 'Order taken at ' . $table,
             $job->customer_uuid !== null => sprintf('%s seated at %s', $job->Customer?->getShownName() ?? 'A customer', $table),
             default => sprintf('%s served at %s', $this->describePlates($job), $table),
@@ -213,6 +214,7 @@ class WorkStateService
             'uuid' => $job->uuid,
             'table_uuid' => $job->table_uuid,
             'order_uuid' => $job->order_uuid,
+            'billing' => $job->billing,
             'served_meal_uuid' => $job->served_meal_uuid,
             'task' => $this->describeTask($job),
             'progress' => $this->getProgress($job),
@@ -263,7 +265,7 @@ class WorkStateService
     }
 
     /**
-     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Taking an order at Booth", "Seating Bilbo at Booth"
+     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Taking an order at Booth", "Taking the bill at Booth", "Seating Bilbo at Booth"
      * or "Bringing Stew to Booth"
      * @param Work $job The job
      * @return string The description
@@ -277,6 +279,7 @@ class WorkStateService
             WorkStation::CLEANING => sprintf('Cleaning %d %s', $job->amount, $job->Equipment?->name ?? 'equipment'),
             WorkStation::WAITING => match (true) {
                 $job->clearing => sprintf('Clearing %s from %s', $this->describePlates($job), $job->Table?->name ?? 'a table'),
+                $job->billing => 'Taking the bill at ' . ($job->Table?->name ?? 'a table'),
                 $job->order_uuid !== null => 'Taking an order at ' . ($job->Table?->name ?? 'a table'),
                 $job->customer_uuid !== null => sprintf('Seating %s at %s', $job->Customer?->getShownName() ?? 'a customer', $job->Table?->name ?? 'a table'),
                 default => sprintf('Bringing %s to %s', $this->describePlates($job), $job->Table?->name ?? 'a table'),

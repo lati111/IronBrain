@@ -147,7 +147,7 @@ class OrderFlowTest extends AbstractFeatureTester
         $response = $this->placeOrder([$this->item($merry)]);
 
         $response->assertBadRequest();
-        $this->assertEquals('Merry isn\'t seated at Booth', $response->json('message'));
+        $this->assertEquals('Merry isn\'t seated in group 1 at Booth', $response->json('message'));
         $this->assertFalse(Order::where('restaurant_uuid', $this->restaurant->uuid)->exists());
         $this->assertEquals(0.0, $this->restaurant->fresh()->shift_total);
     }

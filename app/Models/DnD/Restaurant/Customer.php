@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Auth;
  * @inheritdoc
  * @property string|null table_uuid The uuid of the table the customer is seated at, or null when not seated
  * @property integer|null seat The seat at the table the customer is seated on, from 1 up to its capacity
+ * @property integer|null table_group The group the customer sits with at their table, which orders together
  * @property \Carbon\Carbon|null entered_at When the customer arrived at the entrance, in the restaurant's time, while
  *                                         they wait there to be seated
  * @property integer entrance_wait How many minutes the customer waited at the entrance, until it counts against the
@@ -56,6 +57,7 @@ class Customer extends RestaurantDataModel
     protected $casts = [
         'entered_at' => 'datetime',
         'seat' => 'integer',
+        'table_group' => 'integer',
         'entrance_wait' => 'integer',
         'revealed' => 'boolean',
         'tip_expectation' => 'integer',

@@ -15,7 +15,7 @@ use Carbon\Carbon;
  * The visits of customers that arrived from the guestlist. A customer eats, and once they are done picks a moment
  * before their stay ends to look at staying on: for lunch when the rush is on or about to start, or for another meal
  * when their stay is about to end. A visit never goes past the customer's longest stay or the restaurant's closing time,
- * after which the customer pays and leaves
+ * after which the customer pays and leaves. Leaving starts with asking for the bill, and they go once it is settled
  */
 class VisitService
 {
@@ -88,8 +88,22 @@ class VisitService
             if ($waiting) return;
 
             $taking = Work::where('restaurant_uuid', $restaurant->uuid)->whereIn('table_uuid', $tables)
-                ->whereNotNull('order_uuid')->whereNull('served_meal_uuid')->exists();
+                ->whereNotNull('order_uuid')->where('billing', false)->whereNull('served_meal_uuid')->exists();
             if ($seating->isEmpty() && !$taking) return;
+
+            $this->advance($restaurant, 1);
+        }
+    }
+
+    /**
+     * Moves the time forward a minute at a time until the waiter has taken the bill of an order
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order whose bill is being taken
+     */
+    public function advanceUntilBilled(Restaurant $restaurant, Order $order): void
+    {
+        for ($minutes = 0; $minutes < self::MAX_SEATING_MINUTES; $minutes++) {
+            if (!Work::where('order_uuid', $order->uuid)->where('billing', true)->exists()) return;
 
             $this->advance($restaurant, 1);
         }
@@ -111,7 +125,7 @@ class VisitService
     }
 
     /**
-     * Lists the moments customers on a visit order another meal or leave
+     * Lists the moments customers on a visit order another meal or ask for the bill
      * @param Restaurant $restaurant The restaurant
      * @return array The events, each with a label and the moment it happens at, in the restaurant's time
      */
@@ -125,7 +139,7 @@ class VisitService
             $visit = $customer->visit;
             $event = match ($visit['stage']) {
                 VisitStage::ORDERING => [$customer->getShownName() . ' orders again', $visit['at']],
-                VisitStage::FINAL => [$customer->getShownName() . ' leaves', $visit['ends_at']],
+                VisitStage::FINAL => [$customer->getShownName() . ' asks for the bill', $visit['ends_at']],
                 default => null,
             };
             if ($event === null || $this->time($event[1])->lte($now)) continue;
@@ -148,13 +162,13 @@ class VisitService
         foreach ($this->getVisitors($restaurant) as $customer) {
             $visit = $customer->visit;
             $moment = match (true) {
-                $customer->table_uuid === null, $visit['stage'] === VisitStage::EATING => $this->time($visit['hard_end']),
+                $customer->table_uuid === null, in_array($visit['stage'], [VisitStage::EATING, VisitStage::BILL], true) => $this->time($visit['hard_end']),
                 $visit['stage'] === VisitStage::FINAL => $this->time($visit['ends_at']),
                 default => $this->time($visit['at']),
             };
             $moment = $moment->min($this->time($visit['hard_end']));
 
-            $eating = $eating || ($customer->table_uuid !== null && $visit['stage'] !== VisitStage::FINAL);
+            $eating = $eating || ($customer->table_uuid !== null && !in_array($visit['stage'], [VisitStage::FINAL, VisitStage::BILL], true));
             $next = $next === null ? $moment : $next->min($moment);
         }
 
@@ -217,8 +231,7 @@ class VisitService
         $visit = $customer->visit;
         $stage = $visit['stage'];
 
-        $over = $stage === VisitStage::FINAL && $now->gte($this->time($visit['ends_at'])) && $this->getFinishedAt($customer, $visit) !== null;
-        if ($over || $now->gte($this->time($visit['hard_end']))) {
+        if ($now->gte($this->time($visit['hard_end']))) {
             $this->leave($restaurant, $customer);
             return false;
         }
@@ -232,6 +245,9 @@ class VisitService
         } elseif ($stage === VisitStage::ORDERING && $this->time($visit['at'])->lte($now) && $this->getFinishedAt($customer, $visit) !== null) {
             // They order again once they are done with what they have
             $visit = $this->order($customer, $visit, $now);
+        } elseif ($stage === VisitStage::FINAL && $now->gte($this->time($visit['ends_at'])) && $this->getFinishedAt($customer, $visit) !== null) {
+            // They ask for the bill once their stay is over, and leave when it is settled
+            $visit = $this->askForBill($restaurant, $customer, $visit, $now);
         } else {
             return false;
         }
@@ -278,7 +294,7 @@ class VisitService
             return null;
         }
 
-        $orders = Order::where('table_uuid', $customer->table_uuid)->where('ordered_at', '>=', $this->time($visit['since']))
+        $orders = Order::where('table_uuid', $customer->table_uuid)->where('group', $customer->table_group)->where('ordered_at', '>=', $this->time($visit['since']))
             ->where('status', '!=', Order::STATUS_CANCELLED)->get();
         if ($orders->isEmpty() || $orders->whereIn('status', [Order::STATUS_TAKING, Order::STATUS_TAKEN])->isNotEmpty()) {
             return null;
@@ -387,7 +403,7 @@ class VisitService
 
     /**
      * Places the order of a customer for the meal they stayed on for, and has the waiter take it. Their options and
-     * budget for it are what they order from, and the waiter's order covers the rest of the table too
+     * budget for it are what they order from, and the waiter's order covers the rest of their group too
      * @param Customer $customer The customer
      * @param array $visit Their visit
      * @param Carbon $now The restaurant's current time
@@ -400,7 +416,7 @@ class VisitService
         $customer->budget = $meal['budget'];
         $customer->save();
 
-        $this->workQueueService->startOrderTaking($customer->Table, $now, again: true);
+        $this->workQueueService->startOrderTaking($customer->Table, $now, $customer->table_group, again: true);
 
         $visit['stage'] = VisitStage::EATING;
         $visit['since'] = $this->format($now);
@@ -410,19 +426,63 @@ class VisitService
     }
 
     /**
-     * Has a customer pay and leave. Once nobody is left at their table, the waiter settles its orders
+     * Has a customer ask for the bill, which starts the wait until it is settled for their group's orders. The waiter of
+     * their table goes and takes the bill at once
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer The customer
+     * @param array $visit Their visit
+     * @param Carbon $now The restaurant's current time
+     * @return array The visit, with the customer waiting for the bill
+     */
+    private function askForBill(Restaurant $restaurant, Customer $customer, array $visit, Carbon $now): array
+    {
+        $orders = Order::where('table_uuid', $customer->table_uuid)->where('group', $customer->table_group)
+            ->whereIn('status', Order::ACTIVE_STATUSES)->whereNull('bill_requested_at')->get();
+        foreach ($orders as $order) {
+            $order->bill_requested_at = $now;
+            $order->save();
+
+            if ($customer->Table?->employee_uuid !== null) {
+                $this->orderService->takeBill($restaurant, $order);
+            }
+        }
+
+        $visit['stage'] = VisitStage::BILL;
+        $visit['at'] = null;
+
+        return $visit;
+    }
+
+    /**
+     * Has the customers of a settled order that were waiting for the bill leave
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order that was settled
+     */
+    public function leaveBilled(Restaurant $restaurant, Order $order): void
+    {
+        $customers = Customer::where('table_uuid', $order->table_uuid)->where('table_group', $order->group)->whereNotNull('visit')->get();
+        foreach ($customers as $customer) {
+            if ($customer->visit['stage'] === VisitStage::BILL) {
+                $this->leave($restaurant, $customer);
+            }
+        }
+    }
+
+    /**
+     * Has a customer pay and leave. Once nobody is left in their group, the waiter settles its orders
      * @param Restaurant $restaurant The restaurant
      * @param Customer $customer The customer
      */
     private function leave(Restaurant $restaurant, Customer $customer): void
     {
         $table = $customer->Table;
+        $group = $customer->table_group;
         $customer->visit = null;
         $this->floorService->unseatCustomer($customer, null);
 
-        if ($table === null || Customer::where('table_uuid', $table->uuid)->exists()) return;
+        if ($table === null || Customer::where('table_uuid', $table->uuid)->where('table_group', $group)->exists()) return;
 
-        foreach (Order::where('table_uuid', $table->uuid)->whereIn('status', Order::ACTIVE_STATUSES)->get() as $order) {
+        foreach (Order::where('table_uuid', $table->uuid)->where('group', $group)->whereIn('status', Order::ACTIVE_STATUSES)->get() as $order) {
             $this->orderService->finishOrder($restaurant, $order);
         }
     }

@@ -206,6 +206,8 @@ class CustomerApi extends AbstractFloorApi
             'seat'        => 'required_with:table_uuid|nullable|integer|min:1',
             // Whether a customer who is unseated goes back to the entrance, rather than off the floor
             'to_entrance' => 'nullable|boolean',
+            // The group of the table they sit with, which is the first one there by default
+            'group'       => 'nullable|integer|min:1',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -241,11 +243,12 @@ class CustomerApi extends AbstractFloorApi
 
         try {
             $seat = $request->get('seat');
+            $group = $request->filled('group') ? (int) $request->get('group') : null;
 
             // During service, a table's waiter takes the customer there, which takes them a while
             $waiter = $table?->employee_uuid !== null && $restaurant->isInService() ? Employee::find($table->employee_uuid) : null;
             if ($waiter !== null) {
-                $this->workService->queueSeating($restaurant, $customer, $table, (int) $seat);
+                $this->workService->queueSeating($restaurant, $customer, $table, (int) $seat, $group);
                 // Players can't move the clock themselves, so the time passes until they are seated
                 if ($restaurant->isPlayer(Auth::user())) {
                     $this->visitService->advanceUntilSeated($restaurant, $table->uuid);
@@ -254,7 +257,7 @@ class CustomerApi extends AbstractFloorApi
             }
 
             $this->floorService->seatCustomer($customer, $table, $seat !== null ? (int) $seat : null,
-                $request->boolean('to_entrance') ? $restaurant->getNow() : null, $restaurant->getNow());
+                $request->boolean('to_entrance') ? $restaurant->getNow() : null, $restaurant->getNow(), $group);
         } catch (InvalidArgumentException $exception) {
             return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
         }
@@ -273,6 +276,9 @@ class CustomerApi extends AbstractFloorApi
     {
         $invalid = $this->validateRequest($request, [
             'table_uuid' => 'required|string|max:255',
+            // The group of the table each customer of the party sits with, by customer uuid
+            'groups'     => 'nullable|array',
+            'groups.*'   => 'integer|min:1',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -314,15 +320,17 @@ class CustomerApi extends AbstractFloorApi
 
         // During service, a table's waiter takes each of them there, which takes them a while
         $waiter = $table->employee_uuid !== null && $restaurant->isInService() ? Employee::find($table->employee_uuid) : null;
+        $groups = $request->get('groups', []);
         try {
-            DB::transaction(function () use ($restaurant, $party, $table, $seats, $waiter) {
+            DB::transaction(function () use ($restaurant, $party, $table, $seats, $waiter, $groups) {
                 foreach ($party->values() as $index => $customer) {
+                    $partyGroup = isset($groups[$customer->uuid]) ? (int) $groups[$customer->uuid] : null;
                     if ($waiter !== null) {
-                        $this->workService->queueSeating($restaurant, $customer, $table, $seats[$index]);
+                        $this->workService->queueSeating($restaurant, $customer, $table, $seats[$index], $partyGroup);
                         continue;
                     }
 
-                    $this->floorService->seatCustomer($customer, $table, $seats[$index], null, $restaurant->getNow());
+                    $this->floorService->seatCustomer($customer, $table, $seats[$index], null, $restaurant->getNow(), $partyGroup);
                 }
             });
         } catch (InvalidArgumentException $exception) {

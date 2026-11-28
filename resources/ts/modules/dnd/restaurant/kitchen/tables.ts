@@ -98,21 +98,25 @@ export function getTableOrders(table: OrderTable): Order[] {
 /** Shows each round of the table's orders on a row of its own, with its status, how long ago and how far along it is */
 function renderOrders(element: HTMLElement, orders: Order[]): void {
     const container = element.querySelector('[data-orders]') as HTMLElement;
-    // A table that orders again stops relaxing, so the rounds it ate are no longer shown
-    const rounds = orders.flatMap(getRoundOrders);
-    const shown = rounds.filter((round, index) => !round.eaten || index === rounds.length - 1);
+    const groups = [...new Set(orders.map((order) => order.group))].sort((a, b) => a - b);
+    // A group that orders again stops relaxing, so the rounds it ate are no longer shown
+    const shown = groups.flatMap((group) => {
+        const rounds = orders.filter((order) => order.group === group).flatMap(getRoundOrders);
+        return rounds.filter((round, index) => !round.eaten || index === rounds.length - 1);
+    });
     container.replaceChildren(...shown.map(createOrderRow));
 }
 
-/** Creates the row of an order: its coloured status and description, with a bar below that fills as the status goes on */
+/** Creates the row of an order, led by its group: its coloured status and description, with a bar below that fills as the status goes on */
 function createOrderRow(order: Order): HTMLElement {
-    const job = (getServiceState()?.waiting ?? []).find((candidate) => candidate.order_uuid === order.uuid && candidate.served_meal_uuid === null);
+    const job = (getServiceState()?.waiting ?? []).find((candidate) => candidate.order_uuid === order.uuid && !candidate.billing && candidate.served_meal_uuid === null);
     const status = getOrderStatus(order, job?.progress ?? 0);
 
     const row = document.createElement('div');
     row.className = `service-table-order order-${status.tone}`;
     row.title = describeOrderService(order);
 
+    row.append(createSpan(`[${order.group}]`, 'service-table-order-group'));
     row.append(createSpan(status.label, 'service-table-order-status'));
     if (status.text !== null) row.append(createSpan(` · ${status.text}`, ''));
     if (status.progress === null) return row;

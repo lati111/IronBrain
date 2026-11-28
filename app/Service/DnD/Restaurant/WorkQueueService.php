@@ -52,7 +52,8 @@ class WorkQueueService
     public function createJob(
         Restaurant $restaurant, WorkStation $station, float $minutes, ?Meal $meal = null, ?Equipment $equipment = null,
         int $amount = 1, ?Table $table = null, ?Order $order = null, ?ServedMeal $plate = null, ?Customer $customer = null,
-        ?int $seat = null, ?Work $carrier = null, bool $clearing = false,
+        ?int $seat = null, ?Work $carrier = null, bool $clearing = false, ?int $group = null,
+        bool $billing = false,
     ): Work
     {
         $job = new Work();
@@ -65,11 +66,13 @@ class WorkQueueService
         $job->served_meal_uuid = $plate?->uuid;
         $job->customer_uuid = $customer?->uuid;
         $job->seat = $seat;
+        $job->group = $group;
         $job->amount = $amount;
         $job->work = $minutes;
         $job->progress = 0;
         $job->carrier_uuid = $carrier?->uuid;
         $job->clearing = $clearing;
+        $job->billing = $billing;
         // Plates carried along keep their place right behind the trip they are on
         $job->order = $carrier?->order
             ?? (int) Work::where('restaurant_uuid', $restaurant->uuid)->where('station', $station->value)->max('order') + 1;
@@ -316,7 +319,10 @@ class WorkQueueService
             return;
         }
 
-        if ($job->Order !== null) {
+        if ($job->billing) {
+            $job->Order->bill_taken_at = $at;
+            $job->Order->save();
+        } elseif ($job->Order !== null) {
             $this->finishTakingOrder($job->Order, $at, $job->work);
         }
 
@@ -340,31 +346,33 @@ class WorkQueueService
         if ($customer !== null && $table !== null) {
             try {
                 $pickedUp = $at->copy()->subSeconds((int) round($job->work * 60));
-                $this->floorService->seatCustomer($customer, $table, $job->seat, pickedUp: $pickedUp);
+                $this->floorService->seatCustomer($customer, $table, $job->seat, pickedUp: $pickedUp, group: $job->group);
             } catch (InvalidArgumentException) {
                 return;
             }
 
-            $this->startOrderTaking($table->refresh(), $at);
+            $this->startOrderTaking($table->refresh(), $at, $customer->table_group);
         }
     }
 
     /**
      * Has the waiter of a table go and take an order straight after seating a customer there, or once a customer stays
-     * on for another meal, for everyone seated. Nothing is started when an order is already being taken, as that one
-     * covers the table, or nobody waits it
+     * on for another meal, for everyone in their group. Nothing is started when an order is already being taken, as that
+     * one covers the group, or nobody waits the table
      * @param Table $table The table
      * @param Carbon $at When the customer was seated or asked to order, in the restaurant's time
-     * @param bool $again Whether the table orders again, which adds a round to its latest order that is still active
+     * @param int $group The group of the table that orders
+     * @param bool $again Whether the group orders again, which adds a round to its latest order that is still active
      */
-    public function startOrderTaking(Table $table, Carbon $at, bool $again = false): void
+    public function startOrderTaking(Table $table, Carbon $at, int $group, bool $again = false): void
     {
-        if ($table->employee_uuid === null || Order::where('table_uuid', $table->uuid)->beingTaken()->exists()) {
+        $orders = Order::where('table_uuid', $table->uuid)->where('group', $group);
+        if ($table->employee_uuid === null || (clone $orders)->beingTaken()->exists()) {
             return;
         }
 
         $restaurant = $table->getRestaurant();
-        $order = $again ? Order::where('table_uuid', $table->uuid)->whereIn('status', [Order::STATUS_OPEN, Order::STATUS_FULFILLED])
+        $order = $again ? $orders->whereIn('status', [Order::STATUS_OPEN, Order::STATUS_FULFILLED])
             ->orderByDesc('ordered_at')->first() : null;
         if ($order !== null) {
             $order->startRound($at);
@@ -372,16 +380,17 @@ class WorkQueueService
             $order = new Order();
             $order->restaurant_uuid = $restaurant->uuid;
             $order->table_uuid = $table->uuid;
+            $order->group = $group;
             $order->service_uuid = $restaurant->getCurrentService()?->uuid;
             $order->status = Order::STATUS_TAKING;
             $order->ordered_at = $at;
             $order->total_price = 0;
             $order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
-            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
+            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table, $group);
             $order->save();
         }
 
-        $this->createJob($restaurant, WorkStation::WAITING, $table->Customers()->count() * OrderService::ORDER_MINUTES_PER_CUSTOMER, table: $table, order: $order);
+        $this->createJob($restaurant, WorkStation::WAITING, $order->getMembers()->count() * OrderService::ORDER_MINUTES_PER_CUSTOMER, table: $table, order: $order);
     }
 
     /**

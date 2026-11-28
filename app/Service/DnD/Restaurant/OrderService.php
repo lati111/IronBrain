@@ -25,6 +25,9 @@ class OrderService
 {
     /** @var int How long taking an order takes the waiter for each customer seated at the table, in minutes */
     public const int ORDER_MINUTES_PER_CUSTOMER = 2;
+
+    /** @var int How long taking the bill takes the waiter for each customer in the group, in minutes */
+    public const int BILL_MINUTES_PER_CUSTOMER = 2;
     /** @var int How long bringing a plated portion to its table takes the waiter, in minutes */
     public const int DELIVERY_MINUTES = 2;
 
@@ -64,6 +67,7 @@ class OrderService
                 return [
                     'uuid' => $order->uuid,
                     'table_uuid' => $order->table_uuid,
+                    'group' => $order->group,
                     'status' => $order->status,
                     'round' => $order->round,
                     'rounds' => $this->describeRounds($order, $items, $now),
@@ -76,6 +80,7 @@ class OrderService
                     'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
                     'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
                     'bill_requested' => $order->bill_requested_at !== null,
+                    'bill_taken' => $order->bill_taken_at !== null,
                     'eaten' => $order->eaten_at !== null,
                     'satisfaction' => $ratings->isEmpty() ? null : round($ratings->avg(), 1),
                     'meal_satisfaction' => $this->satisfactionService->averageMeals($items),
@@ -184,42 +189,46 @@ class OrderService
     //| Placing & editing
 
     /**
-     * Places an order at a table, which its waiter then takes, a while for each customer seated there. Each item is a
-     * single portion of a recipe, for one customer seated at the table or for the table as a whole, and becomes an
+     * Places an order for a group at a table, which its waiter then takes, a while for each customer in the group. Each
+     * item is a single portion of a recipe, for one customer of the group or for the group as a whole, and becomes an
      * entry of its own, at the recipe's sale price when it is on sale. It is paid for once finished
      * @param Restaurant $restaurant The restaurant
      * @param Table $table The table ordering
      * @param array $items The items, each with a recipe and the customer it is for, or null for the table. Without any,
      *                     the waiter goes to take the order, and what was ordered is noted down once they are done
      * @param int|null $waitOffset How many minutes the table may wait for its food, or null for the default
+     * @param int|null $group The group of the table ordering, or null for the first one there
      * @return Order The placed order
-     * @throws InvalidArgumentException Thrown when nobody waits the table, an order is already being taken there, or a
-     *                                  customer isn't seated there
+     * @throws InvalidArgumentException Thrown when nobody waits the table, an order is already being taken for the group,
+     *                                  or a customer isn't seated in it
      */
-    public function placeOrder(Restaurant $restaurant, Table $table, array $items, ?int $waitOffset = null): Order
+    public function placeOrder(Restaurant $restaurant, Table $table, array $items, ?int $waitOffset = null, ?int $group = null): Order
     {
         if ($table->employee_uuid === null) {
             throw new InvalidArgumentException('Nobody is waiting ' . $table->name);
         }
 
-        // A waiter goes to take one order at a table at a time, which has to be noted down before the next
-        $beingTaken = Order::where('table_uuid', $table->uuid)->beingTaken()->exists();
+        $group ??= (int) $table->Customers()->min('table_group') ?: 1;
+
+        // A waiter goes to take one order at a time for a group, which has to be noted down before the next
+        $beingTaken = Order::where('table_uuid', $table->uuid)->where('group', $group)->beingTaken()->exists();
         if ($items === [] && $beingTaken) {
             throw new InvalidArgumentException('An order is already being taken at ' . $table->name);
         }
 
         $sales = $restaurant->getSalePrices();
 
-        return DB::transaction(function () use ($restaurant, $table, $items, $sales, $waitOffset) {
+        return DB::transaction(function () use ($restaurant, $table, $items, $sales, $waitOffset, $group) {
             $order = new Order();
             $order->restaurant_uuid = $restaurant->uuid;
             $order->table_uuid = $table->uuid;
+            $order->group = $group;
             $order->service_uuid = $restaurant->getCurrentService()?->uuid;
             $order->status = Order::STATUS_TAKING;
             $order->ordered_at = $restaurant->getNow();
             $order->total_price = 0;
             $order->wait_offset = $waitOffset ?? Order::DEFAULT_WAIT_OFFSET;
-            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table);
+            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table, $group);
             $order->save();
 
             foreach ($items as ['recipe' => $recipe, 'customer' => $customer]) {
@@ -229,7 +238,7 @@ class OrderService
             $order->recalculate($restaurant->getNow());
             $order->save();
 
-            $minutes = $table->Customers()->count() * self::ORDER_MINUTES_PER_CUSTOMER;
+            $minutes = $order->getMembers()->count() * self::ORDER_MINUTES_PER_CUSTOMER;
             $this->workService->queueOrderTaking($restaurant, $order, $table, $minutes);
 
             return $order->refresh();
@@ -245,7 +254,7 @@ class OrderService
      *                       ones with their recipe and customer
      * @param int|null $waitOffset How many minutes the table may wait for its food, or null to leave it as it is
      * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, a
-     *                                  customer isn't seated at the table, or the auto-orders there aren't settled yet
+     *                                  customer isn't seated in the group, or the auto-orders there aren't settled yet
      */
     public function editOrder(Restaurant $restaurant, Order $order, array $entries, ?int $waitOffset = null): void
     {
@@ -260,7 +269,7 @@ class OrderService
         }
 
         // What the auto-orders ask for is settled first, as taking something off costs the service
-        if ($order->status === Order::STATUS_TAKEN && Customer::where('table_uuid', $order->table_uuid)->whereNotNull('auto_order')->exists()) {
+        if ($order->status === Order::STATUS_TAKEN && $order->getMembers()->whereNotNull('auto_order')->exists()) {
             throw new InvalidArgumentException('The auto-orders at ' . $order->Table->name . ' still have to be settled');
         }
 
@@ -277,7 +286,7 @@ class OrderService
                     continue;
                 }
 
-                $this->assertSeated($entry['customer'], $table);
+                $this->assertSeated($entry['customer'], $table, $order->group);
                 $item->customer_uuid = $entry['customer']?->uuid;
                 $item->save();
                 $kept[] = $item->uuid;
@@ -327,7 +336,7 @@ class OrderService
 
         DB::transaction(function () use ($restaurant, $order, $table) {
             $order->startRound($restaurant->getNow());
-            $this->workService->queueOrderTaking($restaurant, $order, $table, $table->Customers()->count() * self::ORDER_MINUTES_PER_CUSTOMER);
+            $this->workService->queueOrderTaking($restaurant, $order, $table, $order->getMembers()->count() * self::ORDER_MINUTES_PER_CUSTOMER);
         });
     }
 
@@ -453,6 +462,31 @@ class OrderService
 
         $order->bill_requested_at = $restaurant->getNow();
         $order->save();
+    }
+
+    /**
+     * Has the waiter of the table go and take the bill, which takes them a while for everyone in the group. Once they
+     * arrive, the bill waits to be settled
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @throws InvalidArgumentException Thrown when the order is done, the table hasn't asked for the bill, nobody waits
+     *                                  the table, or the bill is already being taken or was taken
+     */
+    public function takeBill(Restaurant $restaurant, Order $order): void
+    {
+        $this->assertActive($order);
+        $table = $order->Table;
+        if ($order->bill_requested_at === null) {
+            throw new InvalidArgumentException($table?->name . ' has not asked for the bill');
+        }
+        if ($table?->employee_uuid === null) {
+            throw new InvalidArgumentException('Nobody is waiting ' . $table?->name);
+        }
+        if ($order->bill_taken_at !== null || Work::where('order_uuid', $order->uuid)->where('billing', true)->exists()) {
+            throw new InvalidArgumentException('The bill of ' . $table->name . ' is already being taken');
+        }
+
+        $this->workService->queueBilling($restaurant, $order, $table, $order->getMembers()->count() * self::BILL_MINUTES_PER_CUSTOMER);
     }
 
     /**
@@ -587,11 +621,11 @@ class OrderService
     /**
      * Adds a portion of a recipe to an order, at its sale price when it is on sale
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
-     * @throws InvalidArgumentException Thrown when the customer isn't seated at the table
+     * @throws InvalidArgumentException Thrown when the customer isn't seated in the group of the order
      */
     private function addItem(Order $order, ?Table $table, Recipe $recipe, ?Customer $customer, array $sales): OrderItem
     {
-        $this->assertSeated($customer, $table);
+        $this->assertSeated($customer, $table, $order->group);
 
         $item = new OrderItem();
         $item->order_uuid = $order->uuid;
@@ -639,12 +673,12 @@ class OrderService
     }
 
     /**
-     * @throws InvalidArgumentException Thrown when a customer isn't seated at the table
+     * @throws InvalidArgumentException Thrown when a customer isn't seated in the group at the table
      */
-    private function assertSeated(?Customer $customer, ?Table $table): void
+    private function assertSeated(?Customer $customer, ?Table $table, int $group): void
     {
-        if ($customer !== null && $table !== null && $customer->table_uuid !== $table->uuid) {
-            throw new InvalidArgumentException($customer->getShownName() . ' isn\'t seated at ' . $table->name);
+        if ($customer !== null && $table !== null && ($customer->table_uuid !== $table->uuid || $customer->table_group !== $group)) {
+            throw new InvalidArgumentException($customer->getShownName() . ' isn\'t seated in group ' . $group . ' at ' . $table->name);
         }
     }
 
