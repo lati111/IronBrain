@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\GuestlistApi;
 
+use App\Enum\DnD\Restaurant\KitchenPreference;
+use App\Enum\DnD\Restaurant\SalesPreference;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
@@ -35,7 +37,8 @@ class AddGuestGroupTest extends AbstractFeatureTester
         $guest->date = $this->restaurant->date;
         $guest->customer_uuid = $this->bilbo->uuid;
         $guest->budget = 25;
-        $guest->prefer_prepared = true;
+        $guest->kitchen_preference = KitchenPreference::ALWAYS;
+        $guest->sales_preference = SalesPreference::GREATLY;
         $guest->auto_order = [['type' => 'dish', 'tags' => [], 'budget' => 10]];
         $guest->save();
     }
@@ -56,7 +59,8 @@ class AddGuestGroupTest extends AbstractFeatureTester
         $customer = $this->bilbo->fresh();
         $this->assertNotNull($customer->entered_at);
         $this->assertEquals(25, $customer->budget);
-        $this->assertTrue($customer->prefer_prepared);
+        $this->assertEquals(KitchenPreference::ALWAYS, $customer->kitchen_preference);
+        $this->assertEquals(SalesPreference::GREATLY, $customer->sales_preference);
         $this->assertEquals('dish', $customer->auto_order[0]['type']);
     }
 

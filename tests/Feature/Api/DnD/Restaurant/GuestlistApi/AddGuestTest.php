@@ -26,7 +26,7 @@ class AddGuestTest extends AbstractFeatureTester
     {
         parent::setUp();
         $this->restaurant = $this->createTestRestaurant($this->getAdminUser());
-        $this->group = $this->createGroup('1492-03-02');
+        $this->group = $this->createGroup('1492-03-01');
         $this->tomorrow = $this->createGroup('1492-03-03');
         $this->bilbo = $this->createTestCustomer($this->restaurant, null, 'Bilbo Baggins');
     }
@@ -58,7 +58,7 @@ class AddGuestTest extends AbstractFeatureTester
         $guest = Guest::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals($this->group->uuid, $guest->group_uuid);
         $this->assertEquals($this->bilbo->uuid, $guest->customer_uuid);
-        $this->assertEquals('1492-03-02', $guest->date->format('Y-m-d'));
+        $this->assertEquals('1492-03-01', $guest->date->format('Y-m-d'));
         $this->assertEquals('Bilbo Baggins', $response->json('data.groups.0.guests.0.name'));
     }
 
@@ -134,19 +134,43 @@ class AddGuestTest extends AbstractFeatureTester
 
         $response = $this->postAsOwner('guest.edit', [
             'budget'          => 30,
-            'prefer_prepared' => true,
+            'kitchen_preference' => 'always',
+            'sales_preference' => 'mildly',
             'auto_order'      => [['type' => 'drink', 'categories' => ['Tea'], 'tags' => ['Fruity', 'fruity', 'sweet'], 'ingredients' => ['Mint, Honey'], 'budget' => 4]],
         ], ['guest_uuid' => $uuid]);
 
         $response->assertOk();
         $guest = Guest::first();
         $this->assertEquals(30, $guest->budget);
-        $this->assertTrue($guest->prefer_prepared);
+        $this->assertEquals('always', $guest->kitchen_preference);
+        $this->assertEquals('mildly', $guest->sales_preference);
         $this->assertEquals(['fruity', 'sweet'], $guest->auto_order[0]['tags']);
         $this->assertEquals(['tea'], $guest->auto_order[0]['categories']);
         $this->assertEquals(['mint', 'honey'], $guest->auto_order[0]['ingredients']);
         $this->assertNull($this->bilbo->fresh()->budget);
         $this->assertEquals(30, $response->json('data.groups.0.guests.0.budget'));
+    }
+
+    public function test_tips_of_the_customer_are_edited_with_the_order(): void
+    {
+        $uuid = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'group_uuid' => $this->group->uuid])->json('data.uuid');
+
+        $response = $this->postAsOwner('guest.edit', ['tip_expectation' => 3, 'tip_rate' => 7.5, 'tip_cap' => 12], ['guest_uuid' => $uuid]);
+
+        $response->assertOk();
+        $customer = $this->bilbo->fresh();
+        $this->assertEquals(3, $customer->tip_expectation);
+        $this->assertEquals(7.5, $customer->tip_rate);
+        $this->assertEquals(12, $customer->tip_cap);
+    }
+
+    public function test_tips_are_validated_when_a_guest_is_edited(): void
+    {
+        $uuid = $this->postAsOwner('guest.add', ['customer_uuid' => $this->bilbo->uuid, 'group_uuid' => $this->group->uuid])->json('data.uuid');
+
+        $response = $this->postAsOwner('guest.edit', ['tip_expectation' => 9, 'tip_rate' => -1], ['guest_uuid' => $uuid]);
+
+        $response->assertStatus(400);
     }
 
     public function test_option_without_recipe_or_type_is_rejected(): void
@@ -191,7 +215,7 @@ class AddGuestTest extends AbstractFeatureTester
 
         $meals = $response->json('data.unassigned.0.meals');
         $this->assertEquals(['chance' => 40, 'budget' => 12.5], $meals['lunch']);
-        $this->assertEquals(['chance' => 100, 'budget' => null], $meals['extended']);
+        $this->assertEquals(['chance' => 0, 'budget' => null], $meals['extended']);
 
         $this->postAsOwner('guest.edit', ['meals' => ['lunch' => ['chance' => 101]]], ['guest_uuid' => $uuid])->assertBadRequest();
     }

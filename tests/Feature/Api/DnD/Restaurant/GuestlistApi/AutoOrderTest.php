@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\GuestlistApi;
 
+use App\Enum\DnD\Restaurant\KitchenPreference;
+use App\Enum\DnD\Restaurant\SalesPreference;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
@@ -10,6 +12,8 @@ use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\RecipeIngredient;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Models\DnD\Restaurant\Sale;
+use App\Models\DnD\Restaurant\ServiceHistory;
 use App\Models\DnD\Restaurant\Table;
 use App\Service\DnD\Restaurant\AutoOrderService;
 use App\Service\DnD\Restaurant\OrderService;
@@ -48,13 +52,14 @@ class AutoOrderTest extends AbstractFeatureTester
         return $recipe;
     }
 
-    /** Seats a customer at the table with an auto-order and their own budget */
-    private function seatCustomer(array $autoOrder, ?float $budget = null, bool $preferPrepared = false, int $seat = 1): Customer
+    /** Seats a customer at the table with an auto-order and their own budget, who ignores the kitchen and sales by default */
+    private function seatCustomer(array $autoOrder, ?float $budget = null, string $kitchen = KitchenPreference::IGNORES, int $seat = 1, string $sales = SalesPreference::IGNORES): Customer
     {
         $customer = $this->createTestCustomer($this->restaurant, $this->table, 'Guest ' . $seat, $seat);
         $customer->auto_order = $autoOrder;
         $customer->budget = $budget;
-        $customer->prefer_prepared = $preferPrepared;
+        $customer->kitchen_preference = $kitchen;
+        $customer->sales_preference = $sales;
         $customer->save();
         return $customer;
     }
@@ -67,6 +72,7 @@ class AutoOrderTest extends AbstractFeatureTester
         $this->order->table_uuid = $this->table->uuid;
         $this->order->status = Order::STATUS_TAKING;
         $this->order->ordered_at = $this->restaurant->getNow();
+        $this->order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
         $this->order->save();
 
         $complete = $this->service->placeOrders($this->order, $this->restaurant, $this->restaurant->getNow());
@@ -262,20 +268,96 @@ class AutoOrderTest extends AbstractFeatureTester
         $this->assertCount(1, $items);
     }
 
-    public function test_prepared_meals_are_preferred(): void
+    public function test_customers_who_always_want_the_kitchen_only_pick_what_is_in_it(): void
     {
         $this->createRecipe('Soup', 5);
         $stew = $this->createRecipe('Stew', 5);
         $this->createTestMeal($this->restaurant, $stew, Meal::STATUS_COOKING);
         // Everyone has the same pick, so a few guests make sure it isn't down to chance
         for ($seat = 1; $seat <= 6; $seat++) {
-            $this->seatCustomer([['type' => 'dish']], null, true, $seat);
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::ALWAYS, $seat);
         }
 
         [$items] = $this->placeOrders();
 
         $this->assertCount(6, $items);
         $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_customers_who_always_want_the_kitchen_leave_the_rest_to_the_order_taker(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::ALWAYS);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+        $this->assertTrue($customer->fresh()->auto_order[0]['recommendation']);
+    }
+
+    public function test_customers_who_prefer_the_kitchen_expect_to_wait_longer_for_what_is_not_in_it(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::PREFERS);
+
+        $this->placeOrders();
+
+        $this->assertEquals(AutoOrderService::COOKING_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    public function test_customers_who_prefer_the_kitchen_do_not_wait_longer_for_what_is_in_it(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $this->createTestMeal($this->restaurant, $soup, Meal::STATUS_COOKING);
+        $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::PREFERS);
+
+        $this->placeOrders();
+
+        $this->assertEquals(Order::DEFAULT_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    public function test_customers_who_ignore_the_kitchen_do_not_wait_longer(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']]);
+
+        $this->placeOrders();
+
+        $this->assertEquals(Order::DEFAULT_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    /** Puts a recipe on sale for the ongoing service */
+    private function putOnSale(Recipe $recipe, float $price): void
+    {
+        $service = ServiceHistory::where('restaurant_uuid', $this->restaurant->uuid)->whereNull('ended_at')->first();
+        if ($service === null) {
+            $service = new ServiceHistory();
+            $service->restaurant_uuid = $this->restaurant->uuid;
+            $service->started_at = $this->restaurant->getNow();
+            $service->save();
+        }
+
+        $sale = new Sale();
+        $sale->service_uuid = $service->uuid;
+        $sale->recipe_uuid = $recipe->uuid;
+        $sale->price = $price;
+        $sale->save();
+    }
+
+    public function test_customers_who_greatly_prefer_sales_always_pick_what_is_on_sale(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $stew = $this->createRecipe('Stew', 9);
+        $this->putOnSale($stew, 8);
+        // Everyone has the same pick, so a few guests make sure it isn't down to chance
+        for ($seat = 1; $seat <= 6; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::IGNORES, $seat, SalesPreference::GREATLY);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+        $this->assertEquals([8.0], $items->pluck('price')->map(fn ($price) => (float) $price)->unique()->values()->all());
     }
 
     public function test_order_is_cleared_after_it_is_placed(): void
@@ -359,7 +441,7 @@ class AutoOrderTest extends AbstractFeatureTester
     {
         $soup = $this->createRecipe('Soup', 5, 'dish', 'soup');
         $broth = $this->createRecipe('Broth', 3, 'dish', 'soup');
-        $accepting = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_substitutes' => true]], null, false, 1);
+        $accepting = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_substitutes' => true]], null, KitchenPreference::IGNORES, 1);
         $strict = $this->seatCustomer([['recipe_uuid' => $soup->uuid]], null, false, 2);
         $this->takeOrder();
 

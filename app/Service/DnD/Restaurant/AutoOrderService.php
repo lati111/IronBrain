@@ -2,6 +2,8 @@
 
 namespace App\Service\DnD\Restaurant;
 
+use App\Enum\DnD\Restaurant\KitchenPreference;
+use App\Enum\DnD\Restaurant\SalesPreference;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
@@ -20,6 +22,24 @@ class AutoOrderService
 
     /** @var int The chance in percent that a part of an auto-order is wanted, when it has none set */
     public const int DEFAULT_CHANCE = 100;
+
+    /** @var int The chance in percent that a customer who prefers the kitchen picks from what is in it */
+    private const int KITCHEN_CHANCE = 75;
+
+    /** @var int How many minutes a table may wait for an order with a meal that wasn't in the kitchen */
+    public const int COOKING_WAIT_OFFSET = 30;
+
+    /** @var int The chance in percent that a customer who mildly prefers sales picks from what is on sale */
+    private const int MILD_SALE_CHANCE = 10;
+
+    /** @var int The chance in percent per percent off that a customer who prefers sales picks from what is on sale */
+    private const int SALE_CHANCE_PER_PERCENT = 5;
+
+    /** @var int The least chance in percent that a customer who prefers sales picks from what is on sale */
+    private const int MIN_SALE_CHANCE = 10;
+
+    /** @var int The most chance in percent that a customer who prefers sales picks from what is on sale */
+    private const int MAX_SALE_CHANCE = 60;
 
     /** @var float Leeway for rounding when checking a cost against a budget */
     private const float MARGIN = 0.001;
@@ -50,7 +70,10 @@ class AutoOrderService
             // What they want is rolled once, and a part they don't want is dropped for good
             $customer->auto_order = array_values(array_filter($customer->auto_order, fn (array $option) => $this->wants($option)));
 
-            [$chosen, $unfilled] = $this->chooseRecipes($customer, $recipes, $sales, $prepared);
+            [$chosen, $unfilled, $cooking] = $this->chooseRecipes($customer, $recipes, $sales, $prepared);
+            if ($cooking) {
+                $order->wait_offset = max($order->wait_offset, self::COOKING_WAIT_OFFSET);
+            }
             foreach ($chosen as $recipe) {
                 $this->addItem($order, $customer, $recipe, $sales);
             }
@@ -198,6 +221,7 @@ class AutoOrderService
     {
         $item = new OrderItem();
         $item->order_uuid = $order->uuid;
+        $item->round = $order->round;
         $item->recipe_uuid = $recipe->uuid;
         $item->customer_uuid = $customer->uuid;
         $item->name = $recipe->name;
@@ -247,12 +271,14 @@ class AutoOrderService
      * @param Collection<int, Recipe> $recipes The recipes of the restaurant
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
      * @param array<string, bool> $prepared The recipes that are already cooking or cooked, keyed by recipe uuid
-     * @return array{0: Recipe[], 1: array[]} The recipes to order, and the options nothing fit
+     * @return array{0: Recipe[], 1: array[], 2: bool} The recipes to order, the options nothing fit, and whether a customer
+     *                                                 who prefers the kitchen picked a recipe that isn't in it
      */
     private function chooseRecipes(Customer $customer, Collection $recipes, array $sales, array $prepared): array
     {
         $chosen = [];
         $unfilled = [];
+        $cooking = false;
         $food = 0.0;
         $tips = 0.0;
 
@@ -265,14 +291,18 @@ class AutoOrderService
 
             $candidates = $recipes->filter(fn (Recipe $recipe) => $this->matches($recipe, $option))
                 ->filter(fn (Recipe $recipe) => $this->affordable($customer, $recipe, $option, $sales, $food, $tips, $reserve));
+            if ($customer->kitchen_preference === KitchenPreference::ALWAYS) {
+                $candidates = $candidates->filter(fn (Recipe $recipe) => isset($prepared[$recipe->uuid]));
+            }
             if ($candidates->isEmpty()) {
                 $unfilled[] = array_merge($option, ['recommendation' => true]);
                 continue;
             }
 
-            // Of the preferred meals when there are some, otherwise of whatever fits
-            $preferred = $customer->prefer_prepared ? $candidates->filter(fn (Recipe $recipe) => isset($prepared[$recipe->uuid])) : $candidates;
-            $recipe = $this->pickBetweenExtremes($preferred->isEmpty() ? $candidates : $preferred, $sales);
+            $candidates = $this->preferKitchen($customer, $candidates, $prepared);
+            $candidates = $this->preferSales($customer, $candidates, $sales);
+            $recipe = $this->pickBetweenExtremes($candidates, $sales);
+            $cooking = $cooking || ($customer->kitchen_preference === KitchenPreference::PREFERS && !isset($prepared[$recipe->uuid]));
 
             $price = $sales[$recipe->uuid] ?? $recipe->price;
             $food += $price;
@@ -280,7 +310,52 @@ class AutoOrderService
             $chosen[] = $recipe;
         }
 
-        return [$chosen, $unfilled];
+        return [$chosen, $unfilled, $cooking];
+    }
+
+    /**
+     * Narrows the recipes that fit down to those in the kitchen, for a customer who prefers them and when they roll to
+     * pick from them
+     * @param Customer $customer The customer
+     * @param Collection<int, Recipe> $candidates The recipes that fit
+     * @param array<string, bool> $prepared The recipes that are already cooking or cooked, keyed by recipe uuid
+     * @return Collection<int, Recipe> The recipes in the kitchen, or all of them when there are none or they don't roll
+     */
+    private function preferKitchen(Customer $customer, Collection $candidates, array $prepared): Collection
+    {
+        if ($customer->kitchen_preference !== KitchenPreference::PREFERS || random_int(1, 100) > self::KITCHEN_CHANCE) {
+            return $candidates;
+        }
+
+        $inKitchen = $candidates->filter(fn (Recipe $recipe) => isset($prepared[$recipe->uuid]));
+
+        return $inKitchen->isEmpty() ? $candidates : $inKitchen;
+    }
+
+    /**
+     * Narrows the recipes that fit down to those on sale, when a customer rolls to pick from them. Who prefers sales
+     * rolls with five times the percentage off of the best sale, between the least and the most chance
+     * @param Customer $customer The customer
+     * @param Collection<int, Recipe> $candidates The recipes that fit
+     * @param array<string, float> $sales The sale prices, keyed by recipe uuid
+     * @return Collection<int, Recipe> The recipes on sale, or all of them when there are none or they don't roll
+     */
+    private function preferSales(Customer $customer, Collection $candidates, array $sales): Collection
+    {
+        $onSale = $candidates->filter(fn (Recipe $recipe) => isset($sales[$recipe->uuid]));
+        if ($onSale->isEmpty()) {
+            return $candidates;
+        }
+
+        $percentOff = $onSale->max(fn (Recipe $recipe) => ($recipe->price - $sales[$recipe->uuid]) / $recipe->price * 100);
+        $chance = match ($customer->sales_preference) {
+            SalesPreference::GREATLY => 100,
+            SalesPreference::PREFERS => max(self::MIN_SALE_CHANCE, min(self::MAX_SALE_CHANCE, self::SALE_CHANCE_PER_PERCENT * $percentOff)),
+            SalesPreference::MILDLY => self::MILD_SALE_CHANCE,
+            default => 0,
+        };
+
+        return random_int(1, 100) <= $chance ? $onSale : $candidates;
     }
 
     /**

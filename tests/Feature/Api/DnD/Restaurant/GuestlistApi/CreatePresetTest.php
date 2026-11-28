@@ -40,7 +40,8 @@ class CreatePresetTest extends AbstractApiFeatureTester implements PostOperation
             'tip_rate'        => 5,
             'tip_cap'         => 10,
             'budget'          => 15,
-            'prefer_prepared' => true,
+            'kitchen_preference' => 'always',
+            'sales_preference' => 'greatly',
             'auto_order'      => [['type' => 'drink', 'categories' => ['tea'], 'tags' => ['fruity'], 'budget' => 4]],
         ], $overwrites);
     }
@@ -63,7 +64,8 @@ class CreatePresetTest extends AbstractApiFeatureTester implements PostOperation
         $preset = GuestPreset::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals($this->restaurant->uuid, $preset->restaurant_uuid);
         $this->assertEquals(15, $preset->budget);
-        $this->assertTrue($preset->prefer_prepared);
+        $this->assertEquals('always', $preset->kitchen_preference);
+        $this->assertEquals('greatly', $preset->sales_preference);
         $this->assertEquals(['tea'], $preset->auto_order[0]['categories']);
         $this->assertEquals('Thirsty villager', $response->json('data.presets.0.name'));
     }
