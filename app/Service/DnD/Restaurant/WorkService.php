@@ -40,6 +40,7 @@ class WorkService
         private readonly SatisfactionService $satisfactionService,
         private readonly GuestlistService $guestlistService,
         private readonly ConsumptionService $consumptionService,
+        private readonly EquipmentService $equipmentService,
     ) {
     }
 
@@ -233,6 +234,65 @@ class WorkService
             }
 
             return $pieces;
+        });
+    }
+
+    /**
+     * Has a piece of equipment cleaned next, queuing its dirty pieces that aren't queued yet
+     * @param Restaurant $restaurant The restaurant
+     * @param Equipment $equipment The equipment
+     * @throws InvalidArgumentException Thrown when none of it is left to clean
+     */
+    public function prioritizeCleaning(Restaurant $restaurant, Equipment $equipment): void
+    {
+        DB::transaction(function () use ($restaurant, $equipment) {
+            $equipment = Equipment::where('uuid', $equipment->uuid)->lockForUpdate()->first();
+            $available = $this->getUnqueuedDirty($equipment);
+            if ($available > 0) {
+                $this->queueEquipment($restaurant, $equipment, $available);
+            }
+
+            $job = Work::where('station', WorkStation::CLEANING->value)->where('equipment_uuid', $equipment->uuid)
+                ->whereColumn('progress', '<', 'work')->orderBy('order')->orderBy('created_at')->first();
+            if ($job === null) {
+                throw new InvalidArgumentException(sprintf('No %s left to clean', $equipment->name));
+            }
+
+            $this->prioritize($job);
+        });
+    }
+
+    /**
+     * Queues the equipment with the fewest clean pieces left once cleaners have nothing queued, so they never stand idle
+     * while something is dirty
+     * @param Restaurant $restaurant The restaurant
+     * @param Collection<Employee>|null $employees The restaurant's employees, when already known
+     */
+    public function queueNextCleaning(Restaurant $restaurant, ?Collection $employees = null): void
+    {
+        $employees ??= Employee::where('restaurant_uuid', $restaurant->uuid)->get();
+        if ($this->workQueueService->getCleaners($employees) === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($restaurant) {
+            // Locked, so two requests at once can't both find the queue empty
+            Restaurant::where('uuid', $restaurant->uuid)->lockForUpdate()->first();
+            if ($this->workQueueService->getQueue($restaurant, WorkStation::CLEANING)->isNotEmpty()) {
+                return;
+            }
+
+            $dirty = Equipment::where('restaurant_uuid', $restaurant->uuid)->where('amount_dirty', '>', 0)->lockForUpdate()->get()
+                ->sortBy([fn (Equipment $a, Equipment $b) => $this->equipmentService->getCleanAmount($a) <=> $this->equipmentService->getCleanAmount($b),
+                    fn (Equipment $a, Equipment $b) => $a->name <=> $b->name]);
+
+            // Equipment that cleans in no time is cleaned straight away, after which the next is looked at
+            foreach ($dirty as $equipment) {
+                $this->queueEquipment($restaurant, $equipment, $equipment->amount_dirty);
+                if ($equipment->cleaning_time > 0) {
+                    return;
+                }
+            }
         });
     }
 
@@ -516,6 +576,8 @@ class WorkService
      */
     private function doCleaning(Restaurant $restaurant, Collection $employees, float $minutes, Carbon $start): void
     {
+        $this->queueNextCleaning($restaurant, $employees);
+
         $queue = $this->workQueueService->getQueue($restaurant, WorkStation::CLEANING);
         $schedule = $this->workQueueService->scheduleCleaning($restaurant, $queue, $this->workQueueService->getCleaners($employees), $start, $minutes);
 

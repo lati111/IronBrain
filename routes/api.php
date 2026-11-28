@@ -188,6 +188,9 @@ Route::prefix('/dnd/restaurant')
             Route::post('/equipment/{equipment_uuid}/clean', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'cleanEquipment'])
                 ->name('api.dnd.restaurant.service.equipment.clean')
                 ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/equipment/{equipment_uuid}/prioritize', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'prioritizeCleaning'])
+                ->name('api.dnd.restaurant.service.equipment.prioritize')
+                ->withoutMiddleware('dnd.restaurant.manager');
         });
 
         Route::prefix('/{restaurant_uuid}/floor')->group(function() {

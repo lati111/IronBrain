@@ -61,6 +61,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.service.meal.quality',
         'api.dnd.restaurant.service.equipment.clean',
         'api.dnd.restaurant.service.equipment.clean-all',
+        'api.dnd.restaurant.service.equipment.prioritize',
     ];
 
     /**

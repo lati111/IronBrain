@@ -256,6 +256,47 @@ class WorkTest extends AbstractFeatureTester
         $this->assertEquals(2, $cups->fresh()->amount_dirty);
     }
 
+    public function test_prioritizing_equipment_queues_and_cleans_it_next(): void
+    {
+        $cups = $this->createDirtyCups(2);
+        $plates = $this->createTestEquipment($this->restaurant, 1, 'Plate', false);
+        $this->ownEquipment($this->restaurant, $plates, 10);
+        $plates->amount_dirty = 2;
+        $plates->save();
+        $this->callService('equipment.clean', ['amount' => 2], ['equipment_uuid' => $cups->uuid])->assertOk();
+
+        $response = $this->callService('equipment.prioritize', [], ['equipment_uuid' => $plates->uuid])->assertOk();
+
+        $equipment = array_column($response->json('data.stations.cleaning.jobs'), 'equipment_uuid');
+        $this->assertEquals([$plates->uuid, $plates->uuid, $cups->uuid, $cups->uuid], $equipment);
+    }
+
+    public function test_cleaners_queue_the_equipment_with_the_fewest_clean_pieces(): void
+    {
+        $this->createTestEmployee($this->restaurant, WorkStation::CLEANING);
+        $cups = $this->createDirtyCups(2);
+        $plates = $this->createTestEquipment($this->restaurant, 1, 'Plate', false);
+        $this->ownEquipment($this->restaurant, $plates, 10);
+        $plates->amount_dirty = 9;
+        $plates->save();
+
+        $this->advance(1);
+
+        $this->assertTrue(Work::where('equipment_uuid', $plates->uuid)->exists());
+        $this->assertFalse(Work::where('equipment_uuid', $cups->uuid)->exists());
+    }
+
+    public function test_dirty_equipment_is_queued_without_the_clock_moving(): void
+    {
+        $enna = $this->createTestEmployee($this->restaurant, null, 'Enna');
+        $cups = $this->createDirtyCups(1);
+
+        $response = $this->callService('employee.assign', ['station' => WorkStation::CLEANING->value], ['employee_uuid' => $enna->uuid])->assertOk();
+
+        $equipment = array_column($response->json('data.stations.cleaning.jobs'), 'equipment_uuid');
+        $this->assertEquals([$cups->uuid], $equipment);
+    }
+
     public function test_a_waiter_job_can_be_prioritized(): void
     {
         $sam = $this->createTestEmployee($this->restaurant, null, 'Sam');
@@ -397,6 +438,6 @@ class WorkTest extends AbstractFeatureTester
 
         $this->assertNull($sam->fresh()->station);
         $this->assertFalse(Work::where('station', WorkStation::CLEANING->value)->where('restaurant_uuid', $this->restaurant->uuid)->exists());
-        $this->assertTrue(Work::where('meal_uuid', $meal->uuid)->exists());
+        $this->assertFalse(Work::where('meal_uuid', $meal->uuid)->exists());
     }
 }

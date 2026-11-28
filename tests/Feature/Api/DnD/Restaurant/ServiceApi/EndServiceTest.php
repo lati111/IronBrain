@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
+use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\GuestPreset;
@@ -11,6 +12,7 @@ use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServiceHistory;
 use App\Models\DnD\Restaurant\Table;
+use App\Models\DnD\Restaurant\Work;
 use App\Service\DnD\Restaurant\ShiftService;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\AbstractFeatureTester;
@@ -72,23 +74,31 @@ class EndServiceTest extends AbstractFeatureTester
         ], $response->json('data.items'));
     }
 
-    public function test_meals_done_cooking_stay_done_when_the_service_restarts_earlier(): void
+    public function test_ending_clears_the_meals_and_the_prep_queue(): void
     {
-        $this->callService('time', ['advance' => 60])->assertOk();
-        $now = $this->restaurant->fresh()->getNow();
-        $done = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_COOKING);
-        $done->cooking_ends_at = $now->copy()->subMinutes(15);
-        $done->save();
+        $planned = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
         $cooking = $this->createTestMeal($this->restaurant, $this->pie, Meal::STATUS_COOKING);
-        $cooking->cooking_ends_at = $now->copy()->addMinutes(60);
-        $cooking->save();
+        $job = new Work();
+        $job->restaurant_uuid = $this->restaurant->uuid;
+        $job->station = WorkStation::PREP;
+        $job->meal_uuid = $planned->uuid;
+        $job->work = 10;
+        $job->save();
 
         $this->callService('end')->assertOk();
-        app(ShiftService::class)->startService($this->restaurant->fresh(), '09:00');
 
-        $restarted = $this->restaurant->fresh()->getNow();
-        $this->assertEquals(Meal::STATUS_DONE, $done->fresh()->getStatusAt($restarted));
-        $this->assertEquals(Meal::STATUS_COOKING, $cooking->fresh()->getStatusAt($restarted));
+        $this->assertFalse(Meal::where('restaurant_uuid', $this->restaurant->uuid)->exists());
+        $this->assertFalse(Work::where('restaurant_uuid', $this->restaurant->uuid)->exists());
+    }
+
+    public function test_ending_sends_the_customers_away(): void
+    {
+        $customer = $this->createTestCustomer($this->restaurant, $this->table, 'Bilbo', 1);
+
+        $this->callService('end')->assertOk();
+
+        $this->assertNull($customer->fresh()->table_uuid);
+        $this->assertNull($customer->fresh()->seat);
     }
 
     public function test_ending_logs_the_service_and_adds_the_profit(): void
