@@ -1,17 +1,20 @@
 import {getData} from "../../../main";
 import {openModal, init as initModals, closeModal} from "../../../components/modal";
-import {postOnce, restoreSidebar, setField, setupDropTarget, showWhileDragging, submitForm, toggleSidebar} from "./shared";
+import {postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
+import {confirmGrouping, Guest, initGrouping, openGroupingModal, SeatedGuest} from "./grouping";
 import {initKitchen} from "./kitchen";
-import {cloneTemplate, pluralize} from "./kitchen/elements";
+import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
 import {describeOrder, openOrderDetails} from "./kitchen/order-details";
+import {getCustomerTone} from "./kitchen/order-status";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
 import {
-    canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, refreshServiceState,
+    canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
 } from "./kitchen/state";
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
 import {Order} from "./kitchen/types";
-import {isOrderModalOpen, openOrderModal, SeatedCustomer} from "./orders";
+import {openOrderModal, SeatedCustomer} from "./orders";
+import {describePhase} from "./phases";
 import "./shift";
 
 interface Room {
@@ -31,23 +34,55 @@ interface Customer {
     /** The real name, or for players the hidden name until it is revealed */
     name: string;
     revealed: boolean;
+    /** Whether they are a random guest from the guestlist, rather than a customer of the restaurant */
+    temporary: boolean;
     /** What players see until the name is revealed, only sent to whoever runs the restaurant */
     hidden_name?: string | null;
     description: string | null;
     /** Both null while the customer is not seated */
     table_uuid: string | null;
     seat: number | null;
+    /** The group they are in at their table, which has its own orders. Null while they are not seated */
+    group: number | null;
     /** Waiting at the entrance to be seated, since when in the restaurant's time */
     at_entrance: boolean;
     entered_at: string | null;
     /** Where a waiter is taking them from the entrance, while they are on their way there */
-    seating: {table_uuid: string, seat: number} | null;
+    seating: {table_uuid: string, seat: number, group: number | null} | null;
+    /** The guestlist group they arrived with, when it was more than one customer. Its party is seated together */
+    party_uuid: string | null;
+    /** What they plan for their visit, only sent to whoever runs the restaurant. Null when they aren't on one */
+    visit?: Visit | null;
+}
+
+/** What a customer plans to do during their visit, with times as H:i */
+interface Visit {
+    stage: 'eating' | 'ordering' | 'final' | 'bill';
+    /** When they plan to leave */
+    ends_at: string;
+    /** When they order again, once they stay on */
+    at: string | null;
+    /** The meal they are on, or the one they stay on for */
+    meal: 'main' | 'lunch' | 'extended';
+}
+
+/** A group of guests from the guestlist, which can be sent to the entrance */
+interface GuestGroup {
+    uuid: string;
+    phase: string;
+    guests: {uuid: string, name: string, quantity: number}[];
+    /** When the group arrives during service, once that is known */
+    arrives_at: string | null;
+    /** Whether the group already arrived today */
+    added: boolean;
 }
 
 interface Floor {
     rooms: Room[];
     tables: Table[];
     customers: Customer[];
+    /** The guestlist's groups, which only whoever runs the restaurant gets */
+    guest_groups?: GuestGroup[];
     /** How many changes the restaurant had seen, when fetched by itself rather than returned by a change */
     version?: number;
 }
@@ -60,9 +95,12 @@ interface DraggedCustomer {
 
 const CUSTOMER_MIME = 'application/x-restaurant-customer';
 
-/** The sidebar lists the customers, and what comes with the kitchen's state */
-type SidebarTab = 'customer' | KitchenTab;
-let activeTab: SidebarTab = 'customer';
+/** The drag type of a party waiting at the entrance, which is seated at a table in one go */
+const PARTY_MIME = 'application/x-restaurant-party';
+
+/** The sidebar lists the customers and the guestlist, and what comes with the kitchen's state */
+type SidebarTab = 'customer' | 'guestlist' | KitchenTab;
+let activeTab: SidebarTab = 'guestlist';
 
 let apiUrl = '';
 let floor: Floor = {rooms: [], tables: [], customers: []};
@@ -80,20 +118,23 @@ async function init(): Promise<void> {
     apiUrl = root.dataset.apiUrl!;
 
     initModals();
+    initGrouping();
     initSidebar();
+    setupMoneyInput(document.querySelector<HTMLInputElement>('#customer-create-form input[name="tip_cap"]')!);
     const kitchen = initKitchen(root.dataset.serviceUrl!);
 
     // Tables show their orders, and the sidebar the ingredients, which come with the kitchen's state
     onServiceState(() => {
         renderFloor();
         if (activeTab !== 'customer') renderSidebar();
-        offerTakenOrder();
+        offerOrder();
     });
 
-    // During service the floor and kitchen need the room, so the sidebar starts closed. Players only see conversions
-    restoreSidebar('dnd-restaurant-service-sidebar-collapsed', true);
+    // Whoever runs the service starts on the guestlist. Players only see conversions, with the sidebar closed to leave
+    // the floor and kitchen the room
+    restoreSidebar('dnd-restaurant-service-sidebar-collapsed', root.dataset.player === '1');
     if (root.dataset.player === '1') {
-        activeTab = 'conversion';
+        activeTab = 'queue';
     }
 
     setupDropTarget(document.querySelector('#service-entrance') as HTMLElement, CUSTOMER_MIME, (data) => {
@@ -155,13 +196,20 @@ function render(): void {
 }
 
 function renderSidebar(): void {
+    if (activeTab === 'guestlist') {
+        renderGuestlist();
+        return;
+    }
+
     if (activeTab !== 'customer') {
         renderKitchenTab(activeTab);
         return;
     }
 
     renderSidebarList(floor.customers, (customer) => customer.name, 'No customers yet', (row, customer) => {
-        setField(row, 'meta', customer.revealed || isPlayer() ? describeLocation(customer) : `${describeLocation(customer)} · Players see ${describeHiddenName(customer)}`);
+        const plan = describeVisit(customer);
+        const hidden = customer.revealed || isPlayer() ? null : `Players see ${describeHiddenName(customer)}`;
+        setField(row, 'meta', [describeLocation(customer), plan, hidden].filter((part) => part !== null).join(' · '));
         row.title = customer.description ?? '';
 
         // Whoever runs the restaurant reveals a customer's real name to the players, or hides it again
@@ -181,6 +229,37 @@ function renderSidebar(): void {
     });
 }
 
+/** Lists the guestlist's groups under the phase they arrive in, each of which can be sent to the entrance early. Groups that arrived are hidden */
+function renderGuestlist(): void {
+    const waiting = (floor.guest_groups ?? []).filter((group) => !group.added);
+    renderSidebarList(waiting, (group) => group.guests.map((guest) => guest.quantity > 1 ? `${guest.quantity}x ${guest.name}` : guest.name).join(', ') || 'Empty group', 'The guestlist is empty', (row, group) => {
+        const customers = group.guests.reduce((total, guest) => total + guest.quantity, 0);
+        setField(row, 'meta', `${group.arrives_at !== null ? `Arrives ${group.arrives_at}` : 'No arrival time yet'} · ${pluralize(customers, 'guest', 'guests')}${customers > 1 ? ', seated together' : ''}`);
+        row.dataset.phase = group.phase;
+
+        const strike = document.createElement('button');
+        strike.className = 'interactive px-2 text-xs';
+        strike.textContent = '×';
+        strike.title = 'Remove from the guestlist, so they do not arrive';
+        strike.addEventListener('click', () => strikeGuestGroup(group.uuid));
+
+        const addButton = getAddButton(row);
+        addButton.after(strike);
+        addButton.title = 'Send to the entrance now';
+        addButton.addEventListener('click', () => addGuestGroup(group.uuid));
+    });
+
+    // Each phase is listed under its own heading
+    const list = document.getElementById('inventory-list') as HTMLElement;
+    let phase: string | undefined;
+    for (const row of Array.from(list.querySelectorAll<HTMLElement>('[data-phase]'))) {
+        if (row.dataset.phase === phase) continue;
+
+        phase = row.dataset.phase;
+        row.before(createTextElement('li', 'guestlist-phase', describePhase(phase!)));
+    }
+}
+
 function switchTab(tab: SidebarTab): void {
     activeTab = tab;
     document.querySelectorAll<HTMLElement>('.inventory-tab[data-tab]').forEach((button) => {
@@ -197,7 +276,18 @@ function renderEntrance(): void {
     container.replaceChildren();
 
     const waiting = getEntrance();
-    container.append(...waiting.map(createCustomerChip));
+    const parties = new Set<string>();
+    for (const customer of waiting) {
+        if (customer.party_uuid === null) {
+            container.append(createCustomerChip(customer));
+            continue;
+        }
+
+        // A party is shown where its first customer waits
+        if (parties.has(customer.party_uuid)) continue;
+        parties.add(customer.party_uuid);
+        container.append(createPartyElement(customer.party_uuid, waiting.filter((member) => member.party_uuid === customer.party_uuid)));
+    }
 
     // An empty entrance is hidden, though it still shows while a customer is dragged so they can be put back there
     document.getElementById('service-entrance')!.classList.toggle('empty', waiting.length === 0);
@@ -261,6 +351,13 @@ function createTableElement(table: Table): HTMLElement {
         openTableMenu(table, element);
     });
 
+    // A party takes seats at the table together, wherever on the table it is dropped
+    setupDropTarget(element, PARTY_MIME, (uuid) => {
+        const members = floor.customers.filter((customer) => customer.party_uuid === uuid && customer.at_entrance && customer.seating === null);
+        if (!isOccupied(table)) return seatParty(uuid, table.uuid, {});
+        openGroupingModal(table.name, members.map(toGuest), getPresentGuests(table), (groups) => seatParty(uuid, table.uuid, groups));
+    }, () => mayWait(table.uuid));
+
     renderTableService(element, table);
     return element;
 }
@@ -271,41 +368,76 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
 
     const orderTable = {uuid: table.uuid, name: table.name};
     const waiter = getWaiter(table);
+    const groups = [...new Set(floor.customers.filter((customer) => customer.table_uuid === table.uuid).map((customer) => customer.group ?? 1))]
+        .sort((a, b) => a - b);
 
     toggleMenu(anchor, waiter !== null ? `${status} · ${waiter.name}` : `${status} · no waiter`, (option) => {
         // Orders are taken by the table's waiter, one at a time, and noted down once they have taken it: by the player
         // of the waiter, or by whoever runs the service. Players send their waiter to take one, and move their own
         // employees around
-        const taken = orders.find((order) => order.status === 'taken');
-        if (taken !== undefined && mayWait(table.uuid)) {
-            option('Note down order', () => openOrderModal(orderTable, getSeatedCustomers(table), taken));
+        // Each group at the table orders for itself, so its options say which group they are for
+        for (const group of groups) {
+            const forGroup = orders.filter((order) => order.group === group);
+            const suffix = groups.length > 1 ? ` (group ${group})` : '';
+            const taken = forGroup.find((order) => order.status === 'taken');
+            if (taken !== undefined && mayWait(table.uuid)) {
+                option(`Note down order${suffix}`, () => openOrderModal(orderTable, getSeatedCustomers(table, group), taken));
+            }
+            // A group that asked for the bill has it taken by the waiter, and accepts it once it is taken
+            const billed = forGroup.find((order) => order.bill_requested);
+            if (billed !== undefined && waiter !== null && mayWait(table.uuid)) {
+                if (billed.bill_taken) {
+                    option(`Accept bill${suffix}`, () => openOrderDetails(billed, orderTable, getSeatedCustomers(table, group)));
+                } else if (!isTakingBill(billed)) {
+                    option(`Take bill${suffix}`, () => postService(`/order/${billed.uuid}/take-bill`));
+                }
+            }
+            if (waiter === null || forGroup.some((order) => order.status === 'taking' || order.status === 'taken')) continue;
+
+            option(`Take order${suffix}`, () => startOrder(table, group));
+            // A group that has ordered before orders again on its latest order
+            const latest = forGroup[forGroup.length - 1];
+            if (latest !== undefined && mayWait(table.uuid)) {
+                option(`Order again${suffix}`, () => postService(`/order/${latest.uuid}/reorder`));
+            }
         }
-        if (waiter !== null) {
-            if (!orders.some((order) => order.status === 'taking' || order.status === 'taken')) {
-                option('Take order', () => startOrder(table));
-            }
-            if (canControl(waiter)) {
-                option(`Remove ${waiter.name}`, () => assignWaiter(table, null));
-            }
+        if (waiter !== null && canControl(waiter)) {
+            option(`Remove ${waiter.name}`, () => assignWaiter(table, null));
         }
 
         for (const order of orders) {
-            option(`Order of ${order.ordered_at} — ${describeOrder(order)}`,
-                () => openOrderDetails(order, orderTable, getSeatedCustomers(table)));
+            const suffix = groups.length > 1 ? ` (group ${order.group})` : '';
+            option(`Order of ${order.ordered_at}${suffix} — ${describeOrder(order)}`,
+                () => openOrderDetails(order, orderTable, getSeatedCustomers(table, order.group)));
         }
     });
 }
 
 //| Taking orders
 
-/** The taken orders whose modal was closed without noting them down, which aren't offered again until reloading */
+/** The taken orders whose modal was closed without noting them down, by uuid and round, which aren't offered again until reloading */
 const putOffOrders = new Set<string>();
-/** The taken order the order modal was opened for by itself, to tell when it was closed without being noted down */
+/** The key of the taken order the order modal was opened for by itself, to tell when it was closed without being noted down */
 let offeredOrder: string | null = null;
 
-/** Sends the table's waiter to take an order, after which what was ordered is noted down */
-async function startOrder(table: Table): Promise<void> {
-    await postService('/order', JSON.stringify({table_uuid: table.uuid}));
+/** Gets what puts a round of an order off, as a table that orders again has its order taken again */
+function getOrderKey(order: Order): string {
+    return `${order.uuid}:${order.round}`;
+}
+
+/** Sends the table's waiter to take the order of a group, after which what was ordered is noted down */
+async function startOrder(table: Table, group: number): Promise<void> {
+    await postService('/order', JSON.stringify({table_uuid: table.uuid, group}));
+}
+
+/** Whether a waiter is on their way to take the bill of an order */
+function isTakingBill(order: Order): boolean {
+    return getServiceState()?.waiting.some((job) => job.billing && job.order_uuid === order.uuid) ?? false;
+}
+
+/** Whether an order is waiting on its waiter's player, to be noted down once taken or to have its bill accepted once taken */
+function isOffered(order: Order): boolean {
+    return order.status === 'taken' || order.bill_taken;
 }
 
 /**
@@ -321,34 +453,42 @@ function isOfferedOrder(table: Table): boolean {
 }
 
 /**
- * Opens the order modal for an order the waiter is done taking, so what was ordered can be noted down. Closing it
- * puts that order off, after which it is still noted down from the table's menu. It is offered to the waiter's player
- * while they are online, and to whoever runs the service otherwise, and never on top of another modal
+ * Opens the order modal for an order the waiter is done taking, so what was ordered can be noted down, or the details
+ * of an order whose bill the waiter took, so it can be accepted. Closing it puts that order off, after which it is
+ * still done from the table's menu. It is offered to the waiter's player while they are online, and to whoever runs
+ * the service otherwise, and never on top of another modal
  */
-function offerTakenOrder(): void {
+function offerOrder(): void {
     const orders = getServiceState()?.orders ?? [];
-    if (offeredOrder !== null && !isOrderModalOpen()) {
-        if (orders.some((order) => order.uuid === offeredOrder && order.status === 'taken')) {
+    const open = document.querySelector('.modal:not(.hidden)') !== null;
+    if (offeredOrder !== null && !open) {
+        if (orders.some((order) => getOrderKey(order) === offeredOrder && isOffered(order))) {
             putOffOrders.add(offeredOrder);
         }
         offeredOrder = null;
     }
 
-    if (document.querySelector('.modal:not(.hidden)') !== null) return;
+    if (open) return;
 
-    const order = orders.find((candidate: Order) => candidate.status === 'taken' && !putOffOrders.has(candidate.uuid)
+    const order = orders.find((candidate: Order) => isOffered(candidate) && !putOffOrders.has(getOrderKey(candidate))
         && floor.tables.some((table) => table.uuid === candidate.table_uuid && isOfferedOrder(table)));
     const table = order !== undefined ? floor.tables.find((candidate) => candidate.uuid === order.table_uuid) : undefined;
     if (order === undefined || table === undefined) return;
 
-    offeredOrder = order.uuid;
-    openOrderModal({uuid: table.uuid, name: table.name}, getSeatedCustomers(table), order);
+    offeredOrder = getOrderKey(order);
+    const tableInfo = {uuid: table.uuid, name: table.name};
+    const customers = getSeatedCustomers(table, order.group);
+    if (order.bill_taken) {
+        openOrderDetails(order, tableInfo, customers);
+    } else {
+        openOrderModal(tableInfo, customers, order);
+    }
 }
 
-/** The customers seated at a table, in the order of their seats */
-function getSeatedCustomers(table: Table): SeatedCustomer[] {
+/** The customers of a group seated at a table, in the order of their seats */
+function getSeatedCustomers(table: Table, group: number): SeatedCustomer[] {
     return floor.customers
-        .filter((customer) => customer.table_uuid === table.uuid)
+        .filter((customer) => customer.table_uuid === table.uuid && (customer.group ?? 1) === group)
         .sort((a, b) => (a.seat ?? 0) - (b.seat ?? 0))
         .map((customer) => ({uuid: customer.uuid, name: customer.name}));
 }
@@ -373,7 +513,9 @@ function createSeatElement(table: Table, number: number, occupant: Customer | nu
     // Only free seats take customers, who players seat at the tables their employees wait
     setupDropTarget(seat, CUSTOMER_MIME, (data) => {
         const customer = JSON.parse(data) as DraggedCustomer;
-        seatCustomer(customer.uuid, table.uuid, number, false);
+        const dragged = getCustomer(customer.uuid);
+        if (dragged === null || dragged.table_uuid === table.uuid || !isOccupied(table)) return seatCustomer(customer.uuid, table.uuid, number, false);
+        openGroupingModal(table.name, [toGuest(dragged)], getPresentGuests(table), (groups) => seatCustomer(customer.uuid, table.uuid, number, false, groups[customer.uuid]));
     }, () => !seat.classList.contains('occupied') && !seat.classList.contains('reserved') && mayWait(table.uuid));
 
     return seat;
@@ -384,11 +526,22 @@ function createCustomerChip(customer: Customer): HTMLElement {
 
     setField(chip, 'name', customer.name);
     chip.title = customer.description ?? customer.name;
+    // A seated customer is ringed in the colour of the order they are a part of
+    const tone = customer.table_uuid !== null ? getCustomerTone(customer.uuid, customer.table_uuid, customer.group) : null;
+    if (tone !== null) chip.classList.add(`order-${tone}`);
+    chip.classList.toggle('temporary', customer.temporary);
+    // The group number sits on the top right of the chip
+    const badge = chip.querySelector('[data-group]') as HTMLElement;
+    badge.textContent = String(customer.group ?? '');
+    badge.classList.toggle('hidden', customer.group === null);
+
+    const plan = describeVisit(customer);
+    if (plan !== null) chip.title = `${chip.title}
+${plan}`;
 
     // Whoever runs the restaurant sees which customers the players don't know the name of yet
     if (!customer.revealed && !isPlayer()) {
         chip.classList.add('unrevealed');
-        chip.title = `${chip.title} (players see ${describeHiddenName(customer)})`;
     }
 
     // A customer a waiter is bringing over shows where they are going
@@ -414,6 +567,40 @@ function createCustomerChip(customer: Customer): HTMLElement {
     return chip;
 }
 
+/**
+ * Builds the box a party waits at the entrance in, which is dragged to a table to seat all of them
+ * @param uuid The uuid of the group the party arrived as
+ * @param members The customers of the party that are still waiting
+ * @return The box, with the chips of its customers
+ */
+function createPartyElement(uuid: string, members: Customer[]): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'service-party';
+    box.style.setProperty('--party-hue', String(getPartyHue(uuid)));
+    box.title = `Party of ${members.length}, drag to a table to seat them together`;
+    box.append(createTextElement('span', 'service-party-label', `Party of ${members.length}`), ...members.map(createCustomerChip));
+
+    // Players seat parties at the tables their employees wait, as they do customers
+    if (isPlayer() && !mayWaitAny()) return box;
+
+    box.draggable = true;
+    box.addEventListener('dragstart', (event) => {
+        // A customer of the party that is dragged by themselves is seated alone
+        if (event.target !== box) return;
+
+        event.dataTransfer!.setData(PARTY_MIME, uuid);
+        event.dataTransfer!.effectAllowed = 'move';
+    });
+    return box;
+}
+
+/** Gets the hue a party is marked with, which is the same for everyone of it */
+function getPartyHue(uuid: string): number {
+    let hash = 0;
+    for (const character of uuid) hash = (hash * 31 + character.charCodeAt(0)) % 360;
+    return hash;
+}
+
 //| Entrance
 
 /** Brings a customer to the entrance to wait there, or sends them off the floor */
@@ -429,17 +616,44 @@ async function moveToEntrance(uuid: string, atEntrance: boolean): Promise<void> 
     }
 }
 
+/** Sends a group from the guestlist to the entrance */
+async function addGuestGroup(uuid: string): Promise<void> {
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/add`);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Strikes a group from the guestlist, so its guests never arrive */
+async function strikeGuestGroup(uuid: string): Promise<void> {
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/strike`);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
 //| Seating
 
 /**
  * Seats a customer on a seat, or unseats them when no table is given
  * @param toEntrance Whether an unseated customer goes back to the entrance, rather than leaving the floor
  */
-async function seatCustomer(uuid: string, tableUuid: string | null, seat: number | null, toEntrance: boolean): Promise<void> {
+async function seatCustomer(uuid: string, tableUuid: string | null, seat: number | null, toEntrance: boolean, group: number | null = null): Promise<void> {
     const formData = new FormData();
     if (tableUuid !== null && seat !== null) {
         formData.append('table_uuid', tableUuid);
         formData.append('seat', String(seat));
+        if (group !== null) formData.append('group', String(group));
     } else if (toEntrance) {
         formData.append('to_entrance', '1');
     }
@@ -452,6 +666,56 @@ async function seatCustomer(uuid: string, tableUuid: string | null, seat: number
         setFloor(response.data.floor);
         // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
         await refreshServiceState();
+        if (tableUuid !== null) await advanceUntilSeated(tableUuid);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** The most minutes the clock is moved forward by itself while customers are being seated */
+const MAX_SEATING_MINUTES = 30;
+
+/**
+ * Moves the clock forward a minute at a time until everyone who was sent to a seat has sat down and the waiter has
+ * taken the order of their table, so the one running the service doesn't have to wait it out. It stops when someone is
+ * left at the entrance who hasn't been sent to a seat yet, as they may still want to seat them first
+ * @param tableUuid The table they were seated at, whose order is waited for even when they sat down straight away
+ */
+async function advanceUntilSeated(tableUuid: string): Promise<void> {
+    if (isPlayer()) return;
+
+    // The tables customers were sent to, whose orders are waited for once everyone is seated
+    const tables = new Set<string>([tableUuid]);
+    for (let minutes = 0; minutes < MAX_SEATING_MINUTES; minutes++) {
+        for (const customer of floor.customers) {
+            if (customer.seating !== null) tables.add(customer.seating.table_uuid);
+        }
+        if (floor.customers.some((customer) => customer.at_entrance && customer.seating === null)) return;
+
+        const seating = floor.customers.some((customer) => customer.seating !== null);
+        const taking = getServiceState()?.waiting.some((job) => tables.has(job.table_uuid) && job.order_uuid !== null && !job.billing && job.served_meal_uuid === null) ?? false;
+        if (!seating && !taking) return;
+
+        if (!await postParameters('/time', {advance: '1'}, false, true)) return;
+        setFloor((await getData(apiUrl)).data);
+    }
+}
+
+/** Seats a party waiting at the entrance on free seats of a table, all in one go */
+async function seatParty(uuid: string, tableUuid: string, groups: Record<string, number>): Promise<void> {
+    const formData = new FormData();
+    formData.append('table_uuid', tableUuid);
+    for (const [customer, group] of Object.entries(groups)) formData.append(`groups[${customer}]`, String(group));
+
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/seat`, formData);
+        if (!response?.ok) return;
+
+        response.announce();
+        setFloor(response.data.floor);
+        // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
+        await refreshServiceState();
+        await advanceUntilSeated(tableUuid);
     } catch {
         // The error has already been shown to the user
     }
@@ -498,8 +762,41 @@ function describeHiddenName(customer: Customer): string {
     return customer.hidden_name || 'Stranger';
 }
 
+/** Whether anyone is seated at a table, or on their way to it */
+function isOccupied(table: Table): boolean {
+    return floor.customers.some((customer) => customer.table_uuid === table.uuid || customer.seating?.table_uuid === table.uuid);
+}
+
+function toGuest(customer: Customer): Guest {
+    return {uuid: customer.uuid, name: customer.name};
+}
+
+/** The guests at a table with their groups, including those a waiter is still bringing over */
+function getPresentGuests(table: Table): SeatedGuest[] {
+    return floor.customers
+        .filter((customer) => customer.table_uuid === table.uuid || customer.seating?.table_uuid === table.uuid)
+        .map((customer) => ({...toGuest(customer), group: customer.group ?? customer.seating?.group ?? 1}));
+}
+
 function getCustomer(uuid: string): Customer | null {
     return floor.customers.find((customer) => customer.uuid === uuid) ?? null;
+}
+
+/** Describes how long a customer plans to stay, and whether they stay on to order again and when */
+function describeVisit(customer: Customer): string | null {
+    const visit = customer.visit;
+    if (!visit) return null;
+
+    switch (visit.stage) {
+        case 'eating':
+            return 'Waiting for meal';
+        case 'ordering':
+            return visit.meal === 'lunch' ? `Extended for lunch at ${visit.at} until ${visit.ends_at}` : `Re-orders at ${visit.at}, stays until ${visit.ends_at}`;
+        case 'bill':
+            return 'Waiting for the bill';
+        default:
+            return `Asks for the bill at ${visit.ends_at}, no extensions`;
+    }
 }
 
 function describeLocation(customer: Customer): string {
@@ -524,3 +821,4 @@ function describeLocation(customer: Customer): string {
 (<any>window).createCustomer          = createCustomer;
 (<any>window).openModal               = openModal;
 (<any>window).closeModal              = closeModal;
+(<any>window).confirmGrouping          = confirmGrouping;

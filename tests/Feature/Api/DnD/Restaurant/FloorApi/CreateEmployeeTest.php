@@ -87,5 +87,16 @@ class CreateEmployeeTest extends AbstractApiFeatureTester implements PostOperati
         $employee = Employee::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals(1.0, $employee->prep_speed);
         $this->assertEquals(1.0, $employee->cleaning_speed);
+        $this->assertEquals(0, $employee->prep_quality);
+    }
+
+    public function test_employee_is_created_with_a_prep_quality(): void
+    {
+        $response = $this->getHttpClient($this->getOperationUser())
+            ->post($this->getRoute(), $this->getPostParameters(['prep_quality' => 2]));
+
+        $response->assertCreated();
+        $this->assertEquals(2, Employee::where('uuid', $response->json('data.uuid'))->value('prep_quality'));
+        $this->assertEquals(2, $response->json('data.floor.employees.0.prep_quality'));
     }
 }

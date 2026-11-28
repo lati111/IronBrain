@@ -18,7 +18,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null icon The path of the employee's icon
  * @property float cleaning_speed How much faster than normal the employee cleans, so 2 cleans twice as fast
  * @property float prep_speed How much faster than normal the employee preps, so 2 preps twice as fast
+ * @property integer prep_quality How much true quality the employee adds to the meals they prep
  * @property integer cooking_quality How much quality the employee adds to the meals they cook over their whole cooking time
+ * @property integer hospitality How much quality the employee adds to the service
+ * @property integer waiting_capacity How many tables the employee can wait at once, as a waiter
  * @property integer capacity How many plates the employee carries to a table in one trip, as a waiter
  * @property string[]|null stations The codes of the work areas the employee works in, or null while idle or waiting
  * @property WorkStation|null station The first work area the employee works in, or null while idle. Setting it makes
@@ -34,12 +37,18 @@ class Employee extends RestaurantDataModel
     /** @var int How many plates a new employee carries in one trip */
     public const int DEFAULT_CAPACITY = 2;
 
+    /** @var int How many tables a new employee can wait at once */
+    public const int DEFAULT_WAITING_CAPACITY = 1;
+
     /** @inheritdoc */
     protected $casts = [
         'cleaning_speed' => 'float',
         'prep_speed'     => 'float',
+        'prep_quality'   => 'integer',
         'capacity'       => 'integer',
         'cooking_quality' => 'integer',
+        'hospitality'    => 'integer',
+        'waiting_capacity' => 'integer',
         'stations'       => 'array',
     ];
 

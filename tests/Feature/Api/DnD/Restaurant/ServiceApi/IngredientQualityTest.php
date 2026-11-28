@@ -13,8 +13,8 @@ use Tests\Feature\AbstractFeatureTester;
 use Tests\Traits\DnD\RestaurantTestHelper;
 
 /**
- * Covers the quality of ingredients, whose average over the ingredients a meal is made with is added to the quality
- * it is served at, and variants of ingredients that can be used instead of the one a recipe takes
+ * Covers the quality and difficulty of ingredients, which add up over the ingredients a meal is made with to its bonus
+ * quality and its difficulty, and variants of ingredients that can be used instead of the one a recipe takes
  */
 class IngredientQualityTest extends AbstractFeatureTester
 {
@@ -71,7 +71,7 @@ class IngredientQualityTest extends AbstractFeatureTester
 
     //| quality
 
-    public function test_meals_take_the_average_quality_of_each_ingredient_used(): void
+    public function test_meals_take_the_quality_of_each_ingredient_used(): void
     {
         // Each ingredient counts once, however much of it is used
         $this->addRecipeIngredient($this->recipe, $this->createStoredIngredient('Beef', 4), 3);
@@ -85,17 +85,26 @@ class IngredientQualityTest extends AbstractFeatureTester
 
         $this->plan(['choices' => ['Herb' => $herb->uuid]])->assertCreated();
 
-        $this->assertEquals(5, $this->latestMeal()->ingredient_quality);
+        $this->assertEquals(15, $this->latestMeal()->ingredient_quality);
     }
 
-    public function test_the_average_is_rounded(): void
+    public function test_meals_take_the_difficulty_of_each_ingredient_used(): void
     {
-        $this->addRecipeIngredient($this->recipe, $this->createStoredIngredient('Beef', 4), 1);
-        $this->addRecipeIngredient($this->recipe, $this->createStoredIngredient('Salt', 1), 1);
+        $beef = $this->createStoredIngredient('Beef', 4);
+        $beef->difficulty = 3;
+        $beef->save();
+        $salt = $this->createStoredIngredient('Salt', 1);
+        $salt->difficulty = 1;
+        $salt->save();
+        $this->addRecipeIngredient($this->recipe, $beef, 2);
+        $this->addRecipeIngredient($this->recipe, $salt, 1);
+        $this->recipe->difficulty = 5;
+        $this->recipe->save();
 
         $this->plan()->assertCreated();
 
-        $this->assertEquals(3, $this->latestMeal()->ingredient_quality);
+        $this->assertEquals(4, $this->latestMeal()->ingredient_difficulty);
+        $this->assertEquals(9, $this->latestMeal()->getDifficulty());
     }
 
     public function test_a_recipe_without_ingredients_adds_nothing(): void
@@ -118,7 +127,7 @@ class IngredientQualityTest extends AbstractFeatureTester
 
         $this->assertEquals(16, $meal->getServedQuality());
         $this->assertEquals(16, $described['quality']);
-        $this->assertEquals(4, $described['ingredient_quality']);
+        $this->assertEquals(4, $described['quality_stages']['ingredients']);
     }
 
     //| variants
@@ -181,19 +190,21 @@ class IngredientQualityTest extends AbstractFeatureTester
 
     //| managing
 
-    public function test_ingredients_are_created_and_edited_with_a_quality_and_parent(): void
+    public function test_ingredients_are_created_and_edited_with_a_quality_difficulty_and_parent(): void
     {
         $beef = $this->createStoredIngredient('Beef', 0, 0);
 
-        $response = $this->callApi('inventory.ingredient.create', ['name' => 'Wagyu', 'expires_in' => 3, 'size' => 1, 'quality' => 7, 'parent_uuid' => $beef->uuid]);
+        $response = $this->callApi('inventory.ingredient.create', ['name' => 'Wagyu', 'expires_in' => 3, 'size' => 1, 'quality' => 7, 'difficulty' => 3, 'parent_uuid' => $beef->uuid]);
         $response->assertCreated();
         $wagyu = Ingredient::find($response->json('data.uuid'));
         $this->assertEquals(7, $wagyu->quality);
+        $this->assertEquals(3, $wagyu->difficulty);
         $this->assertEquals($beef->uuid, $wagyu->parent_uuid);
 
-        $this->callApi('inventory.ingredient.edit', ['quality' => -2, 'parent_uuid' => null], ['ingredient_uuid' => $wagyu->uuid])->assertOk();
+        $this->callApi('inventory.ingredient.edit', ['quality' => -2, 'difficulty' => 1, 'parent_uuid' => null], ['ingredient_uuid' => $wagyu->uuid])->assertOk();
         $wagyu->refresh();
         $this->assertEquals(-2, $wagyu->quality);
+        $this->assertEquals(1, $wagyu->difficulty);
         $this->assertNull($wagyu->parent_uuid);
     }
 

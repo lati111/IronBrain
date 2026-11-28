@@ -1,6 +1,6 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {cloneTemplate, formatAmount, formatMinutes} from "./elements";
-import {getServiceState, post} from "./state";
+import {getServiceState, onMenuFirst, post} from "./state";
 import {KitchenIngredientOption, KitchenRecipe, KitchenRecipeEquipment} from "./types";
 
 /**
@@ -32,8 +32,8 @@ function openPlanMealModal(): void {
     const select = document.getElementById('meal-plan-recipe') as HTMLSelectElement;
     select.replaceChildren();
     // Variants are chosen once their base recipe is
-    for (const recipe of getRecipes().filter((candidate) => candidate.parent_uuid === null)) {
-        select.appendChild(new Option(describePlannedRecipe(recipe), recipe.uuid));
+    for (const recipe of onMenuFirst(getRecipes().filter((candidate) => candidate.parent_uuid === null))) {
+        select.appendChild(createRecipeOption(describePlannedRecipe(recipe), recipe));
     }
 
     if (getRecipes().length === 0) {
@@ -42,6 +42,13 @@ function openPlanMealModal(): void {
 
     renderMealPlanVariants();
     openModal('meal-plan-modal');
+}
+
+/** Creates an option for a recipe, greyed out when it is off the menu */
+function createRecipeOption(label: string, recipe: KitchenRecipe): HTMLOptionElement {
+    const option = new Option(label, recipe.uuid);
+    option.classList.toggle('off-menu', !recipe.on_menu);
+    return option;
 }
 
 /** Describes a recipe to plan with how long it takes, such as "Stew (prep 10m, cook 20m)" */
@@ -53,15 +60,15 @@ function describePlannedRecipe(recipe: KitchenRecipe, name: string = recipe.name
 function renderMealPlanVariants(): void {
     const baseUuid = (document.getElementById('meal-plan-recipe') as HTMLSelectElement).value;
     const base = findRecipe(baseUuid);
-    const variants = getRecipes().filter((candidate) => candidate.parent_uuid === baseUuid);
+    const variants = onMenuFirst(getRecipes().filter((candidate) => candidate.parent_uuid === baseUuid));
 
     const select = document.getElementById('meal-plan-variant') as HTMLSelectElement;
     select.replaceChildren();
     if (base !== undefined) {
-        select.appendChild(new Option(describePlannedRecipe(base, `${base.name} (base)`), base.uuid));
+        select.appendChild(createRecipeOption(describePlannedRecipe(base, `${base.name} (base)`), base));
     }
     for (const variant of variants) {
-        select.appendChild(new Option(describePlannedRecipe(variant), variant.uuid));
+        select.appendChild(createRecipeOption(describePlannedRecipe(variant), variant));
     }
     select.value = baseUuid;
     document.getElementById('meal-plan-variant-field')!.classList.toggle('hidden', variants.length === 0);

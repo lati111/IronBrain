@@ -5,12 +5,13 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\InventoryService;
 use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\PresenceService;
 use App\Service\DnD\Restaurant\ServiceStateService;
 use App\Service\DnD\Restaurant\ShiftService;
-use App\Service\DnD\Restaurant\WorkService;
+use App\Service\DnD\Restaurant\VisitService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,8 +33,9 @@ class ServiceApi extends AbstractServiceApi
         ServiceStateService $serviceStateService,
         private readonly OrderService $orderService,
         private readonly ShiftService $shiftService,
-        private readonly WorkService $workService,
+        private readonly VisitService $visitService,
         private readonly InventoryService $inventoryService,
+        private readonly GuestlistService $guestlistService,
     )
     {
         parent::__construct($serviceStateService);
@@ -89,9 +91,9 @@ class ServiceApi extends AbstractServiceApi
         }
 
         if ($request->filled('advance')) {
-            $this->workService->advanceTime($restaurant, (int) $request->get('advance'));
+            $this->visitService->advance($restaurant, (int) $request->get('advance'));
         } else {
-            $this->workService->setTime($restaurant, $request->get('time'));
+            $this->visitService->setTime($restaurant, $request->get('time'));
         }
 
         return $this->respond(Response::HTTP_OK, 'Time updated', $this->getState($restaurant));
@@ -235,7 +237,12 @@ class ServiceApi extends AbstractServiceApi
             return $this->respond(Response::HTTP_BAD_REQUEST, $exception->getMessage());
         }
 
-        $expired = $request->boolean('advance_day') ? $this->inventoryService->advanceDay($restaurant->fresh()) : [];
+        // The guestlist is for the day of the service, so it is only cleared once the next day starts
+        $expired = [];
+        if ($request->boolean('advance_day')) {
+            $this->guestlistService->clearGuestlist($restaurant->fresh());
+            $expired = $this->inventoryService->advanceDay($restaurant->fresh());
+        }
 
         return $this->respond(Response::HTTP_OK, 'Service ended', $summary + [
             'date' => $restaurant->fresh()->date->format('Y-m-d'),

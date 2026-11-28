@@ -34,11 +34,15 @@ export interface IngredientType {
     name: string;
     /** Recipes can take any ingredient of a category */
     category: string | null;
+    /** Every recipe using the ingredient gains these tags */
+    tags: string[];
     icon: string | null;
     size: number;
     expires_in: number;
-    /** Added to the quality of meals made with it, averaged over their ingredients */
+    /** Added to the bonus quality of meals made with it */
     quality: number;
+    /** Added to the difficulty of meals made with it */
+    difficulty: number;
     /** The ingredient this is a variant of, which it can be used instead of */
     parent_uuid: string | null;
     stored: number;
@@ -55,7 +59,10 @@ export interface EquipmentType {
     size: number;
     cleaning_time: number;
     multiplier: number;
-    /** What meals made with it gain in quality, flat, and as a multiplier that adds up with the other equipment used */
+    /**
+     * What meals made with it gain in bonus quality, and the share of the quality they have when they reach it that
+     * they gain as true quality, which adds up with the other equipment used
+     */
     quality_bonus: number;
     quality_multiplier: number;
     parent_uuid: string | null;
@@ -86,7 +93,7 @@ export const COOKER_CATEGORY = 'cooker';
 
 /** The recipe fields that are plain numbers, in the same order as the form */
 export const RECIPE_NUMBER_FIELDS = [
-    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in',
+    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in',
 ] as const;
 
 /** The lists of a recipe, which a variant adds to in the same shape */
@@ -110,17 +117,24 @@ export interface RecipeType extends RecipeLists {
     type: string;
     /** Other recipes can require any meal of a category */
     category: string | null;
+    /** What the recipe is about, such as vegetarian, which orders can be set to ask for */
+    tags: string[];
+    /** The recipe's own tags together with those of its ingredients */
+    all_tags: string[];
     description: string | null;
     price: number;
     portions: number;
     difficulty: number;
     prep_time: number;
     cooking_time: number;
+    consume_time: number;
     fresh_for: number;
     /** In hours */
     good_for: number;
     /** In days */
     expires_in: number;
+    /** Whether guests can order the recipe, which those who order from the menu only stay within */
+    on_menu: boolean;
 }
 
 /** The lists a variant can add to or take away from, as the server knows them */
@@ -193,6 +207,13 @@ export interface Inventory {
     equipment: EquipmentType[];
     conversions: ConversionType[];
     recipes: RecipeType[];
+    menu_presets: MenuPreset[];
+}
+
+/** A saved menu, which can be loaded to put its recipes on the menu */
+export interface MenuPreset {
+    uuid: string;
+    name: string;
 }
 
 /** The sidebar lists the storable item types, plus recipes and conversions */

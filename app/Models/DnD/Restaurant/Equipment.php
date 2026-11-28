@@ -17,8 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property float cleaning_time How long the equipment takes to clean, in minutes
  * @property float multiplier The multiplier this equipment applies
  * @property integer quality_bonus What meals made with this equipment gain in quality, flat
- * @property float quality_multiplier What this equipment adds to the multiplier on how well meals turn out. It adds up
- *                                    with the equipment used with it, so 0.1 and 0.2 make 30% more
+ * @property float quality_multiplier The share of the quality a meal has when it reaches this equipment that it gains as
+ *                                    true quality. It adds up with the equipment used with it, so 0.1 and 0.2 add 30%
  * @property float size How much storage capacity a single piece of the equipment takes up
  * @property bool requires_storage Whether this equipment must be placed in a storage space to be stored
  * @property integer amount_dirty How many pieces are dirty and need cleaning before they can be used, during service

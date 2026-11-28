@@ -24,6 +24,7 @@
                 <a href="{{route('dnd.restaurant.overview')}}" class="interactive">&larr; Restaurants</a>
                 @unless($isPlayer)
                     <a href="{{route('dnd.restaurant.manage', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-manage">Manage restaurant</a>
+                    <a href="{{route('dnd.restaurant.guestlist', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-guestlist">Guestlist</a>
                 @endunless
                 <a href="{{route('dnd.restaurant.finances', ['restaurant_uuid' => $restaurant->uuid])}}" class="interactive" dusk="restaurant-finances">Finances</a>
             </div>
@@ -76,6 +77,8 @@
                 <div class="inventory-sidebar-body flex flex-col gap-2 p-2">
                     <input id="inventory-search" type="search" class="underlined w-full" placeholder="Search..." oninput="renderSidebar()">
                     <ul id="inventory-list" class="inventory-list"></ul>
+                    {{--| Players choose what is on the menu as well |--}}
+                    <button id="inventory-menu" class="interactive text-sm" onclick="openMenuModal()" dusk="menu-open">Menu</button>
                     @unless($isPlayer)
                         <button id="inventory-create-type" class="interactive text-sm" onclick="openCreateTypeModal()">+ New Ingredient</button>
                     @endunless
@@ -128,6 +131,35 @@
             <button class="interactive px-2" data-action="remove" title="Remove">&minus;</button>
             <button class="interactive px-2" data-action="add" title="Add">+</button>
         </li>
+    </template>
+
+    {{--| The menu lists its recipes by type, then by category |--}}
+    <template id="menu-type-template">
+        <section class="menu-type">
+            <h4 data-field="name" class="menu-type-name"></h4>
+            <div data-field="groups"></div>
+        </section>
+    </template>
+
+    <template id="menu-group-template">
+        <div class="menu-group">
+            <label class="menu-group-name">
+                <input type="checkbox" data-field="toggle" class="w-4 h-4" title="Put the whole category on the menu or take it off">
+                <span data-field="name"></span>
+            </label>
+            <div data-field="recipes"></div>
+        </div>
+    </template>
+
+    <template id="menu-row-template">
+        <label class="menu-row">
+            <input type="checkbox" data-field="toggle" class="w-4 h-4">
+            <span data-field="name" class="truncate"></span>
+        </label>
+    </template>
+
+    <template id="menu-empty-template">
+        <p class="text-center text-gray-400 text-sm py-4">No recipes yet</p>
     </template>
 
     <template id="recipe-component-template">
@@ -223,15 +255,21 @@
                 <input type="text" name="category" class="underlined" maxlength="64" placeholder="Category..." list="ingredient-category-options" autocomplete="off"/>
                 <datalist id="ingredient-category-options"></datalist>
             </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Tags (optional, comma separated)">
+                <input type="text" name="tags" class="underlined" maxlength="255" placeholder="meat..." title="Every recipe using the ingredient gains these tags" dusk="ingredient-tags"/>
+            </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Expires in (days)">
                 <input type="number" name="expires_in" class="underlined" min="0" value="7" required/>
             </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Size">
                 <input type="number" name="size" class="underlined" min="0.01" step="0.01" value="1" required/>
             </x-form.input-wrapper>
-            {{-- Meals add the average quality of the ingredients they are made with --}}
+            {{-- Meals add up the quality of the ingredients they are made with as bonus quality, and their difficulty to the meal's --}}
             <x-form.input-wrapper label_text="Quality">
                 <input type="number" name="quality" class="underlined" min="-9999" max="9999" step="1" value="0" required/>
+            </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Difficulty">
+                <input type="number" name="difficulty" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the difficulty of meals made with it" required/>
             </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Variant of (optional)">
                 <select id="ingredient-parent-select" name="parent_uuid" class="underlined">
@@ -283,7 +321,7 @@
                     <input type="number" name="quality_bonus" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the quality of meals made with it"/>
                 </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Quality multiplier" cls="flex-1">
-                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="0" title="Added up with the other equipment used, so 0.1 and 0.2 make how well the meal turned out 30% more"/>
+                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="0" title="The share of the quality a meal has when it reaches this equipment that it gains as true quality, added up with the other equipment used, so 0.1 and 0.2 add 30%"/>
                 </x-form.input-wrapper>
             </div>
             <x-form.input-wrapper label_text="Storage">
@@ -333,8 +371,8 @@
 
             {{--| Details |--}}
             <div class="recipe-panel flex flex-col gap-3" data-recipe-panel="details">
-                {{-- A variant takes its type and category from its base recipe --}}
-                <div id="recipe-type-row" class="flex gap-3">
+                {{-- A variant takes its type, category and tags from its base recipe --}}
+                <div id="recipe-type-row" class="flex flex-wrap gap-3">
                     <x-form.input-wrapper label_text="Type" cls="flex-1">
                         <input type="text" name="type" class="underlined" maxlength="64" value="meal" list="recipe-type-options" autocomplete="off" required/>
                         <datalist id="recipe-type-options"></datalist>
@@ -342,6 +380,9 @@
                     <x-form.input-wrapper label_text="Category (optional)" cls="flex-1">
                         <input type="text" name="category" class="underlined" maxlength="64" placeholder="Category..." list="recipe-category-options" autocomplete="off"/>
                         <datalist id="recipe-category-options"></datalist>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Tags (optional, comma separated)" cls="w-full">
+                        <input type="text" name="tags" class="underlined" maxlength="255" placeholder="vegetarian, meat..." dusk="recipe-tags"/>
                     </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">
@@ -364,6 +405,9 @@
                     </x-form.input-wrapper>
                     <x-form.input-wrapper label_text="Cooking time (min)" cls="flex-1">
                         <input type="number" name="cooking_time" class="underlined" min="0" value="0" required/>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Eating time (min)" cls="flex-1">
+                        <input type="number" name="consume_time" class="underlined" min="0" value="10" title="How long a customer takes to eat a portion at normal speed" required/>
                     </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">
@@ -395,6 +439,26 @@
             <button id="recipe-modal-delete" class="interactive px-5 py-2.5 hidden" onclick="openDeleteTypeModal('recipe')">Delete</button>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('recipe-modal')">Cancel</button>
             <button id="recipe-modal-submit" class="interactive px-5 py-2.5" onclick="saveRecipe()">Create</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| The menu, with the presets it is saved to and loaded from |--}}
+    <x-modal id="menu-modal">
+        <h3 class="title py-1">Menu</h3>
+        <div class="flex flex-col gap-2 w-full">
+            <div class="flex items-center gap-2">
+                <select id="menu-preset-select" class="underlined flex-1" dusk="menu-preset-select"></select>
+                <button class="interactive px-2" onclick="loadMenuPreset()" dusk="menu-preset-load">Load</button>
+                <button class="interactive px-2" onclick="updateMenuPreset()" dusk="menu-preset-update">Update</button>
+            </div>
+            <div class="flex items-center gap-2">
+                <input id="menu-preset-name" type="text" class="underlined flex-1" maxlength="64" placeholder="Name of a new saved menu" dusk="menu-preset-name">
+                <button class="interactive px-2" onclick="saveMenuPreset()" dusk="menu-preset-save">Save</button>
+            </div>
+        </div>
+        <div id="menu-list" class="menu-list w-full"></div>
+        <x-slot:buttons>
+            <button class="interactive px-5 py-2.5" onclick="closeModal('menu-modal')">Close</button>
         </x-slot:buttons>
     </x-modal>
 

@@ -103,12 +103,17 @@ function describeUsage(piece: KitchenEquipment): string {
     return `${piece.clean} clean, ${piece.in_use} in use, ${piece.dirty} dirty`;
 }
 
-/** Opens the menu for a piece of equipment, where any number of its dirty pieces can be cleaned at once */
+/**
+ * Opens the menu for a piece of equipment, where any number of its dirty pieces can be cleaned at once, or all of them
+ * cleaned next
+ */
 function toggleEquipmentMenu(piece: KitchenEquipment, anchor: HTMLElement): void {
-    toggleMenu(anchor, `${piece.name}: ${describeUsage(piece)}`, (_option, options) => {
+    toggleMenu(anchor, `${piece.name}: ${describeUsage(piece)}`, (option, options) => {
+        if (piece.dirty > 0) option('Prioritize', () => post(`/equipment/${piece.uuid}/prioritize`));
+
         const available = getUnqueuedDirty(piece);
         if (available === 0) {
-            options.appendChild(createNote('Nothing to clean'));
+            if (piece.dirty === 0) options.appendChild(createNote('Nothing to clean'));
             return;
         }
 

@@ -7,6 +7,7 @@ use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\OwnedEquipment;
 use App\Models\DnD\Restaurant\PileIngredient;
+use App\Models\DnD\Restaurant\MenuPreset;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\RecipeByproduct;
 use App\Models\DnD\Restaurant\RecipeCategory;
@@ -86,6 +87,8 @@ class InventoryStateService
             'equipment' => $this->describeEquipment($restaurant, $storedEquipment),
             'conversions' => $this->describeConversions($restaurant),
             'recipes' => $this->describeRecipes($restaurant),
+            'menu_presets' => MenuPreset::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
+                ->map(fn (MenuPreset $preset) => ['uuid' => $preset->uuid, 'name' => $preset->name])->all(),
         ];
     }
 
@@ -120,10 +123,12 @@ class InventoryStateService
                 'uuid' => $ingredient->uuid,
                 'name' => $ingredient->name,
                 'category' => $ingredient->category,
+                'tags' => $ingredient->getTags(),
                 'icon' => $ingredient->icon !== null ? asset('img/' . $ingredient->icon) : null,
                 'size' => $ingredient->size,
                 'expires_in' => $ingredient->expires_in,
                 'quality' => $ingredient->quality,
+                'difficulty' => $ingredient->difficulty,
                 'parent_uuid' => $ingredient->parent_uuid,
                 'stored' => $stored[$ingredient->uuid] ?? 0,
             ])->values()->all();
@@ -187,7 +192,7 @@ class InventoryStateService
     private function describeRecipes(Restaurant $restaurant): array
     {
         return Recipe::where('restaurant_uuid', $restaurant->uuid)
-            ->with(['RecipeIngredients', 'RecipeCategories', 'RecipeMeals', 'RecipeEquipment', 'RecipeByproducts'])
+            ->with(['Ingredients', 'RecipeIngredients', 'RecipeCategories', 'RecipeMeals', 'RecipeEquipment', 'RecipeByproducts'])
             ->orderBy('name')
             ->get()
             ->map(fn (Recipe $recipe) => [
@@ -198,15 +203,20 @@ class InventoryStateService
                 'name' => $recipe->name,
                 'type' => $recipe->type,
                 'category' => $recipe->category,
+                'tags' => $recipe->getTags(),
+                // Its own tags together with those of its ingredients
+                'all_tags' => $recipe->getAllTags(),
                 'description' => $recipe->description,
                 'price' => $recipe->price,
                 'portions' => $recipe->portions,
                 'difficulty' => $recipe->difficulty,
                 'prep_time' => $recipe->prep_time,
                 'cooking_time' => $recipe->cooking_time,
+                'consume_time' => $recipe->consume_time,
                 'fresh_for' => $recipe->fresh_for,
                 'good_for' => $recipe->good_for,
                 'expires_in' => $recipe->expires_in,
+                'on_menu' => $recipe->on_menu,
                 'ingredients' => $recipe->RecipeIngredients
                     ->map(fn (RecipeIngredient $link) => ['uuid' => $link->ingredient_uuid, 'amount' => $link->amount])
                     ->values()->all(),

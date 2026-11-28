@@ -1,9 +1,10 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {formatMoney, formatSatisfaction, refreshMoneyInputs, setupMoneyInput} from "../shared";
 import {openOrderModal, OrderTable, SeatedCustomer} from "../orders";
+import {describeQualityStages, describeServiceStages, formatShare} from "./breakdown";
 import {createSpan, createTextElement, formatMinutes} from "./elements";
-import {getServiceState, isPlayer, post} from "./state";
-import {Order} from "./types";
+import {getServiceState, isPlayer, mayWait, post} from "./state";
+import {Bill, BillItem, Order} from "./types";
 
 /**
  * Looking after an order once it is placed: its portions being eaten, a tip or discount, and editing, finishing or
@@ -42,13 +43,18 @@ function renderOrderDetails(): void {
 
     document.getElementById('order-details-title')!.textContent = `${table.name}, ordered at ${order.ordered_at}`;
     const status = describeOrder(order);
-    document.getElementById('order-details-status')!.textContent = order.satisfaction !== null
-        ? `${status} · ${formatSatisfaction(order.satisfaction)}`
-        : status;
+    setOrderRating('order-details-status', order.satisfaction !== null ? `${status} ·` : status, order.satisfaction, describeSatisfaction(order));
 
     const list = document.getElementById('order-details-items') as HTMLElement;
     list.replaceChildren();
+    let round = 0;
     for (const item of order.items) {
+        // Each round of an order that was ordered again is listed under its own heading
+        if (order.round > 1 && item.round !== round) {
+            round = item.round;
+            list.appendChild(createTextElement('li', 'order-details-round text-xs uppercase text-gray-500', `Round ${round}`));
+        }
+
         const row = document.createElement('li');
         row.className = 'order-details-item';
         row.classList.toggle('served', item.served);
@@ -62,9 +68,11 @@ function renderOrderDetails(): void {
             actions.appendChild(consume);
         }
 
-        const name = item.served ? `✓ ${item.name}` : item.on_the_way ? `${item.name} (on its way)` : item.name;
-        const satisfaction = createSpan(item.satisfaction !== null ? formatSatisfaction(item.satisfaction) : '', 'order-satisfaction w-10 text-right');
-        satisfaction.title = 'Satisfaction';
+        const eating = item.served && !item.consumed && item.eaten > 0 ? ` (${Math.round(item.eaten * 100)}% eaten)` : '';
+        const name = item.served ? `✓ ${item.name}${eating}` : item.on_the_way ? `${item.name} (on its way)` : item.name;
+        const satisfaction = createSpan(item.meal_satisfaction !== null ? formatSatisfaction(item.meal_satisfaction) : '', 'order-satisfaction w-10 text-right');
+        satisfaction.title = 'How much the meal was liked, without the service';
+        row.title = describeQualityStages(item.quality_stages ?? {}).join('\n');
         row.append(
             createSpan(name, 'flex-1 truncate'),
             satisfaction,
@@ -80,6 +88,14 @@ function renderOrderDetails(): void {
 
     const uneaten = order.items.some((item) => item.served && !item.consumed);
     document.getElementById('order-consume')!.classList.toggle('hidden', !uneaten || isPlayer());
+    const settled = order.status === 'open' || order.status === 'fulfilled';
+    document.getElementById('order-reorder')!.classList.toggle('hidden', !settled || order.table_uuid === null || !mayWait(order.table_uuid));
+    document.getElementById('order-request-bill')!.classList.toggle('hidden', order.bill_requested || isPlayer());
+    document.getElementById('order-settle-bill')!.classList.toggle('hidden', !order.bill_taken || order.table_uuid === null || !mayWait(order.table_uuid));
+    // Players note down the orders of their tables once they are taken, but can't change them after
+    const taken = order.status === 'taken';
+    document.getElementById('order-edit')!.classList.toggle('hidden', isPlayer() && !taken);
+    document.getElementById('order-edit')!.textContent = taken ? 'Note down' : 'Edit';
 }
 
 /** Describes how far along an order is, with how long ago it was placed or fully served */
@@ -92,6 +108,9 @@ export function describeOrder(order: Order): string {
     }
 
     const served = order.items.filter((item) => item.served).length;
+    if (order.eaten) {
+        return 'Idle';
+    }
     if (order.status === 'fulfilled') {
         return `All ${order.items.length} served ${formatMinutes(order.fulfilled_minutes_ago ?? 0)} ago`;
     }
@@ -136,8 +155,114 @@ function consumeOrder(): void {
     orderAction('/consume');
 }
 
-function finishOrder(): void {
-    orderAction('/finish');
+/** Has the table order again, adding a round to the order for the waiter to take */
+async function reorder(): Promise<void> {
+    if (!await orderAction('/reorder')) return;
+
+    closeModal('order-details-modal');
+}
+
+/** Notes that the table asked for the bill, from when the wait until it is settled counts against the service */
+function requestBill(): void {
+    orderAction('/bill');
+}
+
+async function finishOrder(): Promise<void> {
+    await finish('/finish');
+}
+
+/** Accepts the bill the waiter took, which finishes the order and has its customers leave */
+async function settleBill(): Promise<void> {
+    await finish('/settle-bill');
+}
+
+/** Finishes the order through an endpoint, then shows its bill */
+async function finish(path: string): Promise<void> {
+    if (!await orderAction(path)) return;
+
+    const bill = getServiceState()?.bill;
+    if (bill !== undefined) openBill(bill);
+}
+
+/** Describes what the satisfaction of a table is made up of: the meals and what each step of the service added */
+function describeSatisfaction(order: Order): string {
+    return [
+        `Meals ${formatSatisfaction(order.meal_satisfaction)}`,
+        ...describeServiceStages(order.service_stages).map((line) => `  ${line}`),
+        `Service ${formatShare(order.service_satisfaction)} satisfaction`,
+    ].join('\n');
+}
+
+/** Shows a line about an order, followed by how satisfied the whole table is when it has been rated */
+function setOrderRating(id: string, text: string, satisfaction: number | null, breakdown?: string): void {
+    const element = document.getElementById(id) as HTMLElement;
+    element.textContent = text;
+    if (satisfaction === null) return;
+
+    const total = createSpan(formatSatisfaction(satisfaction), 'order-satisfaction-total');
+    if (breakdown !== undefined) total.title = breakdown;
+    element.append(' ', total);
+}
+
+//| Bill
+
+/** Shows the bill of a finished order: how satisfied the table was, what each stage added, and what was earned */
+function openBill(bill: Bill): void {
+    document.getElementById('order-bill-title')!.textContent = bill.table_name !== null ? `Bill for ${bill.table_name}` : 'Bill';
+    setOrderRating('order-bill-satisfaction', bill.satisfaction !== null ? 'Satisfaction' : 'Nothing was served', bill.satisfaction);
+
+    const items = document.getElementById('order-bill-items') as HTMLElement;
+    items.replaceChildren(...bill.items.map(createBillItem));
+
+    // Meal satisfaction is the quality divided by 5 and service satisfaction the service quality divided by 2, added
+    // together for each portion
+    const service = document.getElementById('order-bill-service') as HTMLElement;
+    service.replaceChildren(
+        ...describeServiceStages(bill.service_stages).map((line) => createTextElement('li', 'order-details-item', line)),
+        createBillRow(`Service quality ${formatShare(bill.service_quality)}`, `${formatShare(bill.service_satisfaction)} satisfaction`),
+    );
+
+    document.getElementById('order-bill-food')!.textContent = formatMoney(bill.food);
+    document.getElementById('order-bill-tip')!.textContent = bill.customer_tip !== bill.tip
+        ? `${formatMoney(bill.tip)} (${formatMoney(bill.customer_tip)} from the customers)`
+        : formatMoney(bill.tip);
+    document.getElementById('order-bill-total')!.textContent = formatMoney(bill.payable);
+    openModal('order-bill-modal');
+}
+
+/** A portion on the bill, with what it earned, how it was liked, and what each stage added to its quality */
+function createBillItem(item: BillItem): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'order-details-item flex-wrap';
+
+    const liked = item.meal_satisfaction !== null
+        ? `Q${item.quality} · ${formatSatisfaction(item.satisfaction)}`
+        : 'Not served';
+    const rating = createSpan(liked, 'order-satisfaction');
+    if (item.meal_satisfaction !== null) {
+        rating.title = `Q${item.quality} is the quality it was served at, which makes the meal worth ${item.meal_satisfaction} satisfaction. `
+            + 'The stars add the service to that';
+    }
+    row.append(
+        createSpan(item.name, 'flex-1 truncate'),
+        createSpan(item.customer_name ?? 'Table', 'text-gray-500'),
+        rating,
+        createSpan(formatMoney(item.price), 'min-w-16 text-right whitespace-nowrap'),
+    );
+
+    const stages = describeQualityStages(item.quality_stages ?? {});
+    if (stages.length > 0) {
+        row.appendChild(createSpan(stages.join(', '), 'w-full text-xs text-gray-500'));
+    }
+
+    return row;
+}
+
+function createBillRow(label: string, value: string): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'order-details-item font-semibold';
+    row.append(createSpan(label, 'flex-1'), createSpan(value, 'text-right'));
+    return row;
 }
 
 function openCancelOrderModal(): void {
@@ -164,25 +289,30 @@ async function cancelOrder(): Promise<void> {
  * @param path The path of the action, after the order's own path
  * @param formData The parameters of the action
  * @param announce Whether to show the result as a toast
+ * @returns Whether the action succeeded
  */
-async function orderAction(path: string, formData: FormData = new FormData(), announce: boolean = true): Promise<void> {
-    if (details === null) return;
+async function orderAction(path: string, formData: FormData = new FormData(), announce: boolean = true): Promise<boolean> {
+    if (details === null) return false;
 
-    if (!await post(`/order/${details.order.uuid}${path}`, formData, announce)) return;
+    if (!await post(`/order/${details.order.uuid}${path}`, formData, announce)) return false;
 
     const order = getServiceState()?.orders.find((candidate) => candidate.uuid === details?.order.uuid) ?? null;
     if (order === null) {
         details = null;
         closeModal('order-details-modal');
-        return;
+        return true;
     }
 
     details.order = order;
     renderOrderDetails();
+    return true;
 }
 
 (<any>window).editOrder            = editOrder;
 (<any>window).consumeOrder         = consumeOrder;
+(<any>window).requestBill          = requestBill;
+(<any>window).reorder              = reorder;
+(<any>window).settleBill           = settleBill;
 (<any>window).finishOrder          = finishOrder;
 (<any>window).openCancelOrderModal = openCancelOrderModal;
 (<any>window).keepOrder            = keepOrder;

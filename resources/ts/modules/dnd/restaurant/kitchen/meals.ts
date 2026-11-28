@@ -1,6 +1,7 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {BoostTarget, setField, setupDropTarget} from "../shared";
 import {getDraggedMeal, MEAL_MIME, setupBoostTarget, setupMealDrag} from "./drag";
+import {describeQualityStages} from "./breakdown";
 import {addAction, cloneTemplate, createProgressBar, describeJobTimer, formatMinutes} from "./elements";
 import {onRightClick, toggleMenu} from "./menu";
 import {openPrioritizeMenu} from "./prioritize";
@@ -31,7 +32,8 @@ export function createMealCard(meal: Meal): HTMLElement {
     const actions = card.querySelector('[data-actions]') as HTMLElement;
 
     setField(card, 'name', meal.name);
-    setField(card, 'quality', meal.quality !== null ? `Q${meal.quality}` : '');
+    setField(card, 'quality', meal.substandard ? 'Substandard' : meal.quality !== null ? `Q${meal.quality}` : '');
+    card.title = describeMealQuality(meal);
     setField(card, 'timer', describeTimer(meal));
     setField(card, 'needs', meal.missing_meals.map((missing) => `${missing.name} ×${missing.portions}`).join(', '));
     card.classList.toggle('spoiled', meal.spoiled);
@@ -102,6 +104,24 @@ function describeTimer(meal: Meal): string {
 
     // Equipment and boosts make it go faster or slower than normal
     return timer === '' ? `×${meal.speed}` : `${timer} ×${meal.speed}`;
+}
+
+/**
+ * Describes what each stage added to a meal's quality so far, shown when hovering over its card. Before the cook
+ * rolled for it, the difficulty is what its prep, cooking and roll have to reach
+ */
+function describeMealQuality(meal: Meal): string {
+    const {difficulty, ...stages} = meal.quality_stages;
+    const lines = describeQualityStages(meal.quality !== null ? meal.quality_stages : stages);
+    if (meal.quality === null) {
+        lines.push(`Has to reach a difficulty of ${meal.difficulty}`);
+    } else if (meal.substandard) {
+        lines.push(`Short of its difficulty of ${meal.difficulty}, so it can't be served`);
+    } else {
+        lines.unshift(`Quality ${meal.quality}`);
+    }
+
+    return lines.join('\n');
 }
 
 function describeBaseTimer(meal: Meal): string {

@@ -331,8 +331,8 @@ class BoostTest extends AbstractFeatureTester
         $this->advance(20);
 
         $response = $this->callService('api.dnd.restaurant.service.meal.quality', ['quality' => 10], ['meal_uuid' => $meal->uuid])->assertOk();
-        $this->assertEquals(['quality' => 13, 'quality_bonus' => 3],
-            array_intersect_key(collect($response->json('data.meals'))->firstWhere('uuid', $meal->uuid), ['quality' => 0, 'quality_bonus' => 0]));
+        $described = collect($response->json('data.meals'))->firstWhere('uuid', $meal->uuid);
+        $this->assertEquals([13, 3], [$described['quality'], $described['quality_stages']['boosts']]);
 
         $this->callService('api.dnd.restaurant.service.meal.plate', [], ['meal_uuid' => $meal->uuid])->assertOk();
         $this->assertEquals(13, ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->value('quality'));

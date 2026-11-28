@@ -17,7 +17,7 @@ interface Transaction {
 
 /** A day's finances: the profit of a service, broken down */
 interface ServiceTransaction extends Transaction {
-    /** Satisfaction is how satisfied the customers were with everything served, from 1 to 5 */
+    /** Satisfaction is how satisfied the customers were with everything served, from 1 up */
     service: {started_at: string, ended_at: string | null, profit: number, satisfaction: number | null};
     orders: FinanceOrder[];
     customers: {name: string, portions: number, profit: number, satisfaction: number | null}[];

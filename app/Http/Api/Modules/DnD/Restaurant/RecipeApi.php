@@ -24,9 +24,12 @@ class RecipeApi extends AbstractApi
 
     /**
      * @var string[] The whole number fields of a recipe of at least 0: its difficulty, and its durations. Prep time,
-     * cooking time and fresh for are in minutes, good for is in hours and expires in is in days
+     * cooking time, consume time and fresh for are in minutes, good for is in hours and expires in is in days
      */
-    private const array INTEGER_FIELDS = ['difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in'];
+    private const array INTEGER_FIELDS = ['difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
+
+    /** @var int How many minutes a recipe takes to eat when not specified */
+    private const int DEFAULT_CONSUME_TIME = 10;
 
     /** @var int How many portions a recipe produces when not specified */
     private const int DEFAULT_PORTIONS = 1;
@@ -58,10 +61,13 @@ class RecipeApi extends AbstractApi
             'name'        => 'required|string|max:64',
             'type'        => 'nullable|string|max:64',
             'category'    => 'nullable|string|max:64',
+            'tags'        => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'price'       => 'required|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
-        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'), $this->getComponentRules()));
+        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'), [
+            'consume_time' => 'nullable|integer|min:0',
+        ], $this->getComponentRules()));
 
         if ($validator->fails()) {
             return $this->respond(Response::HTTP_BAD_REQUEST, ErrorEnum::VALIDATION_FAIL, $validator->errors());
@@ -87,11 +93,12 @@ class RecipeApi extends AbstractApi
         $recipe->name            = $request->get('name');
         $recipe->type            = $this->normalizeText($request->get('type')) ?? self::DEFAULT_TYPE;
         $recipe->category        = $this->normalizeText($request->get('category'));
+        $recipe->tags            = $this->normalizeTags($request->get('tags'));
         $recipe->description     = $request->get('description');
         $recipe->price           = (float) $request->get('price');
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
         foreach (self::INTEGER_FIELDS as $field) {
-            $recipe->{$field} = (int) $request->get($field);
+            $recipe->{$field} = (int) $request->get($field, $field === 'consume_time' ? self::DEFAULT_CONSUME_TIME : null);
         }
 
         $this->saveRecipe($recipe, $components, $this->getCategories($request), $meals);
@@ -121,6 +128,7 @@ class RecipeApi extends AbstractApi
             'name'        => 'nullable|string|max:64',
             'type'        => 'nullable|string|max:64',
             'category'    => 'nullable|string|max:64',
+            'tags'        => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'price'       => 'nullable|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
@@ -153,6 +161,7 @@ class RecipeApi extends AbstractApi
         $recipe->name        = $request->get('name', $recipe->name);
         $recipe->type        = $request->has('type') ? $this->normalizeText($request->get('type')) ?? self::DEFAULT_TYPE : $recipe->type;
         $recipe->category    = $request->has('category') ? $this->normalizeText($request->get('category')) : $recipe->category;
+        $recipe->tags        = $request->has('tags') ? $this->normalizeTags($request->get('tags')) : $recipe->tags;
         $recipe->description = $request->has('description') ? $request->get('description') : $recipe->description;
         $recipe->price       = $request->has('price') ? (float) $request->get('price') : $recipe->price;
         $recipe->portions    = $request->has('portions') ? (int) $request->get('portions') : $recipe->portions;
@@ -301,6 +310,17 @@ class RecipeApi extends AbstractApi
     {
         $text = trim($text ?? '');
         return $text === '' ? null : $text;
+    }
+
+    /**
+     * Tidies up tags as entered, as lowercase tags separated by a comma
+     * @param string|null $tags The tags as entered
+     * @return string|null The tags, or null for none
+     */
+    private function normalizeTags(?string $tags): ?string
+    {
+        $tags = implode(',', Recipe::splitTags($tags));
+        return $tags === '' ? null : $tags;
     }
 
     /**

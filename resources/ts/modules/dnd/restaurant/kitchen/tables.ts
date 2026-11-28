@@ -1,9 +1,11 @@
 import {setField, setupDropTarget} from "../shared";
 import {OrderTable} from "../orders";
+import {describeServiceStages, formatShare} from "./breakdown";
 import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedPlate, PLATE_MIME} from "./drag";
-import {formatMinutes, pluralize} from "./elements";
+import {createSpan, formatMinutes} from "./elements";
 import {onRightClick} from "./menu";
 import {describeOrder} from "./order-details";
+import {getOrderStatus, getRoundOrders} from "./order-status";
 import {openPrioritizeMenu} from "./prioritize";
 import {createDraggableEmployeeIcon} from "./staff";
 import {canControl, getServiceState, isPlayer, mayWait, postParameters} from "./state";
@@ -18,7 +20,7 @@ import {Employee, Order} from "./types";
  */
 export function renderTableService(element: HTMLElement, table: OrderTable): void {
     const orders = getTableOrders(table);
-    renderOrderIndicator(element, orders);
+    renderOrders(element, orders);
     renderWaiter(element, table);
     renderWaiterJob(element, table);
 
@@ -93,43 +95,43 @@ export function getTableOrders(table: OrderTable): Order[] {
     return (getServiceState()?.orders ?? []).filter((order) => order.table_uuid === table.uuid);
 }
 
-/**
- * Shows how long ago the table ordered, or once everything is served, how long ago that was
- */
-function renderOrderIndicator(element: HTMLElement, orders: Order[]): void {
-    const indicator = element.querySelector('[data-field="order"]') as HTMLElement;
-    // Orders still being taken, or waiting to be noted down, wait as well
-    const waiting = orders.filter((order) => order.status === 'open' || order.status === 'taking' || order.status === 'taken');
-    const fulfilled = orders.filter((order) => order.status === 'fulfilled');
-
-    indicator.classList.toggle('waiting', waiting.length > 0);
-    indicator.classList.toggle('fulfilled', waiting.length === 0 && fulfilled.length > 0);
-
-    if (waiting.length > 0) {
-        // The longest waiting order is the one that matters most
-        indicator.textContent = `Ordered ${formatMinutes(Math.max(...waiting.map((order) => order.ordered_minutes_ago)))} ago`;
-        indicator.title = waiting.map(describeOrder).join('\n');
-    } else if (fulfilled.length > 0) {
-        indicator.textContent = `Served ${formatMinutes(Math.min(...fulfilled.map((order) => order.fulfilled_minutes_ago ?? 0)))} ago`;
-        indicator.title = fulfilled.map(describeOrder).join('\n');
-    } else {
-        indicator.textContent = '';
-        indicator.title = '';
-    }
-
-    renderOrderProgress(element, [...waiting, ...fulfilled]);
+/** Shows each round of the table's orders on a row of its own, with its status, how long ago and how far along it is */
+function renderOrders(element: HTMLElement, orders: Order[]): void {
+    const container = element.querySelector('[data-orders]') as HTMLElement;
+    const groups = [...new Set(orders.map((order) => order.group))].sort((a, b) => a - b);
+    // A group that orders again stops relaxing, so the rounds it ate are no longer shown
+    const shown = groups.flatMap((group) => {
+        const rounds = orders.filter((order) => order.group === group).flatMap(getRoundOrders);
+        return rounds.filter((round, index) => !round.eaten || index === rounds.length - 1);
+    });
+    container.replaceChildren(...shown.map(createOrderRow));
 }
 
-/** Fills the table's completion bar with how many of the portions ordered there have been served */
-function renderOrderProgress(element: HTMLElement, orders: Order[]): void {
-    const progress = element.querySelector('[data-order-progress]') as HTMLElement;
-    const items = orders.flatMap((order) => order.items);
-    const served = items.filter((item) => item.served).length;
+/** Creates the row of an order, led by its group: its coloured status and description, with a bar below that fills as the status goes on */
+function createOrderRow(order: Order): HTMLElement {
+    const job = (getServiceState()?.waiting ?? []).find((candidate) => candidate.order_uuid === order.uuid && !candidate.billing && candidate.served_meal_uuid === null);
+    const status = getOrderStatus(order, job?.progress ?? 0);
 
-    progress.classList.toggle('hidden', items.length === 0);
-    progress.classList.toggle('complete', items.length > 0 && served === items.length);
-    progress.title = `${served} of ${pluralize(items.length, 'portion', 'portions')} served`;
-    (progress.querySelector('[data-order-progress-fill]') as HTMLElement).style.width =
-        items.length === 0 ? '0%' : `${(served / items.length) * 100}%`;
-    setField(progress, 'order-progress', `${served}/${items.length}`);
+    const row = document.createElement('div');
+    row.className = `service-table-order order-${status.tone}`;
+    row.title = describeOrderService(order);
+
+    row.append(createSpan(`[${order.group}]`, 'service-table-order-group'));
+    row.append(createSpan(status.label, 'service-table-order-status'));
+    if (status.text !== null) row.append(createSpan(` · ${status.text}`, ''));
+    if (status.progress === null) return row;
+
+    const bar = document.createElement('div');
+    bar.className = `service-table-progress-bar order-bar-${status.barTone}`;
+    const fill = document.createElement('div');
+    fill.style.width = `${Math.round(status.progress * 100)}%`;
+    bar.appendChild(fill);
+    row.appendChild(bar);
+    return row;
+}
+
+/** Describes how far along an order is, with its service quality so far and what each step added to it */
+function describeOrderService(order: Order): string {
+    const stages = describeServiceStages(order.service_stages).map((line) => `  ${line}`);
+    return [describeOrder(order), `Service ${formatShare(order.service_quality)}`, ...stages].join('\n');
 }

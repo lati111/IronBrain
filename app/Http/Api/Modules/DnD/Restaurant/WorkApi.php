@@ -217,6 +217,32 @@ class WorkApi extends AbstractServiceApi
     }
 
     /**
+     * Has a piece of equipment cleaned next, queuing its dirty pieces that aren't queued yet
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $equipment_uuid The uuid of the equipment
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function prioritizeCleaning(string $restaurant_uuid, string $equipment_uuid): JsonResponse
+    {
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $denied = $this->denyPlayerUnlessWorking($restaurant, WorkStation::CLEANING);
+        if ($denied !== null) {
+            return $denied;
+        }
+
+        $equipment = $this->findInRestaurant(Equipment::class, $restaurant, $equipment_uuid);
+        if ($equipment === null) {
+            return $this->notFound('Equipment');
+        }
+
+        return $this->attempt($restaurant, 'Prioritized', fn () => $this->workService->prioritizeCleaning($restaurant, $equipment));
+    }
+
+    /**
      * Queues every dirty piece of equipment that isn't queued yet to be cleaned in the cleaning area
      * @param string $restaurant_uuid The uuid of the restaurant
      * @return JsonResponse The updated service state in JSON format

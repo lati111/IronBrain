@@ -1,7 +1,7 @@
 import {getData} from "../../../../main";
 import {postOnce} from "../shared";
 import {isMenuOpen} from "./menu";
-import {Employee, ServiceState, StaffArea} from "./types";
+import {Employee, KitchenRecipe, ServiceState, StaffArea} from "./types";
 
 /** The service state, which the kitchen, the floor and the sidebar are all shown from, and the requests changing it */
 
@@ -21,6 +21,11 @@ let dragging = false;
 
 export function getServiceState(): ServiceState | null {
     return state;
+}
+
+/** Puts the recipes on the menu before those off it, keeping the order within each */
+export function onMenuFirst(recipes: KitchenRecipe[]): KitchenRecipe[] {
+    return [...recipes].sort((a, b) => Number(b.on_menu) - Number(a.on_menu));
 }
 
 export function onServiceState(listener: (state: ServiceState) => void): void {
@@ -143,10 +148,10 @@ export async function refreshServiceState(): Promise<void> {
  * Posts to a service endpoint and shows the updated state it returns
  * @return Whether the request succeeded
  */
-export async function post(path: string, formData: FormData | string = new FormData(), announce: boolean = true): Promise<boolean> {
+export async function post(path: string, formData: FormData | string = new FormData(), announce: boolean = true, repeatable: boolean = false): Promise<boolean> {
     changeCount++;
     try {
-        const response = await postOnce(`${serviceUrl}${path}`, formData);
+        const response = await postOnce(`${serviceUrl}${path}`, formData, repeatable);
         if (!response?.ok) return false;
         if (announce) response.announce();
 
@@ -159,8 +164,8 @@ export async function post(path: string, formData: FormData | string = new FormD
 }
 
 /** Posts to a service endpoint with the given parameters, such as {area: 'prep'} */
-export async function postParameters(path: string, parameters: Record<string, string>, announce: boolean = true): Promise<boolean> {
+export async function postParameters(path: string, parameters: Record<string, string>, announce: boolean = true, repeatable: boolean = false): Promise<boolean> {
     const formData = new FormData();
     Object.entries(parameters).forEach(([key, value]) => formData.append(key, value));
-    return await post(path, formData, announce);
+    return await post(path, formData, announce, repeatable);
 }

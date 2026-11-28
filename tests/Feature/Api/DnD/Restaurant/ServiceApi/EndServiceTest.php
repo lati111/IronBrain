@@ -2,11 +2,17 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
+use App\Enum\DnD\Restaurant\WorkStation;
+use App\Models\DnD\Restaurant\Guest;
+use App\Models\DnD\Restaurant\GuestGroup;
+use App\Models\DnD\Restaurant\GuestPreset;
+use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServiceHistory;
 use App\Models\DnD\Restaurant\Table;
+use App\Models\DnD\Restaurant\Work;
 use App\Service\DnD\Restaurant\ShiftService;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\AbstractFeatureTester;
@@ -66,6 +72,33 @@ class EndServiceTest extends AbstractFeatureTester
             ['name' => 'Pie', 'amount' => 1, 'total' => 5],
             ['name' => 'Stew', 'amount' => 2, 'total' => 10],
         ], $response->json('data.items'));
+    }
+
+    public function test_ending_clears_the_meals_and_the_prep_queue(): void
+    {
+        $planned = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
+        $cooking = $this->createTestMeal($this->restaurant, $this->pie, Meal::STATUS_COOKING);
+        $job = new Work();
+        $job->restaurant_uuid = $this->restaurant->uuid;
+        $job->station = WorkStation::PREP;
+        $job->meal_uuid = $planned->uuid;
+        $job->work = 10;
+        $job->save();
+
+        $this->callService('end')->assertOk();
+
+        $this->assertFalse(Meal::where('restaurant_uuid', $this->restaurant->uuid)->exists());
+        $this->assertFalse(Work::where('restaurant_uuid', $this->restaurant->uuid)->exists());
+    }
+
+    public function test_ending_sends_the_customers_away(): void
+    {
+        $customer = $this->createTestCustomer($this->restaurant, $this->table, 'Bilbo', 1);
+
+        $this->callService('end')->assertOk();
+
+        $this->assertNull($customer->fresh()->table_uuid);
+        $this->assertNull($customer->fresh()->seat);
     }
 
     public function test_ending_logs_the_service_and_adds_the_profit(): void
@@ -186,5 +219,71 @@ class EndServiceTest extends AbstractFeatureTester
         $response->assertOk();
         $this->assertEquals('1492-03-01', $response->json('data.date'));
         $this->assertEquals([], $response->json('data.expired'));
+    }
+
+    public function test_ending_clears_the_guestlist_but_keeps_presets_when_the_day_advances(): void
+    {
+        $group = new GuestGroup();
+        $group->restaurant_uuid = $this->restaurant->uuid;
+        $group->date = $this->restaurant->date;
+        $group->save();
+        $guest = new Guest();
+        $guest->restaurant_uuid = $this->restaurant->uuid;
+        $guest->group_uuid = $group->uuid;
+        $guest->date = $this->restaurant->date;
+        $guest->customer_uuid = $this->createTestCustomer($this->restaurant, null, 'Bilbo Baggins')->uuid;
+        $guest->save();
+        $preset = new GuestPreset();
+        $preset->restaurant_uuid = $this->restaurant->uuid;
+        $preset->name = 'Thirsty villager';
+        $preset->save();
+
+        $this->callService('end', ['advance_day' => 1])->assertOk();
+
+        $this->assertEquals(0, GuestGroup::count());
+        $this->assertEquals(0, Guest::count());
+        $this->assertEquals(1, GuestPreset::count());
+    }
+
+    public function test_ending_keeps_the_guestlist_while_the_day_stays(): void
+    {
+        $group = new GuestGroup();
+        $group->restaurant_uuid = $this->restaurant->uuid;
+        $group->date = $this->restaurant->date;
+        $group->save();
+
+        $this->callService('end')->assertOk();
+
+        $this->assertEquals(1, GuestGroup::count());
+    }
+
+    public function test_ending_keeps_the_guestlists_of_later_days(): void
+    {
+        foreach (['1492-02-28', '1492-03-01', '1492-03-02'] as $date) {
+            $group = new GuestGroup();
+            $group->restaurant_uuid = $this->restaurant->uuid;
+            $group->date = $date;
+            $group->save();
+        }
+
+        $this->callService('end', ['advance_day' => 1])->assertOk();
+
+        $this->assertEquals(['1492-03-02'], GuestGroup::all()->map(fn (GuestGroup $group) => $group->date->format('Y-m-d'))->all());
+    }
+
+    public function test_ending_clears_the_guests_without_a_group_of_that_day_only(): void
+    {
+        $customer = $this->createTestCustomer($this->restaurant, null, 'Bilbo Baggins');
+        foreach (['1492-03-01', '1492-03-02'] as $date) {
+            $guest = new Guest();
+            $guest->restaurant_uuid = $this->restaurant->uuid;
+            $guest->date = $date;
+            $guest->customer_uuid = $customer->uuid;
+            $guest->save();
+        }
+
+        $this->callService('end', ['advance_day' => 1])->assertOk();
+
+        $this->assertEquals(['1492-03-02'], Guest::all()->map(fn (Guest $guest) => $guest->date->format('Y-m-d'))->all());
     }
 }

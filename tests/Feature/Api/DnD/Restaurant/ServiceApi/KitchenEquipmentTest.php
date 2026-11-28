@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
+use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -124,6 +125,8 @@ class KitchenEquipmentTest extends AbstractFeatureTester
         $bowl = $this->createOwnedEquipment('Bowl', 1);
         $this->addRecipeEquipment($this->recipe, $knife, 1);
         $this->addRecipeEquipment($this->recipe, $bowl, 1, EquipmentStage::PREP, true);
+        // Cleaners would clean the knife as soon as it is dirty
+        $this->callService('employee.assign', [], ['employee_uuid' => Employee::where('name', 'Dishwasher')->value('uuid')])->assertOk();
 
         $this->prep($this->plan());
 

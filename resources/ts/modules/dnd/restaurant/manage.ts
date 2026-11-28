@@ -1,6 +1,6 @@
 import {getData} from "../../../main";
 import {openModal, init as initModals, closeModal} from "../../../components/modal";
-import {restoreSidebar, submitForm, toggleSidebar} from "./shared";
+import {restoreSidebar, setupMoneyInput, submitForm, toggleSidebar} from "./shared";
 import {setFloor, state} from "./manage/floor";
 import {
     cancelDelete, confirmDelete, invitePlayer, openDeleteModal, removePlayer, saveBoost, saveCustomer, saveEmployee,
@@ -22,6 +22,7 @@ async function init(): Promise<void> {
     initModals();
     restoreSidebar();
     setupRoomArea();
+    document.querySelectorAll<HTMLInputElement>('input[data-money]').forEach(setupMoneyInput);
 
     const response = await getData(state.apiUrl);
     setFloor(response.data);

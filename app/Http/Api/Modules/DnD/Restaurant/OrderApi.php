@@ -8,8 +8,10 @@ use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
 use App\Models\DnD\Restaurant\Table;
+use App\Service\DnD\Restaurant\AutoOrderService;
 use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\ServiceStateService;
+use App\Service\DnD\Restaurant\VisitService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,8 +25,12 @@ class OrderApi extends AbstractServiceApi
 {
     use ResolvesRestaurant;
 
-    public function __construct(ServiceStateService $serviceStateService, private readonly OrderService $orderService)
-    {
+    public function __construct(
+        ServiceStateService $serviceStateService,
+        private readonly OrderService $orderService,
+        private readonly AutoOrderService $autoOrderService,
+        private readonly VisitService $visitService,
+    ) {
         parent::__construct($serviceStateService);
     }
 
@@ -42,9 +48,12 @@ class OrderApi extends AbstractServiceApi
     {
         $invalid = $this->validateRequest($request, [
             'table_uuid'            => 'required|string|max:255',
+            // The group of the table ordering, which is the first one there by default
+            'group'                 => 'nullable|integer|min:1',
             'items'                 => 'nullable|array|max:200',
             'items.*.recipe_uuid'   => 'required|string|max:255',
             'items.*.customer_uuid' => 'nullable|string|max:255',
+            'wait_offset'           => 'nullable|integer|min:0|max:1440',
         ]);
         if ($invalid !== null) {
             return $invalid;
@@ -72,7 +81,9 @@ class OrderApi extends AbstractServiceApi
         }
 
         $message = $items === [] ? 'Taking the order' : 'Order placed';
-        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items), Response::HTTP_CREATED);
+        $waitOffset = $request->get('wait_offset') !== null ? (int) $request->get('wait_offset') : null;
+        $group = $request->get('group') !== null ? (int) $request->get('group') : null;
+        return $this->attempt($restaurant, $message, fn () => $this->orderService->placeOrder($restaurant, $table, $items, $waitOffset, $group), Response::HTTP_CREATED);
     }
 
     /**
@@ -90,18 +101,68 @@ class OrderApi extends AbstractServiceApi
             'items.*.uuid'          => 'nullable|string|max:255',
             'items.*.recipe_uuid'   => 'required_without:items.*.uuid|nullable|string|max:255',
             'items.*.customer_uuid' => 'nullable|string|max:255',
+            'wait_offset'           => 'nullable|integer|min:0|max:1440',
         ]);
         if ($invalid !== null) {
             return $invalid;
         }
 
         return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) use ($request) {
+            $denied = $this->denyPlayerUnlessTaking($restaurant, $order);
+            if ($denied !== null) {
+                return $denied;
+            }
+
             $items = $this->resolveOrderItems($restaurant, $order, $request->get('items'));
             if ($items instanceof JsonResponse) {
                 return $items;
             }
 
-            return $this->attempt($restaurant, 'Order updated', fn () => $this->orderService->editOrder($restaurant, $order, $items));
+            $waitOffset = $request->get('wait_offset') !== null ? (int) $request->get('wait_offset') : null;
+            return $this->attempt($restaurant, 'Order updated', fn () => $this->orderService->editOrder($restaurant, $order, $items, $waitOffset));
+        });
+    }
+
+    /**
+     * Settles a part of a customer's auto-order that was left to the one taking the order: the recipe picked for it, or
+     * none when it can't be accepted, which takes it off the order
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function settleAutoOrder(Request $request, string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'customer_uuid' => 'required|string|max:255',
+            'index'         => 'required|integer|min:0',
+            'recipe_uuid'   => 'nullable|string|max:255',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) use ($request) {
+            $denied = $this->denyPlayerUnlessTaking($restaurant, $order);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            $customer = $this->findInRestaurant(Customer::class, $restaurant, $request->get('customer_uuid'));
+            if ($customer === null) {
+                return $this->notFound('Customer');
+            }
+
+            $recipe = null;
+            if ($request->get('recipe_uuid') !== null) {
+                $recipe = $this->findInRestaurant(Recipe::class, $restaurant, $request->get('recipe_uuid'));
+                if ($recipe === null) {
+                    return $this->notFound('Recipe');
+                }
+            }
+
+            $message = $recipe !== null ? $recipe->name . ' ordered' : 'Taken off the order';
+            return $this->attempt($restaurant, $message, fn () => $this->autoOrderService->resolveOption($order, $restaurant, $customer, (int) $request->get('index'), $recipe));
         });
     }
 
@@ -202,19 +263,93 @@ class OrderApi extends AbstractServiceApi
         });
     }
 
+    /**
+     * Has the table of an order order again, adding a round to the order that the waiter goes and takes. Players do
+     * so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function reorder(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            return $this->attempt($restaurant, 'Order placed again', fn () => $this->orderService->reorder($restaurant, $order));
+        });
+    }
+
     //| Finishing & cancelling
+
+    /**
+     * Has the table of an order ask for the bill, after which the wait until it is settled counts against the service
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function requestBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
+            $restaurant, 'Bill requested', fn () => $this->orderService->requestBill($restaurant, $order)
+        ));
+    }
+
+    /**
+     * Has the waiter of a table go and take the bill of an order the table asked for, with the time passing until
+     * they are done. Players do so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function takeBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            return $this->attempt($restaurant, 'Bill taken', function () use ($restaurant, $order) {
+                $this->orderService->takeBill($restaurant, $order);
+                $this->visitService->advanceUntilBilled($restaurant, $order);
+            });
+        });
+    }
+
+    /**
+     * Settles the bill the waiter took, which finishes the order and has the customers waiting for it leave. Players do
+     * so for the tables their employees wait
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
+     */
+    public function settleBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+            if ($denied !== null) {
+                return $denied;
+            }
+            if ($order->bill_taken_at === null) {
+                return $this->respond(Response::HTTP_BAD_REQUEST, 'The bill has not been taken yet');
+            }
+
+            return $this->finish($restaurant, $order);
+        });
+    }
 
     /**
      * Finishes an order, paying it into the shift total
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $order_uuid The uuid of the order
-     * @return JsonResponse The updated service state in JSON format
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
      */
     public function finishOrder(string $restaurant_uuid, string $order_uuid): JsonResponse
     {
-        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
-            $restaurant, 'Order finished', fn () => $this->orderService->finishOrder($restaurant, $order)
-        ));
+        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->finish($restaurant, $order));
     }
 
     /**
@@ -225,12 +360,50 @@ class OrderApi extends AbstractServiceApi
      */
     public function cancelOrder(string $restaurant_uuid, string $order_uuid): JsonResponse
     {
-        return $this->withOrder($restaurant_uuid, $order_uuid, fn (Restaurant $restaurant, Order $order) => $this->attempt(
-            $restaurant, 'Order cancelled', fn () => $this->orderService->cancelOrder($restaurant, $order)
-        ));
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            $denied = $this->denyPlayerUnlessTaking($restaurant, $order);
+            if ($denied !== null) {
+                return $denied;
+            }
+
+            return $this->attempt($restaurant, 'Order cancelled', fn () => $this->orderService->cancelOrder($restaurant, $order));
+        });
     }
 
     //| Helpers
+
+    /**
+     * Turns a player away from an order unless their waiter is still taking it, as placed orders are for managers
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @return JsonResponse|null An error response for a player who may not, or null to go ahead
+     */
+    private function denyPlayerUnlessTaking(Restaurant $restaurant, Order $order): ?JsonResponse
+    {
+        if (in_array($order->status, [Order::STATUS_TAKING, Order::STATUS_TAKEN], true)) {
+            return $this->denyPlayerUnlessWaiting($restaurant, $order->Table);
+        }
+
+        return $this->denyPlayerUnless($restaurant, fn () => false, 'Only a manager can change an order that has been placed');
+    }
+
+    /**
+     * Finishes an order, after which the customers waiting for its bill leave
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @return JsonResponse The updated service state, along with the bill of the order, in JSON format
+     */
+    private function finish(Restaurant $restaurant, Order $order): JsonResponse
+    {
+        return $this->attempt($restaurant, 'Order finished', function () use ($restaurant, $order) {
+            $now = $restaurant->getNow();
+            $tips = $this->orderService->finishOrder($restaurant, $order);
+            $bill = $this->orderService->describeBill($order->fresh(['Items.Customer', 'Table']), $tips, $now);
+            $this->visitService->leaveBilled($restaurant, $order);
+
+            return $this->respond(Response::HTTP_OK, 'Order finished', $this->getState($restaurant->fresh()) + ['bill' => $bill]);
+        });
+    }
 
     /**
      * Resolves the restaurant and one of its orders, then responds with what the action gives
@@ -260,7 +433,8 @@ class OrderApi extends AbstractServiceApi
      * @param Restaurant $restaurant The restaurant
      * @param Order|null $order The order the existing items belong to, or null when placing a new order
      * @param array $entries The items as sent
-     * @return array|JsonResponse The items, each with an item or a recipe and a customer, or an error when one isn't found
+     * @return array|JsonResponse The items, each with an item or a recipe and a customer, or an error when one isn't found or
+     * an auto-ordered item is given to another customer
      */
     private function resolveOrderItems(Restaurant $restaurant, ?Order $order, array $entries): array|JsonResponse
     {
@@ -278,6 +452,11 @@ class OrderApi extends AbstractServiceApi
                 $item = $order->Items()->where('uuid', $entry['uuid'])->first();
                 if ($item === null) {
                     return $this->notFound('Item');
+                }
+
+                // The portions an auto-order was placed with stay with the customer that ordered them
+                if ($order->status === Order::STATUS_TAKEN && $item->customer_uuid !== $customer?->uuid) {
+                    return $this->respond(Response::HTTP_BAD_REQUEST, 'Auto-ordered items stay with their customer');
                 }
 
                 $items[] = ['item' => $item, 'customer' => $customer];

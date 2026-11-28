@@ -54,6 +54,18 @@ class DndRestaurantController extends Controller
     }
 
     /**
+     * Shows the guestlist of a restaurant, where the groups of guests expected during the day are set up
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @return View Returns a View of the page
+     */
+    public function showGuestlist(string $restaurant_uuid): View
+    {
+        return $this->view('modules.dnd.restaurant.guestlist', [
+            'restaurant' => $this->getRestaurant($restaurant_uuid),
+        ]);
+    }
+
+    /**
      * Shows the finances of a restaurant: the log of money going in and out
      * @param string $restaurant_uuid The uuid of the restaurant
      * @return View Returns a View of the page

@@ -14,15 +14,18 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name of the recipe
  * @property string type What kind of recipe it is, such as a meal
  * @property string|null category The category of the recipe, which other recipes can require any meal of
+ * @property string|null tags The tags of the recipe, comma separated, such as vegetarian
  * @property string|null description The description of the recipe
  * @property float price The price the recipe sells for
  * @property integer portions How many portions making the recipe once produces
  * @property integer difficulty How difficult the recipe is to make
  * @property integer prep_time How long the recipe takes to prepare, in minutes
  * @property integer cooking_time How long the recipe takes to cook, in minutes
+ * @property integer consume_time How long a portion takes to eat at normal speed, in minutes
  * @property integer fresh_for How long the dish stays fresh, in minutes
  * @property integer good_for How long the dish stays good, in hours
  * @property integer expires_in After how long the dish expires, in days
+ * @property bool on_menu Whether the recipe is on the menu, which guests who order from the menu only stay within
  * @property array|null variant_changes For a variant, what it changes about its base recipe: the stats it adds as
  *                                      stats, the components it adds as add and those it takes away as remove, both
  *                                      per list of VARIANT_LISTS
@@ -35,7 +38,7 @@ class Recipe extends RestaurantDataModel
     protected $table = self::TABLE_NAME;
 
     /** @var string[] The stats a variant adds to its base recipe's */
-    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'fresh_for', 'good_for', 'expires_in'];
+    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
 
     /** @var string[] The lists a variant can add to or take away from its base recipe's */
     public const array VARIANT_LISTS = ['ingredients', 'equipment', 'byproducts', 'categories', 'meals'];
@@ -48,10 +51,42 @@ class Recipe extends RestaurantDataModel
         'difficulty'        => 'integer',
         'prep_time'         => 'integer',
         'cooking_time'      => 'integer',
+        'consume_time'      => 'integer',
         'fresh_for'         => 'integer',
         'good_for'          => 'integer',
         'expires_in'        => 'integer',
+        'on_menu'           => 'boolean',
     ];
+
+    /**
+     * Gets the tags of the recipe
+     * @return string[] The tags, lowercase
+     */
+    public function getTags(): array
+    {
+        return self::splitTags($this->tags);
+    }
+
+    /**
+     * Gets the tags of the recipe together with those of the ingredients it takes
+     * @return string[] The tags, lowercase and without duplicates
+     */
+    public function getAllTags(): array
+    {
+        $inherited = $this->Ingredients->flatMap(fn (Ingredient $ingredient) => $ingredient->getTags())->all();
+        return array_values(array_unique(array_merge($this->getTags(), $inherited)));
+    }
+
+    /**
+     * Splits comma separated tags
+     * @param string|null $tags The tags as typed
+     * @return string[] The tags, lowercase and without duplicates
+     */
+    public static function splitTags(?string $tags): array
+    {
+        $split = array_map(fn (string $tag) => mb_strtolower(trim($tag)), explode(',', $tags ?? ''));
+        return array_values(array_unique(array_filter($split, fn (string $tag) => $tag !== '')));
+    }
 
     /**
      * Describes what a variant changes about its base recipe: what it adds to each stat, the components it adds in

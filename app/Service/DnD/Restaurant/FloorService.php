@@ -18,6 +18,10 @@ use InvalidArgumentException;
 
 class FloorService
 {
+    public function __construct(private readonly GuestlistService $guestlistService)
+    {
+    }
+
     /**
      * Builds the floor state of a restaurant: its rooms, its tables along with the room each is placed in, and its
      * customers along with the table each is seated at, its employees, its players, and its boosts
@@ -31,7 +35,9 @@ class FloorService
         // Players only know customers by their hidden name until it is revealed, and don't know how they tip
         $user = Auth::user();
         $player = $user !== null && $restaurant->isPlayer($user);
-        $customers = Customer::where('restaurant_uuid', $restaurant->uuid)->get()
+        // Temporary customers are only known while they are at the restaurant
+        $customers = Customer::where('restaurant_uuid', $restaurant->uuid)
+            ->where(fn ($query) => $query->whereNull('guest_uuid')->orWhereNotNull('table_uuid')->orWhereNotNull('entered_at'))->get()
             ->sortBy(fn (Customer $customer) => strtolower($customer->getShownName()));
         $seating = Work::where('restaurant_uuid', $restaurant->uuid)->whereNotNull('customer_uuid')->get()->keyBy('customer_uuid');
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Player')->orderBy('name')->get();
@@ -55,15 +61,19 @@ class FloorService
                 'uuid' => $customer->uuid,
                 'name' => $customer->getShownName(),
                 'revealed' => $customer->revealed,
+                'temporary' => $customer->guest_uuid !== null,
                 'description' => $customer->description,
                 'table_uuid' => $customer->table_uuid,
                 'seat' => $customer->seat,
+                'group' => $customer->table_group,
                 // Waiting at the entrance to be seated, since when in the restaurant's time, which orders the entrance
                 'at_entrance' => $customer->table_uuid === null && $customer->entered_at !== null,
                 'entered_at' => $customer->table_uuid === null ? $customer->entered_at?->format('Y-m-d H:i:s') : null,
+                // The group of the guestlist they arrived with, whose party is seated together
+                'party_uuid' => $customer->guest_group_uuid,
                 // Where a waiter is taking them, while they are on their way there from the entrance
                 'seating' => isset($seating[$customer->uuid])
-                    ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat]
+                    ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat, 'group' => $seating[$customer->uuid]->group]
                     : null,
             ] + ($player ? [] : [
                 // What players see until the name is revealed, and how the customer tips
@@ -71,6 +81,8 @@ class FloorService
                 'tip_expectation' => $customer->tip_expectation,
                 'tip_rate' => $customer->tip_rate,
                 'tip_cap' => $customer->tip_cap,
+                'eating_speed' => $customer->eating_speed,
+                'visit' => $this->guestlistService->describeVisit($customer),
             ]))->values()->all(),
             'employees' => $employees->map(fn (Employee $employee) => [
                 'uuid' => $employee->uuid,
@@ -78,11 +90,16 @@ class FloorService
                 'icon' => $employee->icon !== null ? asset('img/' . $employee->icon) : null,
                 'cleaning_speed' => $employee->cleaning_speed,
                 'prep_speed' => $employee->prep_speed,
+                'prep_quality' => $employee->prep_quality,
                 'capacity' => $employee->capacity,
                 'cooking_quality' => $employee->cooking_quality,
+                'hospitality' => $employee->hospitality,
+                'waiting_capacity' => $employee->waiting_capacity,
                 'player_uuid' => $employee->player_uuid,
                 'player_name' => $employee->Player?->username,
             ])->values()->all(),
+            // The groups expected during the day, which only whoever runs the restaurant knows of
+            'guest_groups' => $player ? [] : $this->guestlistService->describeGroups($restaurant),
             // Boosts the restaurant can activate during service
             'boosts' => Boost::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
             ->map(fn (Boost $boost) => [
@@ -153,26 +170,61 @@ class FloorService
      * @param Customer $customer The customer to seat
      * @param Table|null $table The table to seat them at, or null to unseat them
      * @param int|null $seat The seat at the table, from 1 up to its capacity
+     * @param Carbon|null $toEntrance When unseating, when they arrive back at the entrance, or null when they leave
+     * @param Carbon|null $pickedUp When they stopped waiting at the entrance, as a waiter came to seat them, in the
+     *                              restaurant's time. The minutes until then count against the service of their table
+     * @param int|null $group The group of the table to seat them in. By default they stay in the group they are in at
+     *                        that table, or join the first group there
      * @throws InvalidArgumentException Thrown when the seat does not exist at the table or is already taken
      */
-    public function seatCustomer(Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null): void
+    public function seatCustomer(
+        Customer $customer, ?Table $table, ?int $seat, ?Carbon $toEntrance = null, ?Carbon $pickedUp = null, ?int $group = null,
+    ): void
     {
         if ($table === null) {
             $this->unseatCustomer($customer, $toEntrance);
             return;
         }
 
-        DB::transaction(function () use ($customer, $table, $seat) {
+        DB::transaction(function () use ($customer, $table, $seat, $pickedUp, $group) {
             $this->assertSeatFree($customer, $table, $seat);
+            $group ??= $customer->table_uuid === $table->uuid ? $customer->table_group : $this->getFirstGroup($table);
 
             // A customer seated straight away isn't on their way anymore, nor waiting at the entrance
             Work::where('customer_uuid', $customer->uuid)->delete();
 
+            if ($customer->entered_at !== null && $pickedUp !== null) {
+                $customer->entrance_wait = max(0, intdiv($pickedUp->getTimestamp() - $customer->entered_at->getTimestamp(), 60));
+            }
+
             $customer->table_uuid = $table->uuid;
             $customer->seat = $seat;
+            $customer->table_group = $group;
             $customer->entered_at = null;
             $customer->save();
         });
+    }
+
+    /**
+     * Gets the groups at a table, which are those of the customers seated there and of those on their way
+     * @param Table $table The table
+     * @return int[] The group numbers, from the lowest
+     */
+    public function getGroups(Table $table): array
+    {
+        return Customer::where('table_uuid', $table->uuid)->whereNotNull('table_group')->pluck('table_group')
+            ->merge(Work::where('table_uuid', $table->uuid)->whereNotNull('customer_uuid')->whereNotNull('group')->pluck('group'))
+            ->unique()->sort()->values()->all();
+    }
+
+    /**
+     * Gets the group a customer joins at a table when none is chosen: the first one there, or 1 at an empty table
+     * @param Table $table The table
+     * @return int The group number
+     */
+    public function getFirstGroup(Table $table): int
+    {
+        return $this->getGroups($table)[0] ?? 1;
     }
 
     /**
@@ -200,6 +252,21 @@ class FloorService
     }
 
     /**
+     * Gets the seats of a table that are free for customers to be seated on: nobody else sits there, nor is on their
+     * way there with a waiter
+     * @param Table $table The table
+     * @param string[] $customers The uuids of the customers that are to be seated, whose own reserved seats count as free
+     * @return int[] The free seats, from the lowest
+     */
+    public function getFreeSeats(Table $table, array $customers = []): array
+    {
+        $taken = Customer::where('table_uuid', $table->uuid)->whereNotIn('uuid', $customers)->pluck('seat')
+            ->merge(Work::where('table_uuid', $table->uuid)->whereNotNull('customer_uuid')->whereNotIn('customer_uuid', $customers)->pluck('seat'));
+
+        return array_values(array_diff(range(1, $table->capacity), $taken->all()));
+    }
+
+    /**
      * Unseats a customer, or calls off them being seated, either sending them back to the entrance or off the floor
      * @param Customer $customer The customer
      * @param Carbon|null $toEntrance When they arrive back at the entrance, in the restaurant's time, or null when
@@ -212,6 +279,7 @@ class FloorService
 
             $customer->table_uuid = null;
             $customer->seat = null;
+            $customer->table_group = null;
             $customer->entered_at = $toEntrance;
             $customer->save();
         });

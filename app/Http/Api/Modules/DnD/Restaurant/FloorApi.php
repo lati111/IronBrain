@@ -278,7 +278,7 @@ class FloorApi extends AbstractFloorApi
 
         // The foreign key only clears the table, so the seat is cleared along with it here
         DB::transaction(function () use ($table) {
-            Customer::where('table_uuid', $table->uuid)->update(['table_uuid' => null, 'seat' => null]);
+            Customer::where('table_uuid', $table->uuid)->update(['table_uuid' => null, 'seat' => null, 'table_group' => null]);
             $table->delete();
         });
 

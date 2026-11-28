@@ -1,8 +1,8 @@
 import {openModal, closeModal} from "../../../components/modal";
 import {formatMoney} from "./shared";
 import {createEmptyRow, createSpan, pluralize} from "./kitchen/elements";
-import {getServiceState, post} from "./kitchen/state";
-import {KitchenRecipe, Order} from "./kitchen/types";
+import {getServiceState, onMenuFirst, post} from "./kitchen/state";
+import {KitchenRecipe, Order, PendingOption} from "./kitchen/types";
 
 /**
  * Taking and editing orders at a table. Once placed, an order is looked after from its details, and paid into the
@@ -32,9 +32,14 @@ interface DraftItem {
     served: boolean;
 }
 
+/** How many minutes a table may wait for its food before the service suffers, unless set otherwise when ordering */
+const DEFAULT_WAIT_OFFSET = 10;
+
 let orderTable: OrderTable | null = null;
 let orderCustomers: SeatedCustomer[] = [];
 let draftItems: DraftItem[] = [];
+/** Whether the order in the modal is one of customers ordering by themselves, which is looked over rather than composed */
+let autoMode = false;
 /** The order being edited in the order modal, or null while taking a new one */
 let editingOrder: Order | null = null;
 
@@ -51,7 +56,7 @@ export function openOrderModal(table: OrderTable, customers: SeatedCustomer[], o
     orderTable = table;
     orderCustomers = customers;
     editingOrder = order;
-    draftItems = (order?.items ?? []).map((item) => ({
+    draftItems = (order?.items ?? []).filter((item) => item.round === order!.round).map((item) => ({
         uuid: item.uuid,
         recipeUuid: item.recipe_uuid,
         name: item.name,
@@ -63,11 +68,21 @@ export function openOrderModal(table: OrderTable, customers: SeatedCustomer[], o
 
     // A taken order is new as far as what was ordered goes, so it is placed rather than edited
     const editing = order !== null && order.status !== 'taken';
-    document.getElementById('order-modal-title')!.textContent = editing ? `Edit order for ${table.name}` : `Order for ${table.name}`;
+    // Customers who order by themselves have already picked, so the waiter only looks it over
+    autoMode = order !== null && order.status === 'taken' && (draftItems.length > 0 || order.pending.length > 0);
+    document.getElementById('order-modal-title')!.textContent = autoMode ? `Auto-orders for ${table.name}` : editing ? `Edit order for ${table.name}` : `Order for ${table.name}`;
+    // The order stays closed while there are auto-orders to settle, as that is what is looked at first
+    const closed = autoMode && getPendingOptions().length > 0;
+    document.getElementById('order-menu-section')!.classList.toggle('hidden', autoMode);
+    document.getElementById('order-items-section')!.classList.toggle('hidden', closed);
+    document.getElementById('order-menu-toggle')!.classList.toggle('hidden', !autoMode);
+    document.getElementById('order-menu-toggle')!.textContent = closed ? 'Show order' : 'Hide order';
     document.getElementById('order-place')!.textContent = editing ? 'Save order' : 'Place order';
     (document.getElementById('order-recipe-search') as HTMLInputElement).value = '';
+    (document.getElementById('order-wait-offset') as HTMLInputElement).value = String(order?.wait_offset ?? DEFAULT_WAIT_OFFSET);
 
     renderOrderRecipes();
+    renderPendingOptions();
     renderOrderItems();
     openModal('order-modal');
     // Ready to type, as most orders start with looking something up
@@ -95,8 +110,8 @@ function renderOrderRecipes(): void {
     // The menu is split by type, such as meals and drinks, alphabetically. Variants share their base recipe's type
     const types = [...new Set(all.map((recipe) => recipe.type))].sort((a, b) => a.localeCompare(b));
     for (const type of types) {
-        const section = all.filter((recipe) => recipe.parent_uuid === null && recipe.type === type);
-        const rows = section.flatMap((base) => renderOrderRecipeGroup(base, all.filter((recipe) => recipe.parent_uuid === base.uuid), matches, search));
+        const section = onMenuFirst(all.filter((recipe) => recipe.parent_uuid === null && recipe.type === type));
+        const rows = section.flatMap((base) => renderOrderRecipeGroup(base, onMenuFirst(all.filter((recipe) => recipe.parent_uuid === base.uuid)), matches, search));
         if (rows.length === 0) continue;
 
         const header = document.createElement('li');
@@ -133,6 +148,7 @@ function renderOrderRecipeGroup(base: KitchenRecipe, variants: KitchenRecipe[], 
     const header = document.createElement('li');
     header.className = 'order-recipe order-recipe-group';
     header.classList.toggle('expanded', expanded);
+    header.classList.toggle('off-menu', ![base, ...variants].some((recipe) => recipe.on_menu));
     header.append(
         createSpan(expanded ? '▾' : '▸', 'text-xs text-gray-500 w-3'),
         createSpan(base.name, 'flex-1 truncate'),
@@ -171,6 +187,7 @@ function createOrderRecipeRow(recipe: KitchenRecipe, label: string = recipe.name
     const row = document.createElement('li');
     row.className = 'order-recipe';
     row.dataset.orderable = '';
+    row.classList.toggle('off-menu', !recipe.on_menu);
     row.append(
         createSpan(label, 'flex-1 truncate'),
         createSpan(formatMoney(recipe.price), 'text-xs text-gray-500 whitespace-nowrap'),
@@ -216,6 +233,7 @@ function renderOrderItems(): void {
             customer.appendChild(new Option(seated.name, seated.uuid));
         }
         customer.value = item.customerUuid ?? '';
+        customer.disabled = autoMode && item.uuid !== null;
         customer.addEventListener('change', () => item.customerUuid = customer.value === '' ? null : customer.value);
 
         // What has been brought to the table stays on the order
@@ -239,28 +257,136 @@ function renderOrderItems(): void {
         list.appendChild(row);
     });
 
-    if (draftItems.length === 0) {
+    if (list.childElementCount === 0) {
         list.appendChild(createEmptyRow('No items yet', 'py-6'));
     }
 
     const total = draftItems.reduce((sum, item) => sum + item.price, 0);
     const portions = draftItems.length;
     document.getElementById('order-total')!.textContent = `${pluralize(portions, 'portion', 'portions')}, ${formatMoney(total)}`;
-    (document.getElementById('order-place') as HTMLButtonElement).disabled = portions === 0;
+    // The auto-orders are settled before the order is placed
+    (document.getElementById('order-place') as HTMLButtonElement).disabled = portions === 0 || getPendingOptions().length > 0;
+}
+
+//| Auto-orders
+
+/** Gets what the auto-orders of the table leave to be settled, as the service state has it */
+function getPendingOptions(): PendingOption[] {
+    if (editingOrder === null) return [];
+
+    return getServiceState()?.orders.find((order) => order.uuid === editingOrder!.uuid)?.pending ?? [];
+}
+
+/** Describes what a customer asks for: the recipe they set, or the criteria of the recipe they want recommended */
+function describeRequest(option: PendingOption): string {
+    if (!option.recommendation) return getServiceState()?.recipes.find((recipe) => recipe.uuid === option.recipe_uuid)?.name ?? 'a recipe';
+
+    const criteria = [
+        option.type,
+        ...option.categories,
+        ...option.forbidden_categories.map((category) => `no ${category}`),
+        ...option.tags.map((tag) => `#${tag}`),
+        ...option.forbidden_tags.map((tag) => `no #${tag}`),
+        ...option.ingredients.map((ingredient) => `with ${ingredient}`),
+        ...option.forbidden_ingredients.map((ingredient) => `without ${ingredient}`),
+    ].filter((part) => part !== null);
+    return `a recommendation, ${criteria.join(' ')}`;
+}
+
+/** Lists what the auto-orders of the table leave to be settled, hiding the list once nothing does */
+function renderPendingOptions(): void {
+    const pending = getPendingOptions();
+    document.getElementById('order-pending-section')!.classList.toggle('hidden', pending.length === 0);
+    document.getElementById('order-pending')!.replaceChildren(...pending.map(createPendingRow));
+}
+
+/**
+ * Creates the row of a part of an auto-order, where a recipe is picked for it or it is taken off. A recipe the customer
+ * asked for by name is ordered as it is while it can be made, and otherwise another can be picked, which costs the
+ * service a point of quality. Taking it off costs a point of satisfaction
+ */
+function createPendingRow(option: PendingOption): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'order-item';
+
+    // A recipe set by name has nothing to choose from unless variants or substitutes are accepted
+    const fixed = !option.recommendation && option.choices.length <= 1;
+    let pick: () => string;
+    let choice: HTMLElement;
+    const accept = document.createElement('button');
+    if (fixed) {
+        const recipe = option.choices[0];
+        choice = createSpan(recipe !== undefined ? formatMoney(recipe.price) : 'Unavailable', 'text-sm');
+        pick = () => recipe?.uuid ?? '';
+    } else {
+        const select = document.createElement('select');
+        select.className = 'underlined text-sm w-40';
+        if (option.recommendation) select.appendChild(new Option('Pick a recipe', ''));
+        for (const recipe of option.choices) {
+            const swapped = !option.recommendation && recipe.uuid !== option.recipe_uuid;
+            select.appendChild(new Option(`${recipe.name}${swapped ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
+        }
+        select.value = option.recipe_uuid ?? '';
+        select.addEventListener('change', () => accept.disabled = select.value === '');
+        choice = select;
+        pick = () => select.value;
+    }
+
+    accept.type = 'button';
+    accept.className = 'interactive px-2 text-sm';
+    accept.textContent = 'Order';
+    accept.disabled = pick() === '';
+    accept.addEventListener('click', () => settlePendingOption(option, pick()));
+
+    const refuse = document.createElement('button');
+    refuse.type = 'button';
+    refuse.className = 'cancel_interactive px-2 text-sm';
+    refuse.textContent = "Can't accept";
+    refuse.title = 'Takes it off the order, which costs a point of satisfaction';
+    refuse.addEventListener('click', () => settlePendingOption(option, null));
+
+    row.append(createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate'), choice, accept, refuse);
+    return row;
+}
+
+/** Orders the recipe picked for a part of an auto-order, or takes it off the order when none is given */
+async function settlePendingOption(option: PendingOption, recipeUuid: string | null): Promise<void> {
+    if (editingOrder === null) return;
+
+    const settled = await post(`/order/${editingOrder.uuid}/auto-order`, JSON.stringify({
+        customer_uuid: option.customer_uuid,
+        index: option.index,
+        recipe_uuid: recipeUuid,
+    }));
+    if (!settled) return;
+
+    // What was ordered for it is now on the order
+    const known = new Set(draftItems.map((item) => item.uuid));
+    const order = getServiceState()!.orders.find((candidate) => candidate.uuid === editingOrder!.uuid);
+    for (const item of order?.items ?? []) {
+        if (known.has(item.uuid) || item.round !== order!.round) continue;
+
+        draftItems.push({uuid: item.uuid, recipeUuid: item.recipe_uuid, name: item.name, price: item.price, customerUuid: item.customer_uuid, served: false});
+    }
+
+    renderPendingOptions();
+    renderOrderItems();
 }
 
 /** Places the order being taken, or saves the one being edited */
 async function placeOrder(): Promise<void> {
-    if (orderTable === null || draftItems.length === 0) return;
+    const offset = document.getElementById('order-wait-offset') as HTMLInputElement;
+    if (orderTable === null || draftItems.length === 0 || !offset.reportValidity()) return;
 
     // Sent as JSON, as the items are nested. Existing items are sent by their uuid, new ones by their recipe
     const items = draftItems.map((item) => item.uuid !== null
         ? {uuid: item.uuid, customer_uuid: item.customerUuid}
         : {recipe_uuid: item.recipeUuid, customer_uuid: item.customerUuid});
+    const wait_offset = Number(offset.value);
 
     const saved = editingOrder !== null
-        ? await post(`/order/${editingOrder.uuid}/edit`, JSON.stringify({items}))
-        : await post('/order', JSON.stringify({table_uuid: orderTable.uuid, items}));
+        ? await post(`/order/${editingOrder.uuid}/edit`, JSON.stringify({items, wait_offset}))
+        : await post('/order', JSON.stringify({table_uuid: orderTable.uuid, items, wait_offset}));
 
     if (saved) {
         editingOrder = null;
@@ -268,11 +394,24 @@ async function placeOrder(): Promise<void> {
     }
 }
 
-/** Whether the order modal is open, so a taken order isn't offered on top of it */
-export function isOrderModalOpen(): boolean {
-    return !document.getElementById('order-modal')!.classList.contains('hidden');
+/** Opens or closes the order of the auto-order modal, along with the menu to add what the customers didn't order by themselves */
+function toggleOrderMenu(): void {
+    const closed = document.getElementById('order-items-section')!.classList.toggle('hidden');
+    document.getElementById('order-menu-section')!.classList.toggle('hidden', closed);
+    document.getElementById('order-menu-toggle')!.textContent = closed ? 'Show order' : 'Hide order';
+}
+
+/** Cancels the modal. An order that is only being taken is called off with it, as it can't be left half taken */
+async function cancelOrderTaking(): Promise<void> {
+    const taken = editingOrder !== null && editingOrder.status === 'taken' ? editingOrder : null;
+    if (taken !== null && !await post(`/order/${taken.uuid}/cancel`)) return;
+
+    editingOrder = null;
+    closeModal('order-modal');
 }
 
 (<any>window).placeOrder           = placeOrder;
+(<any>window).cancelOrderTaking    = cancelOrderTaking;
+(<any>window).toggleOrderMenu      = toggleOrderMenu;
 (<any>window).renderOrderRecipes   = renderOrderRecipes;
 (<any>window).handleOrderSearchKey = handleOrderSearchKey;

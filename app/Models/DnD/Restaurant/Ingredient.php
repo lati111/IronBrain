@@ -12,10 +12,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null parent_uuid The uuid of the ingredient this is a variant of, which it can be used instead of
  * @property string name The display name of the ingredient
  * @property string|null category The category of the ingredient, which recipes can take any ingredient of
+ * @property string|null tags The tags of the ingredient, comma separated, which every recipe using it gains
  * @property string|null icon The path to the icon for the ingredient, if any
  * @property integer expires_in After how long the ingredient expires, in days, where 0 never expires
  * @property float size How much storage capacity a single unit of the ingredient takes up
- * @property integer quality How good the ingredient is, which meals made with it add on top of how well they turned out
+ * @property integer quality How good the ingredient is, which meals made with it gain as bonus quality
+ * @property integer difficulty How hard the ingredient is to work with, which adds to the difficulty of meals made with it
  */
 class Ingredient extends RestaurantDataModel
 {
@@ -29,7 +31,17 @@ class Ingredient extends RestaurantDataModel
         'expires_in' => 'integer',
         'size'       => 'float',
         'quality'    => 'integer',
+        'difficulty' => 'integer',
     ];
+
+    /**
+     * Gets the tags of the ingredient
+     * @return string[] The tags, lowercase
+     */
+    public function getTags(): array
+    {
+        return Recipe::splitTags($this->tags);
+    }
 
     /**
      * Whether the ingredient goes off at all, as one that expires in 0 days keeps forever

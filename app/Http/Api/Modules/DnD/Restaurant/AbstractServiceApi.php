@@ -7,6 +7,7 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\GuardsPlayers;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Service\DnD\Restaurant\PresenceService;
 use App\Service\DnD\Restaurant\ServiceStateService;
+use App\Service\DnD\Restaurant\WorkService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +35,8 @@ abstract class AbstractServiceApi extends AbstractApi
         $user = Auth::user();
         $presence = app(PresenceService::class);
         $presence->touch($restaurant, $user);
+        // Whatever just made equipment dirty, cleaners pick it up without waiting for the clock to move
+        app(WorkService::class)->queueNextCleaning($restaurant);
 
         return $this->serviceStateService->getState($restaurant)
             // Who is looking: players only control the employees assigned to them

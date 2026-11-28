@@ -1,0 +1,562 @@
+<?php
+
+namespace Tests\Feature\Api\DnD\Restaurant\GuestlistApi;
+
+use App\Enum\DnD\Restaurant\KitchenPreference;
+use App\Enum\DnD\Restaurant\MenuPreference;
+use App\Enum\DnD\Restaurant\SalesPreference;
+use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Ingredient;
+use App\Models\DnD\Restaurant\Meal;
+use App\Models\DnD\Restaurant\Order;
+use App\Models\DnD\Restaurant\OrderItem;
+use App\Models\DnD\Restaurant\Recipe;
+use App\Models\DnD\Restaurant\RecipeIngredient;
+use App\Models\DnD\Restaurant\Restaurant;
+use App\Models\DnD\Restaurant\Sale;
+use App\Models\DnD\Restaurant\ServiceHistory;
+use App\Models\DnD\Restaurant\Table;
+use App\Service\DnD\Restaurant\AutoOrderService;
+use App\Service\DnD\Restaurant\OrderService;
+use App\Service\DnD\Restaurant\SatisfactionService;
+use App\Service\DnD\Restaurant\WorkQueueService;
+use InvalidArgumentException;
+use Tests\Feature\AbstractFeatureTester;
+use Tests\Traits\DnD\RestaurantTestHelper;
+
+class AutoOrderTest extends AbstractFeatureTester
+{
+    use RestaurantTestHelper;
+
+    private Restaurant $restaurant;
+    private Table $table;
+    private AutoOrderService $service;
+    private Order $order;
+
+    public function setUp(): void
+    {
+        parent::setUp();
+        $this->restaurant = $this->createTestRestaurant($this->getAdminUser());
+        $this->table = $this->createTestTable($this->restaurant);
+        $this->service = app(AutoOrderService::class);
+    }
+
+    /** Creates a recipe with a price, type, category and tags */
+    private function createRecipe(string $name, float $price, string $type = 'dish', ?string $category = null, ?string $tags = null): Recipe
+    {
+        $recipe = $this->createTestRecipe($this->restaurant, $name);
+        $recipe->price = $price;
+        $recipe->type = $type;
+        $recipe->category = $category;
+        $recipe->tags = $tags;
+        $recipe->save();
+        return $recipe;
+    }
+
+    /** Seats a customer at the table with an auto-order and their own budget, who ignores the kitchen and sales by default */
+    private function seatCustomer(array $autoOrder, ?float $budget = null, string $kitchen = KitchenPreference::IGNORES, int $seat = 1, string $sales = SalesPreference::IGNORES): Customer
+    {
+        $customer = $this->createTestCustomer($this->restaurant, $this->table, 'Guest ' . $seat, $seat);
+        $customer->auto_order = $autoOrder;
+        $customer->budget = $budget;
+        $customer->kitchen_preference = $kitchen;
+        $customer->sales_preference = $sales;
+        $customer->save();
+        return $customer;
+    }
+
+    /** Takes the order of the table, returning what was placed and whether everyone ordered by themselves */
+    private function placeOrders(): array
+    {
+        $this->order = new Order();
+        $this->order->restaurant_uuid = $this->restaurant->uuid;
+        $this->order->table_uuid = $this->table->uuid;
+        $this->order->status = Order::STATUS_TAKING;
+        $this->order->ordered_at = $this->restaurant->getNow();
+        $this->order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
+        $this->order->save();
+
+        $complete = $this->service->placeOrders($this->order, $this->restaurant, $this->restaurant->getNow());
+        return [$this->order->Items()->get(), $complete];
+    }
+
+    public function test_set_recipe_is_left_to_the_order_taker(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+
+        [$items, $complete] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+        $this->assertFalse($complete);
+        $this->assertEquals($soup->uuid, $customer->fresh()->auto_order[0]['recipe_uuid']);
+    }
+
+    public function test_criteria_pick_a_matching_recipe(): void
+    {
+        $this->createRecipe('Water', 1, 'drink', 'water');
+        $this->createRecipe('Black tea', 3, 'drink', 'tea');
+        $fruity = $this->createRecipe('Berry tea', 3, 'drink', 'tea', 'fruity');
+        $this->seatCustomer([['type' => 'drink', 'categories' => ['coffee', 'tea'], 'tags' => ['fruity']]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($fruity->uuid, $items[0]->recipe_uuid);
+    }
+
+    public function test_forbidden_categories_leave_out_recipes_of_them(): void
+    {
+        $this->createRecipe('Water', 1, 'drink', 'water');
+        $tea = $this->createRecipe('Black tea', 3, 'drink', 'Tea');
+        $this->seatCustomer([['type' => 'drink', 'forbidden_categories' => ['water']]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEquals([$tea->uuid], $items->pluck('recipe_uuid')->all());
+    }
+
+    /** Makes a recipe take an ingredient with tags */
+    private function addIngredient(Recipe $recipe, string $name, ?string $tags = null): Ingredient
+    {
+        $ingredient = $this->createTestIngredient($this->restaurant, 1, $name);
+        $ingredient->tags = $tags;
+        $ingredient->save();
+
+        $link = new RecipeIngredient();
+        $link->recipe_uuid = $recipe->uuid;
+        $link->ingredient_uuid = $ingredient->uuid;
+        $link->amount = 1;
+        $link->save();
+        return $ingredient;
+    }
+
+    public function test_ingredient_tags_are_inherited_by_recipes(): void
+    {
+        $stew = $this->createRecipe('Stew', 5);
+        $this->addIngredient($stew, 'Beef', 'Meat');
+        $soup = $this->createRecipe('Vegetable soup', 5);
+        $this->addIngredient($soup, 'Beef broth', 'meat-based');
+        $this->seatCustomer([['tags' => ['meat']]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($stew->uuid, $items[0]->recipe_uuid);
+        $this->assertEquals(['meat'], $stew->fresh()->getAllTags());
+    }
+
+    public function test_forbidden_tags_leave_out_recipes_with_them(): void
+    {
+        $stew = $this->createRecipe('Stew', 5);
+        $this->addIngredient($stew, 'Beef', 'meat');
+        $this->createRecipe('Soup', 5, 'dish', null, 'spicy');
+        $salad = $this->createRecipe('Salad', 5);
+        $this->seatCustomer([['type' => 'dish', 'forbidden_tags' => ['meat', 'spicy']]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($salad->uuid, $items[0]->recipe_uuid);
+    }
+
+    public function test_ingredient_criteria_pick_recipes_with_and_without(): void
+    {
+        $stew = $this->createRecipe('Stew', 5);
+        $this->addIngredient($stew, 'Beef');
+        $salad = $this->createRecipe('Salad', 5);
+        $this->addIngredient($salad, 'Lettuce');
+        $this->seatCustomer([['ingredients' => ['beef']]], null, false, 1);
+        $this->seatCustomer([['forbidden_ingredients' => ['beef']]], null, false, 2);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEquals([$stew->uuid, $salad->uuid], $items->pluck('recipe_uuid')->all());
+    }
+
+    public function test_option_budget_skips_what_is_too_expensive(): void
+    {
+        $this->createRecipe('Fine wine', 20, 'drink');
+        $beer = $this->createRecipe('Beer', 4, 'drink');
+        $this->seatCustomer([['type' => 'drink', 'budget' => 5]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($beer->uuid, $items[0]->recipe_uuid);
+    }
+
+    public function test_option_nothing_fits_is_left_to_the_order_taker(): void
+    {
+        $this->createRecipe('Fine wine', 20, 'drink');
+        $customer = $this->seatCustomer([['type' => 'drink', 'budget' => 5]]);
+
+        [$items, $complete] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+        $this->assertFalse($complete);
+        $this->assertTrue($customer->fresh()->auto_order[0]['recommendation']);
+    }
+
+    public function test_order_with_an_auto_order_stays_taken_for_the_waiter(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']]);
+        $order = new Order();
+        $order->restaurant_uuid = $this->restaurant->uuid;
+        $order->table_uuid = $this->table->uuid;
+        $order->status = Order::STATUS_TAKING;
+        $order->ordered_at = $this->restaurant->getNow();
+        $order->save();
+
+        app(WorkQueueService::class)->finishTakingOrder($order, $this->restaurant->getNow());
+
+        $this->assertEquals(Order::STATUS_TAKEN, $order->fresh()->status);
+        $this->assertEquals(1, $order->Items()->count());
+    }
+
+    public function test_option_without_a_chance_is_always_wanted(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish'], ['type' => 'dish', 'chance' => 100]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(2, $items);
+    }
+
+    public function test_option_that_is_not_rolled_is_not_ordered(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['type' => 'dish', 'chance' => 0], ['recipe_uuid' => $soup->uuid, 'chance' => 0], ['type' => 'dish']]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertNull($customer->fresh()->auto_order);
+    }
+
+    public function test_price_settles_anywhere_between_the_cheapest_and_most_expensive(): void
+    {
+        $recipes = [$this->createRecipe('Water', 1, 'drink'), $this->createRecipe('Beer', 5, 'drink'), $this->createRecipe('Fine wine', 10, 'drink')];
+        $this->createRecipe('Dragon blood', 50, 'drink');
+        $this->seatCustomer(array_fill(0, 40, ['type' => 'drink', 'budget' => 12]));
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEqualsCanonicalizing(array_column($recipes, 'uuid'), $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_later_options_are_kept_affordable(): void
+    {
+        $this->createRecipe('Steak', 9, 'dish');
+        $stew = $this->createRecipe('Stew', 6, 'dish');
+        $water = $this->createRecipe('Water', 3, 'drink');
+        $this->seatCustomer([['type' => 'dish'], ['type' => 'drink']], 10);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEqualsCanonicalizing([$stew->uuid, $water->uuid], $items->pluck('recipe_uuid')->all());
+    }
+
+    public function test_total_budget_is_shared_between_options(): void
+    {
+        $this->createRecipe('Soup', 6);
+        $this->seatCustomer([['type' => 'dish'], ['type' => 'dish']], 10);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+    }
+
+    public function test_customers_who_always_want_the_kitchen_only_pick_what_is_in_it(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $stew = $this->createRecipe('Stew', 5);
+        $this->createTestMeal($this->restaurant, $stew, Meal::STATUS_COOKING);
+        // Everyone has the same pick, so a few guests make sure it isn't down to chance
+        for ($seat = 1; $seat <= 6; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::ALWAYS, $seat);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(6, $items);
+        $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_customers_who_always_want_the_kitchen_leave_the_rest_to_the_order_taker(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::ALWAYS);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+        $this->assertTrue($customer->fresh()->auto_order[0]['recommendation']);
+    }
+
+    public function test_customers_who_prefer_the_kitchen_expect_to_wait_longer_for_what_is_not_in_it(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::PREFERS);
+
+        $this->placeOrders();
+
+        $this->assertEquals(AutoOrderService::COOKING_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    public function test_customers_who_prefer_the_kitchen_do_not_wait_longer_for_what_is_in_it(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $this->createTestMeal($this->restaurant, $soup, Meal::STATUS_COOKING);
+        $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::PREFERS);
+
+        $this->placeOrders();
+
+        $this->assertEquals(Order::DEFAULT_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    public function test_customers_who_ignore_the_kitchen_do_not_wait_longer(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']]);
+
+        $this->placeOrders();
+
+        $this->assertEquals(Order::DEFAULT_WAIT_OFFSET, $this->order->wait_offset);
+    }
+
+    /** Puts a recipe on sale for the ongoing service */
+    private function putOnSale(Recipe $recipe, float $price): void
+    {
+        $service = ServiceHistory::where('restaurant_uuid', $this->restaurant->uuid)->whereNull('ended_at')->first();
+        if ($service === null) {
+            $service = new ServiceHistory();
+            $service->restaurant_uuid = $this->restaurant->uuid;
+            $service->started_at = $this->restaurant->getNow();
+            $service->save();
+        }
+
+        $sale = new Sale();
+        $sale->service_uuid = $service->uuid;
+        $sale->recipe_uuid = $recipe->uuid;
+        $sale->price = $price;
+        $sale->save();
+    }
+
+    public function test_customers_who_greatly_prefer_sales_always_pick_what_is_on_sale(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $stew = $this->createRecipe('Stew', 9);
+        $this->putOnSale($stew, 8);
+        // Everyone has the same pick, so a few guests make sure it isn't down to chance
+        for ($seat = 1; $seat <= 6; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::IGNORES, $seat, SalesPreference::GREATLY);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+        $this->assertEquals([8.0], $items->pluck('price')->map(fn ($price) => (float) $price)->unique()->values()->all());
+    }
+
+    public function test_order_is_cleared_after_it_is_placed(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['type' => 'dish']]);
+
+        $this->placeOrders();
+
+        $this->assertNull($customer->fresh()->auto_order);
+    }
+
+    public function test_partial_table_is_not_complete(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['type' => 'dish']]);
+        $this->createTestCustomer($this->restaurant, $this->table, 'Walk-in', 2);
+
+        [$items, $complete] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertFalse($complete);
+    }
+
+    public function test_table_without_auto_orders_places_nothing(): void
+    {
+        $this->createTestCustomer($this->restaurant, $this->table);
+
+        [$items, $complete] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+        $this->assertNull($complete);
+    }
+
+    /** Takes the order of the table, which leaves the set recipes and recommendations to be settled */
+    private function takeOrder(): void
+    {
+        $this->placeOrders();
+        $this->order->status = Order::STATUS_TAKEN;
+        $this->order->save();
+    }
+
+    /** Settles a part of the auto-order of a customer, taking it off when there is no recipe */
+    private function settle(Customer $customer, ?Recipe $recipe, int $index = 0): void
+    {
+        $this->service->resolveOption($this->order, $this->restaurant, $customer->fresh(), $index, $recipe);
+    }
+
+    public function test_set_recipe_is_settled_as_asked(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+
+        $this->settle($customer, $soup);
+
+        $items = $this->order->Items()->get();
+        $this->assertCount(1, $items);
+        $this->assertEquals($soup->uuid, $items[0]->recipe_uuid);
+        $this->assertNull($customer->fresh()->auto_order);
+        $this->assertEquals(0, $this->order->fresh()->substitutions);
+    }
+
+    public function test_accepted_variant_costs_a_point_of_quality(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $variant = $this->createRecipe('Spicy soup', 6);
+        $variant->parent_uuid = $soup->uuid;
+        $variant->save();
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_variants' => true]]);
+        $this->takeOrder();
+
+        $this->settle($customer, $variant);
+
+        $order = $this->order->fresh();
+        $this->assertEquals(1, $order->substitutions);
+        $this->assertEquals(-1, app(SatisfactionService::class)->getServiceStages($order, $this->restaurant->getNow())['substitutions']);
+    }
+
+    public function test_substitute_is_only_taken_when_accepted(): void
+    {
+        $soup = $this->createRecipe('Soup', 5, 'dish', 'soup');
+        $broth = $this->createRecipe('Broth', 3, 'dish', 'soup');
+        $accepting = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_substitutes' => true]], null, KitchenPreference::IGNORES, 1);
+        $strict = $this->seatCustomer([['recipe_uuid' => $soup->uuid]], null, false, 2);
+        $this->takeOrder();
+
+        $this->settle($accepting, $broth);
+        $this->assertEquals(1, $this->order->fresh()->substitutions);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($strict, $broth);
+    }
+
+    public function test_substitute_of_another_category_is_refused(): void
+    {
+        $soup = $this->createRecipe('Soup', 5, 'dish', 'soup');
+        $steak = $this->createRecipe('Steak', 9, 'dish', 'grill');
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_substitutes' => true]]);
+        $this->takeOrder();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $steak);
+    }
+
+    public function test_recommendation_is_limited_to_the_criteria(): void
+    {
+        $tea = $this->createRecipe('Tea', 3, 'drink', 'tea');
+        $beer = $this->createRecipe('Beer', 4, 'drink', 'beer');
+        $this->createRecipe('Stew', 5);
+        $customer = $this->seatCustomer([['recommendation' => true, 'type' => 'drink']]);
+        $this->takeOrder();
+
+        $pending = $this->service->describePending($this->order, $this->restaurant);
+        $this->assertEqualsCanonicalizing([$tea->uuid, $beer->uuid], array_column($pending[0]['choices'], 'uuid'));
+
+        $this->settle($customer, $beer);
+
+        $this->assertEquals($beer->uuid, $this->order->Items()->first()->recipe_uuid);
+        // Choosing for them is what they asked for, so it costs nothing
+        $this->assertEquals(0, $this->order->fresh()->substitutions);
+    }
+
+    public function test_taking_a_part_off_costs_a_point_of_satisfaction(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+
+        $this->settle($customer, null);
+
+        $order = $this->order->fresh();
+        $this->assertCount(0, $order->Items()->get());
+        $this->assertEquals(1, $order->removals);
+        $stages = app(SatisfactionService::class)->getServiceStages($order, $this->restaurant->getNow());
+        $this->assertEquals(-SatisfactionService::SERVICE_QUALITY_PER_SATISFACTION, $stages['removals']);
+        $this->assertNull($customer->fresh()->auto_order);
+    }
+
+    public function test_order_is_not_placed_before_the_auto_orders_are_settled(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+        $item = new OrderItem();
+        $item->order_uuid = $this->order->uuid;
+        $item->recipe_uuid = $soup->uuid;
+        $item->name = 'Soup';
+        $item->price = 5;
+        $item->save();
+
+        $this->expectException(InvalidArgumentException::class);
+        app(OrderService::class)->editOrder($this->restaurant, $this->order, [['item' => $item, 'customer' => null]]);
+    }
+
+    /** Takes a recipe off the menu */
+    private function takeOffMenu(Recipe $recipe): void
+    {
+        $recipe->on_menu = false;
+        $recipe->save();
+    }
+
+    public function test_customers_who_order_from_the_menu_skip_what_is_off_it(): void
+    {
+        $this->takeOffMenu($this->createRecipe('Soup', 5));
+        $stew = $this->createRecipe('Stew', 5);
+        // Everyone has the same pick, so a few guests make sure it isn't down to chance
+        for ($seat = 1; $seat <= 6; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::IGNORES, $seat);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(6, $items);
+        $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_customers_who_ignore_the_menu_also_order_what_is_off_it(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $this->takeOffMenu($soup);
+        $customer = $this->seatCustomer([['type' => 'dish']]);
+        $customer->menu_preference = MenuPreference::IGNORES;
+        $customer->save();
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(1, $items);
+        $this->assertEquals($soup->uuid, $items[0]->recipe_uuid);
+    }
+
+    public function test_customers_who_order_from_the_menu_order_nothing_when_it_has_nothing_to_offer(): void
+    {
+        $this->takeOffMenu($this->createRecipe('Soup', 5));
+        $this->seatCustomer([['type' => 'dish']]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(0, $items);
+    }
+}

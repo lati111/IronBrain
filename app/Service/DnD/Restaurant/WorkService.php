@@ -37,6 +37,10 @@ class WorkService
         private readonly InventoryService $inventoryService,
         private readonly BoostService $boostService,
         private readonly FloorService $floorService,
+        private readonly SatisfactionService $satisfactionService,
+        private readonly GuestlistService $guestlistService,
+        private readonly ConsumptionService $consumptionService,
+        private readonly EquipmentService $equipmentService,
     ) {
     }
 
@@ -234,6 +238,65 @@ class WorkService
     }
 
     /**
+     * Has a piece of equipment cleaned next, queuing its dirty pieces that aren't queued yet
+     * @param Restaurant $restaurant The restaurant
+     * @param Equipment $equipment The equipment
+     * @throws InvalidArgumentException Thrown when none of it is left to clean
+     */
+    public function prioritizeCleaning(Restaurant $restaurant, Equipment $equipment): void
+    {
+        DB::transaction(function () use ($restaurant, $equipment) {
+            $equipment = Equipment::where('uuid', $equipment->uuid)->lockForUpdate()->first();
+            $available = $this->getUnqueuedDirty($equipment);
+            if ($available > 0) {
+                $this->queueEquipment($restaurant, $equipment, $available);
+            }
+
+            $job = Work::where('station', WorkStation::CLEANING->value)->where('equipment_uuid', $equipment->uuid)
+                ->whereColumn('progress', '<', 'work')->orderBy('order')->orderBy('created_at')->first();
+            if ($job === null) {
+                throw new InvalidArgumentException(sprintf('No %s left to clean', $equipment->name));
+            }
+
+            $this->prioritize($job);
+        });
+    }
+
+    /**
+     * Queues the equipment with the fewest clean pieces left once cleaners have nothing queued, so they never stand idle
+     * while something is dirty
+     * @param Restaurant $restaurant The restaurant
+     * @param Collection<Employee>|null $employees The restaurant's employees, when already known
+     */
+    public function queueNextCleaning(Restaurant $restaurant, ?Collection $employees = null): void
+    {
+        $employees ??= Employee::where('restaurant_uuid', $restaurant->uuid)->get();
+        if ($this->workQueueService->getCleaners($employees) === []) {
+            return;
+        }
+
+        DB::transaction(function () use ($restaurant) {
+            // Locked, so two requests at once can't both find the queue empty
+            Restaurant::where('uuid', $restaurant->uuid)->lockForUpdate()->first();
+            if ($this->workQueueService->getQueue($restaurant, WorkStation::CLEANING)->isNotEmpty()) {
+                return;
+            }
+
+            $dirty = Equipment::where('restaurant_uuid', $restaurant->uuid)->where('amount_dirty', '>', 0)->lockForUpdate()->get()
+                ->sortBy([fn (Equipment $a, Equipment $b) => $this->equipmentService->getCleanAmount($a) <=> $this->equipmentService->getCleanAmount($b),
+                    fn (Equipment $a, Equipment $b) => $a->name <=> $b->name]);
+
+            // Equipment that cleans in no time is cleaned straight away, after which the next is looked at
+            foreach ($dirty as $equipment) {
+                $this->queueEquipment($restaurant, $equipment, $equipment->amount_dirty);
+                if ($equipment->cleaning_time > 0) {
+                    return;
+                }
+            }
+        });
+    }
+
+    /**
      * Queues pieces of equipment to be cleaned, or cleans them straight away when cleaning takes no time
      * @param Restaurant $restaurant The restaurant
      * @param Equipment $equipment The equipment, locked
@@ -269,7 +332,7 @@ class WorkService
     //| Waiting
 
     /**
-     * Has the waiter of a table take an order there, which takes them a while for everyone seated. An order taken
+     * Has the waiter of a table take an order there, which takes them a while for everyone in the group. An order taken
      * in no time is open straight away
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order being taken, which is taking until the waiter is done
@@ -287,21 +350,36 @@ class WorkService
     }
 
     /**
+     * Has the waiter of a table take the bill of an order there, which takes them a while for everyone in the group
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order whose bill is taken
+     * @param Table $table The table
+     * @param float $minutes How long taking it takes
+     */
+    public function queueBilling(Restaurant $restaurant, Order $order, Table $table, float $minutes): void
+    {
+        $this->workQueueService->createJob($restaurant, WorkStation::WAITING, $minutes, table: $table, order: $order, billing: true);
+    }
+
+    /**
      * Has the waiter of a table seat a customer there, walking them over from the entrance. The customer stays at the
      * entrance until the waiter is done, while their seat is kept for them. Seating them again calls this off first
      * @param Restaurant $restaurant The restaurant
      * @param Customer $customer The customer
      * @param Table $table The table, which has a waiter
      * @param int $seat The seat at the table
+     * @param int|null $group The group of the table to seat them in, which is where they sit already or the first one
+     *                        there by default
      * @throws InvalidArgumentException Thrown when the seat does not exist or is already taken
      */
-    public function queueSeating(Restaurant $restaurant, Customer $customer, Table $table, int $seat): void
+    public function queueSeating(Restaurant $restaurant, Customer $customer, Table $table, int $seat, ?int $group = null): void
     {
-        DB::transaction(function () use ($restaurant, $customer, $table, $seat) {
+        DB::transaction(function () use ($restaurant, $customer, $table, $seat, $group) {
             $this->floorService->assertSeatFree($customer, $table, $seat);
             Work::where('customer_uuid', $customer->uuid)->delete();
 
-            $this->workQueueService->createJob($restaurant, WorkStation::WAITING, self::SEATING_MINUTES, table: $table, customer: $customer, seat: $seat);
+            $group ??= $customer->table_uuid === $table->uuid ? $customer->table_group : $this->floorService->getFirstGroup($table);
+            $this->workQueueService->createJob($restaurant, WorkStation::WAITING, self::SEATING_MINUTES, table: $table, customer: $customer, seat: $seat, group: $group);
         });
     }
 
@@ -339,6 +417,7 @@ class WorkService
             ->where('table_uuid', $table->uuid)
             ->whereNotNull('served_meal_uuid')
             ->whereNull('carrier_uuid')
+            ->where('clearing', false)
             ->where('work', '>', 0)
             ->where('progress', 0)
             ->withCount('Carried')
@@ -391,6 +470,7 @@ class WorkService
 
             $restaurant->setNow($restaurant->getNow()->addMinutes($minutes));
             $restaurant->save();
+            $this->guestlistService->admitArrivals($restaurant);
         });
     }
 
@@ -411,18 +491,8 @@ class WorkService
 
             $restaurant->setNow($target);
             $restaurant->save();
+            $this->guestlistService->admitArrivals($restaurant);
         });
-    }
-
-    /**
-     * Passes time until a cooking meal is done, with the work areas getting work done in the meantime
-     * @param Restaurant $restaurant The restaurant
-     * @param Meal $meal The meal
-     * @throws InvalidArgumentException Thrown when the meal isn't cooking
-     */
-    public function skipUntilDone(Restaurant $restaurant, Meal $meal): void
-    {
-        $this->advanceTime($restaurant, $this->kitchenService->getMinutesUntilDone($restaurant, $meal));
     }
 
     //| Doing work
@@ -442,6 +512,9 @@ class WorkService
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Tables')->get();
         $start = $restaurant->getNow();
         $end = $start->copy()->addSeconds((int) round($minutes * 60));
+
+        // How well the tables are waited is counted over the time they are waited, by who waits them as it starts
+        $this->satisfactionService->trackService($restaurant, $employees, $minutes);
 
         // Meals in a cooker cook on by themselves, at the speed of their cooker, equipment and boosts, with a cook looking
         // after them for the best quality
@@ -465,6 +538,8 @@ class WorkService
         foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
             $this->doWaiting($waiter, $minutes, $start);
         }
+
+        $this->consumptionService->advance($restaurant, $start, $minutes);
     }
 
     /**
@@ -516,6 +591,8 @@ class WorkService
      */
     private function doCleaning(Restaurant $restaurant, Collection $employees, float $minutes, Carbon $start): void
     {
+        $this->queueNextCleaning($restaurant, $employees);
+
         $queue = $this->workQueueService->getQueue($restaurant, WorkStation::CLEANING);
         $schedule = $this->workQueueService->scheduleCleaning($restaurant, $queue, $this->workQueueService->getCleaners($employees), $start, $minutes);
 

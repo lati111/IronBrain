@@ -187,6 +187,15 @@ class CustomerIdentityTest extends AbstractFeatureTester
         $this->assertEquals(17.0, $this->restaurant->fresh()->shift_total);
     }
 
+    public function test_tips_are_rounded_up_to_whole_bits(): void
+    {
+        $this->setTipping(3, 10, 100);
+        // 10% of 5 for meeting the expectation is 0.5, which becomes 1
+        $order = $this->finish($this->createOrder([[3, $this->bilbo]]));
+
+        $this->assertEquals(1.0, $order->tip);
+    }
+
     public function test_the_tip_never_goes_over_the_cap(): void
     {
         $this->setTipping(1, 50, 2);
@@ -212,7 +221,8 @@ class CustomerIdentityTest extends AbstractFeatureTester
         $order->tip = 1;
         $order->save();
 
-        $this->assertEquals(1.5, $this->finish($order)->tip);
+        // The customers' 0.5 is rounded up to a whole bit
+        $this->assertEquals(2.0, $this->finish($order)->tip);
     }
 
     public function test_each_customer_has_their_own_cap(): void

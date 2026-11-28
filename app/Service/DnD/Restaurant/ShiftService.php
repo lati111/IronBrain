@@ -4,8 +4,10 @@ namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\ActiveBoost;
+use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
+use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -20,8 +22,13 @@ use InvalidArgumentException;
 /** Starting and ending services, each of which is logged in the service history */
 class ShiftService
 {
-    public function __construct(private readonly OrderService $orderService)
-    {
+    public function __construct(
+        private readonly OrderService $orderService,
+        private readonly GuestlistService $guestlistService,
+        private readonly ConsumptionService $consumptionService,
+        private readonly KitchenService $kitchenService,
+        private readonly WorkService $workService,
+    ) {
     }
 
     /**
@@ -47,6 +54,7 @@ class ShiftService
             $service->started_at = $restaurant->getNow();
             $service->profit = 0;
             $service->save();
+            $this->guestlistService->admitArrivals($restaurant);
 
             return $service;
         });
@@ -88,8 +96,9 @@ class ShiftService
 
     /**
      * Ends the ongoing service. Orders that are still going are finished and paid for, after which the profit is
-     * added to the restaurant's money and logged in the service history. All dirty equipment is cleaned, the
-     * employees stop working, and the restaurant's current time is cleared
+     * added to the restaurant's money and logged in the service history. The kitchen is cleared of meals and prep, all
+     * dirty equipment is cleaned, the customers leave, the employees stop working, the guestlist is cleared, and the
+     * restaurant's current time is cleared
      * @param Restaurant $restaurant The restaurant
      * @return array The summary of the service, as given by getSummary
      * @throws InvalidArgumentException Thrown when no service is ongoing
@@ -102,6 +111,9 @@ class ShiftService
 
         return DB::transaction(function () use ($restaurant) {
             $this->finishOrders($restaurant);
+            $this->consumptionService->clearTables($restaurant);
+            // Whoever is still there leaves, so the tables and the entrance are empty for the next day
+            Customer::where('restaurant_uuid', $restaurant->uuid)->update(['visit' => null, 'table_uuid' => null, 'seat' => null, 'table_group' => null, 'entered_at' => null]);
             $summary = $this->getSummary($restaurant);
             $now = $restaurant->getNow();
 
@@ -127,6 +139,8 @@ class ShiftService
             $transaction->occurred_at = $now;
             $transaction->save();
 
+            $this->clearKitchen($restaurant);
+
             // Everything is washed up after closing, which takes no time off the clock as the service is over
             Equipment::where('restaurant_uuid', $restaurant->uuid)->update(['amount_dirty' => 0]);
             Work::where('restaurant_uuid', $restaurant->uuid)
@@ -136,7 +150,7 @@ class ShiftService
             // Boosts last for the service they were activated in
             ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->delete();
 
-            // The staff goes home, while prep that is still queued waits for the next service
+            // The staff goes home
             Employee::where('restaurant_uuid', $restaurant->uuid)->update(['stations' => null]);
             Table::where('restaurant_uuid', $restaurant->uuid)->update(['employee_uuid' => null]);
 
@@ -147,6 +161,26 @@ class ShiftService
 
             return $summary;
         });
+    }
+
+    /**
+     * Clears the kitchen for the next day: queued conversions are cancelled and the rest of the prep queue is dropped,
+     * and every meal is thrown away, which gives back the ingredients of those not prepped yet and washes the equipment
+     * the others hold
+     * @param Restaurant $restaurant The restaurant
+     */
+    private function clearKitchen(Restaurant $restaurant): void
+    {
+        $conversions = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::PREP->value)
+            ->whereNotNull('output_uuid')->whereColumn('progress', '<', 'work')->get();
+        foreach ($conversions as $conversion) {
+            $this->workService->cancelConversion($restaurant, $conversion);
+        }
+        Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::PREP->value)->delete();
+
+        foreach (Meal::where('restaurant_uuid', $restaurant->uuid)->get() as $meal) {
+            $this->kitchenService->cancelMeal($restaurant, $meal);
+        }
     }
 
     /**

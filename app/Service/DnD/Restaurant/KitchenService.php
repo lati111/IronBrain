@@ -4,6 +4,8 @@ namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
+use App\Enum\DnD\Restaurant\WorkStation;
+use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
@@ -66,7 +68,7 @@ class KitchenService
             foreach ($recipe->RecipeIngredients()->with('Ingredient')->get() as $requirement) {
                 $ingredient = $this->getIngredientVariant($restaurant, $requirement->Ingredient, $ingredientSubstitutes[$requirement->ingredient_uuid] ?? null);
                 $consumed = array_merge($consumed, $this->inventoryService->takeForCooking($restaurant, $ingredient, $requirement->amount));
-                $used[$ingredient->uuid] = $ingredient->quality;
+                $used[$ingredient->uuid] = $ingredient;
             }
 
             // Ingredients taken by category come from the ingredient chosen for it
@@ -77,7 +79,7 @@ class KitchenService
                 }
 
                 $consumed = array_merge($consumed, $this->inventoryService->takeForCooking($restaurant, $ingredient, $requirement->amount));
-                $used[$ingredient->uuid] = $ingredient->quality;
+                $used[$ingredient->uuid] = $ingredient;
             }
 
             $meal = new Meal();
@@ -88,7 +90,8 @@ class KitchenService
             $meal->consumed = $consumed;
             $meal->equipment = $equipment;
             // Each ingredient used counts once, however much of it is used
-            $meal->ingredient_quality = $used !== [] ? (int) round(array_sum($used) / count($used)) : 0;
+            $meal->ingredient_quality = (int) collect($used)->sum('quality');
+            $meal->ingredient_difficulty = (int) collect($used)->sum('difficulty');
             $meal->save();
 
             return $meal;
@@ -143,8 +146,9 @@ class KitchenService
     //| Prep & cooking
 
     /**
-     * Finishes prepping a planned meal, once the prep area has worked through it. The prep equipment becomes dirty,
-     * except containers, which hold the prepped meal until it cooks. A recipe without cooking time skips the cooker,
+     * Finishes prepping a planned meal, once the prep area has worked through it. It gains the prep quality of the
+     * best employee at prep, and the bonus quality and multiplier of its prep equipment. The prep equipment becomes dirty, except
+     * containers, which hold the prepped meal until it cooks. A recipe without cooking time skips the cooker,
      * and is ready to serve straight away, unless it is still waiting on other meals to be put in
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
@@ -160,6 +164,10 @@ class KitchenService
         DB::transaction(function () use ($restaurant, $meal, $at) {
             $this->equipmentService->releaseEquipment($restaurant, $this->equipmentService->filterEquipment($meal, EquipmentStage::PREP, container: false), dirty: true);
 
+            $meal->prep_quality = (int) Employee::where('restaurant_uuid', $restaurant->uuid)
+                ->whereJsonContains('stations', WorkStation::PREP->value)->max('prep_quality');
+            $meal->prep_equipment_bonus = $this->getEquipmentBonus($meal, EquipmentStage::PREP);
+            $meal->prep_multiplier = round($meal->prep_quality * $this->getEquipmentMultiplier($meal, EquipmentStage::PREP), 2);
             $meal->status = Meal::STATUS_PREPPED;
             $meal->save();
 
@@ -193,7 +201,7 @@ class KitchenService
         // Equipment carried over for cooking won't be cooked in
         $this->equipmentService->releaseEquipment($restaurant, $this->equipmentService->getCarriedEquipment($meal), dirty: true);
         $meal->carried_equipment = null;
-        $this->applyEquipmentQuality($meal);
+        $this->applyCookingEquipment($meal);
 
         // It stays good for the recipe's good for time, and only fresh for its fresh for time within that
         $meal->expires_at = $now->copy()->addHours($meal->getRecipe()->good_for);
@@ -257,24 +265,47 @@ class KitchenService
             $meal->status = Meal::STATUS_COOKING;
             $meal->cooker_uuid = $cooker->uuid;
             $meal->cooker_slot = $slot;
-            $this->applyEquipmentQuality($meal);
+            $this->applyCookingEquipment($meal);
             $this->boostService->reschedule($meal, $restaurant->getNow());
         });
     }
 
     /**
-     * Takes what the equipment a meal is made with adds to its quality: the flat bonuses, and the multipliers added up
-     * so equipment with 0.1, 0 and 0.2 makes it 30% better. Each piece of equipment counts once, whatever the amount,
-     * the cooker included. Does not save
-     * @param Meal $meal The meal, with its cooker if it is cooking
+     * Adds what the cooker and the cooking equipment add to a meal's quality: their bonus quality, and their multiplier
+     * on the quality the meal had from prep as true quality
+     * @param Meal $meal The meal, with its cooker if it is put in one
      */
-    private function applyEquipmentQuality(Meal $meal): void
+    private function applyCookingEquipment(Meal $meal): void
     {
-        $uuids = array_filter(array_unique([...array_column($meal->equipment ?? [], 'equipment_uuid'), $meal->cooker_uuid]));
-        $pieces = Equipment::whereIn('uuid', $uuids)->get();
+        $stages = $meal->getQualityStages();
+        $quality = $stages['prep'] + $stages['prep_equipment'] + $stages['prep_multiplier'];
 
-        $meal->equipment_bonus = (int) $pieces->sum('quality_bonus');
-        $meal->equipment_multiplier = round((float) $pieces->sum('quality_multiplier'), 2);
+        $meal->equipment_bonus = $this->getEquipmentBonus($meal, EquipmentStage::COOKING);
+        $meal->cooking_multiplier = round($quality * $this->getEquipmentMultiplier($meal, EquipmentStage::COOKING), 2);
+    }
+
+    /**
+     * Gets the bonus quality the equipment a meal uses in a stage adds. Each piece of equipment counts once, whatever
+     * the amount, and the cooker counts for cooking
+     * @param Meal $meal The meal, with its cooker if it is cooking
+     * @param EquipmentStage $stage The stage
+     * @return int The bonus quality
+     */
+    private function getEquipmentBonus(Meal $meal, EquipmentStage $stage): int
+    {
+        return (int) Equipment::whereIn('uuid', $this->boostService->getStageEquipment($meal, $stage))->sum('quality_bonus');
+    }
+
+    /**
+     * Gets the multiplier the equipment a meal uses in a stage has on the quality the meal has when it reaches it. The
+     * multipliers add up, and each piece of equipment counts once, whatever the amount
+     * @param Meal $meal The meal, with its cooker if it is cooking
+     * @param EquipmentStage $stage The stage
+     * @return float The share of the quality gained, such as 0.3 for 30% more
+     */
+    private function getEquipmentMultiplier(Meal $meal, EquipmentStage $stage): float
+    {
+        return (float) Equipment::whereIn('uuid', $this->boostService->getStageEquipment($meal, $stage))->sum('quality_multiplier');
     }
 
     /**
@@ -379,12 +410,13 @@ class KitchenService
 
     /**
      * Plates a portion of a cooked meal, putting the recipe's serving equipment in use. The portion keeps the meal's
-     * quality, and spoils as the meal would once in the serving area. Plating the last portion finishes the meal,
-     * which makes its containers dirty
+     * quality, with the bonus quality and multiplier of the serving equipment added, and spoils as the meal would once in the serving
+     * area. Plating the last portion finishes the meal, which makes its containers dirty
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @return ServedMeal The plated portion
-     * @throws InvalidArgumentException Thrown when the meal isn't cooked, or too little serving equipment is clean
+     * @throws InvalidArgumentException Thrown when the meal isn't cooked or is substandard, or too little serving
+     *                                  equipment is clean
      */
     public function plateMeal(Restaurant $restaurant, Meal $meal): ServedMeal
     {
@@ -396,13 +428,22 @@ class KitchenService
             throw new InvalidArgumentException('Only cooked meals can be plated');
         }
 
+        if ($meal->isSubstandard()) {
+            throw new InvalidArgumentException($meal->Recipe->name . ' is substandard and can\'t be served');
+        }
+
         return DB::transaction(function () use ($restaurant, $meal) {
             $this->equipmentService->useEquipment($restaurant, $meal->equipment ?? [], EquipmentStage::SERVING);
 
+            // The serving equipment's multiplier works on the quality the meal is served at
+            $serving = $this->getEquipmentBonus($meal, EquipmentStage::SERVING);
+            $multiplier = round(($meal->getServedQuality() ?? 0) * $this->getEquipmentMultiplier($meal, EquipmentStage::SERVING), 2);
             $plate = new ServedMeal();
             $plate->restaurant_uuid = $restaurant->uuid;
             $plate->recipe_uuid = $meal->recipe_uuid;
-            $plate->quality = $meal->getServedQuality();
+            $plate->quality = $meal->quality !== null ? round($meal->getServedQuality() + $multiplier + $serving, 2) : null;
+            // Kept with the portion, as the meal it came from is gone once its last portion is plated
+            $plate->quality_stages = $meal->getQualityStages() + ['serving_multiplier' => $multiplier, 'serving_equipment' => (float) $serving];
             $plate->expires_at = $meal->status === Meal::STATUS_SERVING
                 ? $meal->expires_at
                 : $this->getServedExpiry($meal, $restaurant->getNow());

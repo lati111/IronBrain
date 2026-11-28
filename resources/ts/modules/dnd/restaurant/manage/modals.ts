@@ -1,5 +1,5 @@
 import {closeModal, openModal} from "../../../../components/modal";
-import {BoostTarget, MEAL_BOOST_TARGETS, submitForm} from "../shared";
+import {BoostTarget, MEAL_BOOST_TARGETS, refreshMoneyInputs, submitForm} from "../shared";
 import {setFormValues, setModalMode} from "../dom";
 import {EditableTab, getTable, Player, postFloor, setFloor, state, TAB_LABELS} from "./floor";
 
@@ -74,11 +74,13 @@ export function openCustomerModal(uuid: string | null): void {
             tip_expectation: String(customer.tip_expectation),
             tip_rate:        String(customer.tip_rate),
             tip_cap:         String(customer.tip_cap),
+            eating_speed:    String(customer.eating_speed),
             description:     customer.description ?? '',
         });
     }
     // The checkbox shares its name with a hidden fallback field, so namedItem would return a RadioNodeList instead
     (form.querySelector('input[name="revealed"][type="checkbox"]') as HTMLInputElement).checked = customer?.revealed ?? false;
+    refreshMoneyInputs(form);
 
     showEditModal('customer', customer !== null);
 }
@@ -104,9 +106,12 @@ export function openEmployeeModal(uuid: string | null): void {
         setFormValues(form, {
             name:           employee.name,
             prep_speed:     String(employee.prep_speed),
+            prep_quality:   String(employee.prep_quality),
             cleaning_speed: String(employee.cleaning_speed),
             capacity:       String(employee.capacity),
             cooking_quality: String(employee.cooking_quality),
+            hospitality:    String(employee.hospitality),
+            waiting_capacity: String(employee.waiting_capacity),
         });
     }
 

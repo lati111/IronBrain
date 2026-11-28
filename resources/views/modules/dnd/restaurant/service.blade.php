@@ -32,10 +32,16 @@
                 </div>
                 {{--| Players only control their employees, so the clock runs as whoever runs the service moves it |--}}
                 @unless($isPlayer)
-                    <div class="flex items-center gap-1">
+                    <div class="flex flex-wrap items-center justify-end gap-1">
                         @foreach([1 => '+1m', 5 => '+5m', 15 => '+15m', 60 => '+1h'] as $minutes => $label)
                             <button class="service-clock-step interactive" onclick="advanceTime({{$minutes}})" dusk="advance-{{$minutes}}">{{$label}}</button>
                         @endforeach
+                        {{--| Skips to the closest event, or to one picked from the list of what happens next |--}}
+                        <div class="relative flex items-center">
+                            <button id="skip-next" class="service-clock-step interactive" onclick="skipToNext()" dusk="skip-next">Skip to</button>
+                            <button id="skip-toggle" class="service-clock-step interactive" onclick="toggleSkipMenu()" title="Choose what to skip to" dusk="skip-toggle">&#9662;</button>
+                            <ul id="skip-menu" class="skip-menu hidden" dusk="skip-menu"></ul>
+                        </div>
                         <button class="interactive text-sm font-semibold ml-2" onclick="openEndServiceModal()" dusk="service-end">End service</button>
                     </div>
                 @endunless
@@ -49,19 +55,23 @@
         <div class="flex gap-3 items-start">
 
             {{--| Sidebar |--}}
-            {{--| Collapsed until opened, as the floor and kitchen need the room during service. Players only see the |--}}
-            {{--| conversions, which they queue while one of their employees works in prep |--}}
-            <aside id="inventory-sidebar" class="inventory-sidebar collapsed rounded shadow border gray-border">
+            {{--| Players only see the conversions, which they queue while one of their employees works in prep, and |--}}
+            {{--| have it collapsed until opened, as the floor and kitchen need the room during service |--}}
+            <aside id="inventory-sidebar" class="inventory-sidebar {{$isPlayer ? 'collapsed' : ''}} rounded shadow border gray-border">
                 <div class="flex items-center border-b">
                     <button class="inventory-sidebar-toggle interactive px-2" onclick="toggleSidebar()" title="Collapse / expand">
                         <span class="inventory-sidebar-toggle-icon">&laquo;</span>
                     </button>
                     <div class="inventory-sidebar-body flex flex-1">
                         @unless($isPlayer)
-                            <button class="inventory-tab active flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
+                            <button class="inventory-tab active flex-1 py-2" data-tab="guestlist" onclick="switchTab('guestlist')" dusk="guestlist-tab">Guestlist</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="ingredient" onclick="switchTab('ingredient')">Ingredients</button>
                         @endunless
-                        <button class="inventory-tab flex-1 py-2 {{$isPlayer ? 'active' : ''}}" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
+                        @if($isPlayer)
+                            <button class="inventory-tab active flex-1 py-2" data-tab="queue" onclick="switchTab('queue')" dusk="queue-tab">Queue</button>
+                        @endif
+                        <button class="inventory-tab flex-1 py-2" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
                         @unless($isPlayer)
                             <button class="inventory-tab flex-1 py-2" data-tab="boost" onclick="switchTab('boost')">Boosts</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="sale" onclick="switchTab('sale')">Sales</button>
@@ -73,7 +83,7 @@
                     <input id="inventory-search" type="search" class="underlined w-full" placeholder="Search..." oninput="renderSidebar()">
                     <ul id="inventory-list" class="inventory-list"></ul>
                     @unless($isPlayer)
-                        <button id="customer-create-button" class="interactive text-sm" onclick="openCreateCustomerModal()" dusk="customer-create">+ New Customer</button>
+                        <button id="customer-create-button" class="interactive hidden text-sm" onclick="openCreateCustomerModal()" dusk="customer-create">+ New Customer</button>
                     @endunless
                 </div>
             </aside>
@@ -115,7 +125,7 @@
                     </section>
 
                     {{--| The cookers only cook while someone works in the cooking area |--}}
-                    <section id="kitchen-cooking-area" class="kitchen-area" title="Hold shift while dropping an employee to have them work here and in preparation, preparing at half speed">
+                    <section id="kitchen-cooking-area" class="kitchen-area" title="Drop an employee who works in preparation here to have them work both, preparing at half speed">
                         <div class="flex justify-between items-center gap-2">
                             <h4 class="kitchen-area-title">Cooking</h4>
                             <div class="kitchen-area-staff" data-station-staff="cooking"></div>
@@ -170,6 +180,7 @@
     <template id="customer-chip-template">
         <div class="inventory-item service-customer" draggable="true">
             <span data-field="name" class="truncate"></span>
+            <span data-group class="service-customer-group hidden"></span>
         </div>
     </template>
 
@@ -192,16 +203,12 @@
                 {{--| The employee waiting the table, dropped on it from the staff |--}}
                 <span class="service-table-waiter" data-waiter></span>
             </div>
-            <span data-field="order" class="service-table-order"></span>
+            {{--| Each order of the table, with its status and a bar for how far along it is |--}}
+            <div data-orders class="service-table-orders"></div>
             {{--| The job the waiter is on at the table, such as taking its order or bringing a plate |--}}
             <div data-waiter-job class="service-table-job hidden">
                 <span data-field="job" class="truncate"></span>
                 <div class="service-table-job-bar"><div data-waiter-job-fill></div></div>
-            </div>
-            {{--| How many of the ordered portions have been served |--}}
-            <div data-order-progress class="service-table-progress hidden">
-                <div class="service-table-progress-bar"><div data-order-progress-fill class="service-table-progress-fill"></div></div>
-                <span data-field="order-progress" class="service-table-progress-count"></span>
             </div>
             <div class="service-seats" data-seats></div>
         </div>
@@ -295,7 +302,7 @@
                 <input id="meal-quality-input" type="number" name="quality" class="underlined" min="-9999" max="9999" step="1" required/>
             </x-form.input-wrapper>
             {{-- What the ingredients and boosts add to the quality entered --}}
-            <p id="meal-quality-hint" class="text-sm text-center opacity-75 hidden"></p>
+            <p id="meal-quality-hint" class="text-sm text-center opacity-75"></p>
         </form>
         <x-slot:buttons>
             <button class="cancel_interactive px-5 py-2.5" onclick="putOffQuality()">Later</button>
@@ -325,11 +332,23 @@
         </x-slot:buttons>
     </x-modal>
 
+    {{--| Grouping modal, where guests seated at a table with people on it are dragged into groups with orders of their own |--}}
+    <x-modal id="grouping-modal">
+        <h3 id="grouping-modal-title" class="title py-1">Seat guests</h3>
+        <p class="text-center text-sm text-gray-500">Drag guests into a group. Each group orders for itself and counts against the satisfaction of the others</p>
+        <div id="grouping-pool" class="grouping-pool w-full" dusk="grouping-pool"></div>
+        <div id="grouping-groups" class="grouping-groups w-full" dusk="grouping-groups"></div>
+        <x-slot:buttons>
+            <button class="cancel_interactive px-5 py-2.5" dusk="grouping-cancel" onclick="closeModal('grouping-modal')">Cancel</button>
+            <button class="interactive px-5 py-2.5" dusk="grouping-confirm" onclick="confirmGrouping()">Seat</button>
+        </x-slot:buttons>
+    </x-modal>
+
     {{--| Take order modal. Recipes picked on the left each add a portion to the order on the right, for one customer |--}}
     <x-modal id="order-modal">
         <h3 id="order-modal-title" class="title py-1">Take order</h3>
         <div class="order-columns w-full">
-            <section class="flex flex-col gap-1 min-w-0">
+            <section id="order-menu-section" class="flex flex-col gap-1 min-w-0">
                 <span class="kitchen-area-title">Recipes</span>
                 {{-- Searches names, types and categories. Enter adds the first recipe found, escape clears the search --}}
                 <label class="order-search">
@@ -343,13 +362,26 @@
                 <ul id="order-recipes" class="order-list"></ul>
             </section>
             <section class="flex flex-col gap-1 min-w-0">
-                <span class="kitchen-area-title">Order</span>
-                <ul id="order-items" class="order-list"></ul>
+                {{-- What the customers' auto-orders leave to be settled, before the order can be placed --}}
+                <div id="order-pending-section" class="hidden flex flex-col gap-1">
+                    <span class="kitchen-area-title">Auto-orders</span>
+                    <ul id="order-pending" class="order-list"></ul>
+                </div>
+                {{-- Orders of auto-ordering customers are looked over rather than composed, so the order and the menu to add to it stay closed until asked for --}}
+                <button id="order-menu-toggle" type="button" class="interactive hidden self-start px-2 text-sm" onclick="toggleOrderMenu()">Show order</button>
+                <div id="order-items-section" class="flex flex-col gap-1">
+                    <span class="kitchen-area-title">Order</span>
+                    <ul id="order-items" class="order-list"></ul>
+                </div>
                 <p class="text-right text-sm">Total: <span id="order-total" class="font-semibold"></span></p>
             </section>
         </div>
+        {{--| How long the table may wait for its food before the service suffers |--}}
+        <x-form.input-wrapper label_text="Expected wait (minutes)" cls="w-full">
+            <input id="order-wait-offset" type="number" class="underlined" min="0" max="1440" step="1" required dusk="order-wait-offset"/>
+        </x-form.input-wrapper>
         <x-slot:buttons>
-            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-modal')">Cancel</button>
+            <button class="cancel_interactive px-5 py-2.5" dusk="order-cancel-taking" onclick="cancelOrderTaking()">Cancel</button>
             <button id="order-place" class="interactive px-5 py-2.5 disabled:opacity-40" dusk="order-place" onclick="placeOrder()">Place order</button>
         </x-slot:buttons>
     </x-modal>
@@ -375,9 +407,34 @@
         <x-slot:buttons>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-cancel" onclick="openCancelOrderModal()">Cancel order</button>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('order-details-modal')">Close</button>
-            <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-edit" onclick="editOrder()">Edit</button>
+            <button id="order-edit" class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-edit" onclick="editOrder()">Edit</button>
             <button id="order-consume" class="interactive px-5 py-2.5 hidden" dusk="order-consume" onclick="consumeOrder()">All consumed</button>
+            <button id="order-reorder" class="interactive px-5 py-2.5 hidden" dusk="order-reorder" onclick="reorder()">Order again</button>
+            <button id="order-request-bill" class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-request-bill" onclick="requestBill()">Request bill</button>
+            <button id="order-settle-bill" class="interactive px-5 py-2.5 hidden" dusk="order-settle-bill" onclick="settleBill()">Accept bill</button>
             <button class="interactive px-5 py-2.5 {{$isPlayer ? 'hidden' : ''}}" dusk="order-finish" onclick="finishOrder()">Finish order</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| Bill of a finished order, with how satisfied the table was, what each stage added and what was earned |--}}
+    <x-modal id="order-bill-modal">
+        <h3 id="order-bill-title" class="title py-1"></h3>
+        <p id="order-bill-satisfaction" class="text-center text-sm text-gray-500"></p>
+        <section class="flex flex-col gap-1 w-full">
+            <span class="kitchen-area-title">Meals</span>
+            <ul id="order-bill-items" class="w-full"></ul>
+        </section>
+        <section class="flex flex-col gap-1 w-full">
+            <span class="kitchen-area-title">Service</span>
+            <ul id="order-bill-service" class="w-full"></ul>
+        </section>
+        <div class="order-details-totals w-full">
+            <span>Food</span><span id="order-bill-food"></span>
+            <span>Tips</span><span id="order-bill-tip"></span>
+            <span class="font-semibold">Total</span><span id="order-bill-total" class="font-semibold"></span>
+        </div>
+        <x-slot:buttons>
+            <button class="interactive px-5 py-2.5" dusk="order-bill-close" onclick="closeModal('order-bill-modal')">Close</button>
         </x-slot:buttons>
     </x-modal>
 

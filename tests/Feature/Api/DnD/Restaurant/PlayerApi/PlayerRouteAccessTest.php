@@ -38,13 +38,25 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.inventory.get',
         'api.dnd.restaurant.inventory.transfer',
         'api.dnd.restaurant.inventory.conversion.convert',
+        // Choosing what is on the menu
+        'api.dnd.restaurant.inventory.menu.recipes',
+        'api.dnd.restaurant.inventory.menu.preset.create',
+        'api.dnd.restaurant.inventory.menu.preset.update',
+        'api.dnd.restaurant.inventory.menu.preset.load',
         // The finances, and adding transactions to them
         'api.dnd.restaurant.finances.get',
         'api.dnd.restaurant.finances.create',
         'api.dnd.restaurant.finances.transaction',
         // What their waiters do at the tables they wait
         'api.dnd.restaurant.floor.customer.seat',
+        'api.dnd.restaurant.floor.guestgroup.seat',
         'api.dnd.restaurant.service.order.place',
+        'api.dnd.restaurant.service.order.cancel',
+        'api.dnd.restaurant.service.order.edit',
+        'api.dnd.restaurant.service.order.auto-order',
+        'api.dnd.restaurant.service.order.reorder',
+        'api.dnd.restaurant.service.order.take-bill',
+        'api.dnd.restaurant.service.order.settle-bill',
         'api.dnd.restaurant.service.plate.deliver',
         // What their employees do in the kitchen, in the area they work in
         'api.dnd.restaurant.service.meal.plan',
@@ -57,6 +69,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.service.meal.quality',
         'api.dnd.restaurant.service.equipment.clean',
         'api.dnd.restaurant.service.equipment.clean-all',
+        'api.dnd.restaurant.service.equipment.prioritize',
     ];
 
     /**

@@ -111,6 +111,61 @@ class WorkStateService
     }
 
     /**
+     * Lists when the jobs of prepping and waiting are done: orders taken, plates served and plates taken away
+     * @param Restaurant $restaurant The restaurant
+     * @return array The events, each with a label and the moment it happens at, in the restaurant's time
+     */
+    public function getEvents(Restaurant $restaurant): array
+    {
+        $now = $restaurant->getNow();
+        $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Tables')->get();
+        $events = [];
+
+        $speed = $this->workQueueService->getSpeed($employees, WorkStation::PREP);
+        if ($speed > 0) {
+            $boosts = $this->boostService->getBoosts($restaurant, $now);
+            $before = 0.0;
+            foreach ($this->workQueueService->getQueue($restaurant, WorkStation::PREP, lock: false) as $job) {
+                $before += $job->getRemaining() / $this->workQueueService->getJobSpeed($job, $now, $boosts);
+                $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before / $speed * 60))];
+            }
+        }
+
+        foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
+            $before = 0.0;
+            foreach ($this->workQueueService->getWaitingQueue($waiter->Tables->pluck('uuid')->all(), lock: false) as $job) {
+                $before += $job->getRemaining();
+                // Plates carried along arrive with their trip
+                if ($job->carrier_uuid !== null) continue;
+
+                $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before * 60))];
+            }
+        }
+
+        return $events;
+    }
+
+    /**
+     * Describes what happens when a job is done, such as "Stew finishes prepping", "Order taken at Booth" or "Stew taken away from Booth"
+     * @param Work $job The job
+     * @return string The description
+     */
+    private function describeEvent(Work $job): string
+    {
+        $table = $job->Table?->name ?? 'a table';
+
+        return match (true) {
+            $job->output_uuid !== null => sprintf('%s converted', $job->Input?->name ?? 'Ingredients'),
+            $job->station === WorkStation::PREP => ($job->Meal?->Recipe?->name ?? 'A meal') . ' finishes prepping',
+            $job->clearing => sprintf('%s taken away from %s', $this->describePlates($job), $table),
+            $job->billing => 'Bill taken at ' . $table,
+            $job->order_uuid !== null => 'Order taken at ' . $table,
+            $job->customer_uuid !== null => sprintf('%s seated at %s', $job->Customer?->getShownName() ?? 'A customer', $table),
+            default => sprintf('%s served at %s', $this->describePlates($job), $table),
+        };
+    }
+
+    /**
      * Describes the waiters' jobs: each with how far along it is, and how many minutes are left until it is done,
      * counting the jobs before it for the same waiter, or null when nobody waits its table
      * @param Restaurant $restaurant The restaurant
@@ -159,6 +214,7 @@ class WorkStateService
             'uuid' => $job->uuid,
             'table_uuid' => $job->table_uuid,
             'order_uuid' => $job->order_uuid,
+            'billing' => $job->billing,
             'served_meal_uuid' => $job->served_meal_uuid,
             'task' => $this->describeTask($job),
             'progress' => $this->getProgress($job),
@@ -209,7 +265,7 @@ class WorkStateService
     }
 
     /**
-     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Taking an order at Booth", "Seating Bilbo at Booth"
+     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Taking an order at Booth", "Taking the bill at Booth", "Seating Bilbo at Booth"
      * or "Bringing Stew to Booth"
      * @param Work $job The job
      * @return string The description
@@ -222,6 +278,8 @@ class WorkStateService
                 : 'Prepping ' . ($job->Meal?->Recipe?->name ?? 'a meal'),
             WorkStation::CLEANING => sprintf('Cleaning %d %s', $job->amount, $job->Equipment?->name ?? 'equipment'),
             WorkStation::WAITING => match (true) {
+                $job->clearing => sprintf('Clearing %s from %s', $this->describePlates($job), $job->Table?->name ?? 'a table'),
+                $job->billing => 'Taking the bill at ' . ($job->Table?->name ?? 'a table'),
                 $job->order_uuid !== null => 'Taking an order at ' . ($job->Table?->name ?? 'a table'),
                 $job->customer_uuid !== null => sprintf('Seating %s at %s', $job->Customer?->getShownName() ?? 'a customer', $job->Table?->name ?? 'a table'),
                 default => sprintf('Bringing %s to %s', $this->describePlates($job), $job->Table?->name ?? 'a table'),

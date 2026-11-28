@@ -169,35 +169,35 @@ class BoostService
 
     //| Cooking
 
-    /** @var float How fast the quality penalty builds up while the cooks are busy prepping, compared to nobody being there */
-    public const float BUSY_COOK_ABSENCE = 0.25;
+    /** @var float How much of their cooking quality a cook adds while they are busy prepping as well */
+    public const float BUSY_COOK_QUALITY = 0.5;
+    /** @var float The true quality a meal loses for every minute it is done in the cooker while no cook is there */
+    public const float BURN_PER_MINUTE = 2;
 
     /**
-     * Gets how well the cookers are looked after right now. Without a cook nobody is there, and the cooks that are all
-     * busy prepping are there for part of it. Otherwise the best cook among those free to look after them counts
+     * Gets how well the cookers are looked after right now. Without a cook nobody is there. Otherwise the cook adding
+     * the most counts, where a cook busy prepping adds only part of their cooking quality
      * @param Restaurant $restaurant The restaurant
-     * @return array{absence: float, skill: float} How much of the time counts as absent, from 0 to 1, and the skill of the cook
+     * @return array{absent: bool, skill: float} Whether no cook is there, and the cooking quality they add
      */
     public function getAttendance(Restaurant $restaurant): array
     {
         $cooks = Employee::where('restaurant_uuid', $restaurant->uuid)->whereJsonContains('stations', WorkStation::COOKING->value)->get();
         if ($cooks->isEmpty()) {
-            return ['absence' => 1.0, 'skill' => 0.0];
+            return ['absent' => true, 'skill' => 0.0];
         }
 
         $prepping = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::PREP->value)
             ->whereColumn('progress', '<', 'work')->exists();
-        $free = $cooks->filter(fn (Employee $cook) => !($prepping && $cook->worksAt(WorkStation::PREP)));
-        if ($free->isEmpty()) {
-            return ['absence' => self::BUSY_COOK_ABSENCE, 'skill' => 0.0];
-        }
+        $skill = $cooks->max(fn (Employee $cook) => $cook->cooking_quality * ($prepping && $cook->worksAt(WorkStation::PREP) ? self::BUSY_COOK_QUALITY : 1));
 
-        return ['absence' => 0.0, 'skill' => (float) $free->max('cooking_quality')];
+        return ['absent' => false, 'skill' => (float) $skill];
     }
 
     /**
      * Cooks the meals that are still cooking over a stretch of time, finishing those that get done along the way.
-     * They cook with or without a cook, though the quality suffers while nobody looks after them
+     * They cook with or without a cook, though the quality suffers while nobody looks after them, and meals left done
+     * in the cooker without a cook burn
      * @param Restaurant $restaurant The restaurant
      * @param Carbon $from When the stretch starts, in the restaurant's time
      * @param Carbon $to When it ends
@@ -206,9 +206,34 @@ class BoostService
     {
         $boosts = $this->getBoosts($restaurant, $from);
         $attendance = $this->getAttendance($restaurant);
+        if ($attendance['absent']) {
+            $this->burn($restaurant, $from, $to);
+        }
+
         foreach ($this->getCookingMeals($restaurant) as $meal) {
             $finishedAt = $this->cook($meal, $from, $to, $boosts, $attendance);
             $this->schedule($meal, $finishedAt ?? $this->project($meal, $to, $boosts));
+            if ($finishedAt !== null && $attendance['absent']) {
+                $meal->burnt = round($meal->burnt + self::BURN_PER_MINUTE * ($to->getTimestamp() - $finishedAt->getTimestamp()) / 60, 2);
+            }
+            $meal->save();
+        }
+    }
+
+    /**
+     * Burns the meals that are done but still in a cooker over a stretch of time without a cook
+     * @param Restaurant $restaurant The restaurant
+     * @param Carbon $from When the stretch starts, in the restaurant's time
+     * @param Carbon $to When it ends
+     */
+    private function burn(Restaurant $restaurant, Carbon $from, Carbon $to): void
+    {
+        $minutes = ($to->getTimestamp() - $from->getTimestamp()) / 60;
+        $done = Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)
+            ->where('cooking_ends_at', '<=', $from)->get();
+
+        foreach ($done as $meal) {
+            $meal->burnt = round($meal->burnt + self::BURN_PER_MINUTE * $minutes, 2);
             $meal->save();
         }
     }
@@ -257,7 +282,7 @@ class BoostService
     /**
      * Cooks a meal over a stretch of time, through the stretches between boosts running out, keeping track of how well
      * the cookers were looked after for the quality of the meal
-     * @param array{absence: float, skill: float} $attendance How well the cookers are looked after
+     * @param array{absent: bool, skill: float} $attendance How well the cookers are looked after
      * @return Carbon|null When it got done, or null when it is still cooking at the end
      */
     private function cook(Meal $meal, Carbon $from, Carbon $to, Collection $boosts, array $attendance): ?Carbon
@@ -288,12 +313,12 @@ class BoostService
 
     /**
      * Notes down how well the cookers were looked after over some minutes of a meal's cooking
-     * @param array{absence: float, skill: float} $attendance How well the cookers were looked after
+     * @param array{absent: bool, skill: float} $attendance How well the cookers were looked after
      */
     private function trackAttendance(Meal $meal, float $minutes, array $attendance): void
     {
         $meal->cooking_minutes = round($meal->cooking_minutes + $minutes, 4);
-        $meal->cooking_absent = round($meal->cooking_absent + $minutes * $attendance['absence'], 4);
+        $meal->cooking_absent = round($meal->cooking_absent + ($attendance['absent'] ? $minutes : 0), 4);
         $meal->cooking_skill = round($meal->cooking_skill + $minutes * $attendance['skill'], 4);
     }
 

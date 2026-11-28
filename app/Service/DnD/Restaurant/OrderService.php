@@ -12,6 +12,7 @@ use App\Models\DnD\Restaurant\ServedMeal;
 use App\Models\DnD\Restaurant\Table;
 use App\Models\DnD\Restaurant\Work;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -24,6 +25,9 @@ class OrderService
 {
     /** @var int How long taking an order takes the waiter for each customer seated at the table, in minutes */
     public const int ORDER_MINUTES_PER_CUSTOMER = 2;
+
+    /** @var int How long taking the bill takes the waiter for each customer in the group, in minutes */
+    public const int BILL_MINUTES_PER_CUSTOMER = 2;
     /** @var int How long bringing a plated portion to its table takes the waiter, in minutes */
     public const int DELIVERY_MINUTES = 2;
 
@@ -31,6 +35,8 @@ class OrderService
         private readonly EquipmentService $equipmentService,
         private readonly WorkService $workService,
         private readonly SatisfactionService $satisfactionService,
+        private readonly AutoOrderService $autoOrderService,
+        private readonly ConsumptionService $consumptionService,
     )
     {
     }
@@ -46,76 +52,183 @@ class OrderService
 
         return Order::where('restaurant_uuid', $restaurant->uuid)
             ->whereIn('status', Order::ACTIVE_STATUSES)
-            ->with(['Items.Customer', 'Items.ServedMeal'])
+            ->with(['Items.Customer', 'Items.ServedMeal', 'Items.Recipe'])
             ->orderBy('ordered_at')
             ->orderBy('created_at')
             ->get()
-            ->map(fn (Order $order) => [
-                'uuid' => $order->uuid,
-                'table_uuid' => $order->table_uuid,
-                'status' => $order->status,
-                'total_price' => $order->total_price,
-                'tip' => $order->tip,
-                'discount' => $order->discount,
-                'payable' => $order->getPayable(),
-                'ordered_at' => $order->ordered_at->format('H:i'),
-                'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
-                'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
-                // How satisfied the table is with what has been served so far, or null before anything was
-                'satisfaction' => $this->satisfactionService->average($order->Items),
-                'items' => $order->Items->sortBy('created_at')->map(fn (OrderItem $item) => [
-                    'uuid' => $item->uuid,
-                    'recipe_uuid' => $item->recipe_uuid,
-                    'name' => $item->name,
-                    'customer_uuid' => $item->customer_uuid,
-                    'customer_name' => $item->Customer?->getShownName(),
-                    'price' => $item->price,
-                    'served' => $item->served_at !== null,
-                    // A plate set aside for it, which the waiter is bringing
-                    'on_the_way' => $item->served_at === null && $item->ServedMeal !== null,
-                    'consumed' => $item->consumed_at !== null,
-                    'satisfaction' => $item->satisfaction,
-                ])->values()->all(),
-            ])->values()->all();
+            ->map(function (Order $order) use ($restaurant, $now) {
+                $stages = $this->satisfactionService->getServiceStages($order, $now);
+                $service = round(array_sum($stages), 2);
+                $items = $order->Items->sortBy('created_at');
+                // How satisfied the table would be paying now, or null before anything was served
+                $ratings = $items->map(fn (OrderItem $item) => $this->satisfactionService->estimate($item, $service))
+                    ->filter(fn (?float $rating) => $rating !== null);
+
+                return [
+                    'uuid' => $order->uuid,
+                    'table_uuid' => $order->table_uuid,
+                    'group' => $order->group,
+                    'status' => $order->status,
+                    'round' => $order->round,
+                    'rounds' => $this->describeRounds($order, $items, $now),
+                    'total_price' => $order->total_price,
+                    'tip' => $order->tip,
+                    'discount' => $order->discount,
+                    'payable' => $order->getPayable(),
+                    'wait_offset' => $order->wait_offset,
+                    'ordered_at' => $order->ordered_at->format('H:i'),
+                    'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
+                    'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
+                    'bill_requested' => $order->bill_requested_at !== null,
+                    'bill_taken' => $order->bill_taken_at !== null,
+                    'eaten' => $order->eaten_at !== null,
+                    'satisfaction' => $ratings->isEmpty() ? null : round($ratings->avg(), 1),
+                    'meal_satisfaction' => $this->satisfactionService->averageMeals($items),
+                    'service_satisfaction' => round($service / SatisfactionService::SERVICE_QUALITY_PER_SATISFACTION, 2),
+                    'service_quality' => $service,
+                    'service_stages' => $stages,
+                    // What the table's auto-orders still leave to the one taking the order
+                    'pending' => $order->status === Order::STATUS_TAKEN ? $this->autoOrderService->describePending($order, $restaurant) : [],
+                    'items' => $items->map(fn (OrderItem $item) => [
+                        'uuid' => $item->uuid,
+                        'round' => $item->round,
+                        'recipe_uuid' => $item->recipe_uuid,
+                        'name' => $item->name,
+                        'customer_uuid' => $item->customer_uuid,
+                        'customer_name' => $item->Customer?->getShownName(),
+                        'price' => $item->price,
+                        'served' => $item->served_at !== null,
+                        // A plate set aside for it, which the waiter is bringing
+                        'on_the_way' => $item->served_at === null && $item->ServedMeal !== null,
+                        'consumed' => $item->consumed_at !== null,
+                        // How much of the portion the customer has eaten, from 0 to 1
+                        'eaten' => min(1, $item->consume_progress / max(1, $item->getConsumeTime())),
+                        'quality' => $item->quality,
+                        'quality_stages' => $item->quality_stages,
+                        'meal_satisfaction' => $item->meal_satisfaction,
+                        'satisfaction' => $this->satisfactionService->estimate($item, $service),
+                    ])->values()->all(),
+                ];
+            })->values()->all();
+    }
+
+    /**
+     * Describes how each round of an order is coming along. The current round is as the order is, while the rounds
+     * before it are served and eaten by what their entries are
+     * @param Order $order The order
+     * @param Collection<OrderItem> $items The entries of the order, of every round
+     * @param Carbon $now The restaurant's current time
+     * @return array The rounds, from the first, each with its status, how long ago it was ordered and fulfilled, how
+     *               long it could take and whether it is eaten
+     */
+    private function describeRounds(Order $order, Collection $items, Carbon $now): array
+    {
+        $rounds = [];
+        for ($round = 1; $round <= $order->round; $round++) {
+            if ($round === $order->round) {
+                $rounds[] = [
+                    'round' => $round,
+                    'status' => $order->status,
+                    'ordered_minutes_ago' => $this->minutesSince($order->ordered_at, $now),
+                    'fulfilled_minutes_ago' => $order->fulfilled_at !== null ? $this->minutesSince($order->fulfilled_at, $now) : null,
+                    'wait_offset' => $order->wait_offset,
+                    'eaten' => $order->eaten_at !== null,
+                ];
+                continue;
+            }
+
+            $earlier = $items->where('round', $round);
+            $served = $earlier->every(fn (OrderItem $item) => $item->served_at !== null);
+            $rounds[] = [
+                'round' => $round,
+                'status' => $served ? Order::STATUS_FULFILLED : Order::STATUS_OPEN,
+                'ordered_minutes_ago' => $this->minutesSince(Carbon::parse($order->rounds[$round - 1]['ordered_at']), $now),
+                'fulfilled_minutes_ago' => $served && $earlier->isNotEmpty() ? $this->minutesSince($earlier->max('served_at'), $now) : null,
+                'wait_offset' => $order->rounds[$round - 1]['wait_offset'],
+                'eaten' => $earlier->every(fn (OrderItem $item) => $item->consumed_at !== null),
+            ];
+        }
+
+        return $rounds;
+    }
+
+    /**
+     * Describes the bill of a finished order: what each customer had and how much they liked it, what each step added
+     * to the service, and what was paid for the food and in tips
+     * @param Order $order The finished order
+     * @param float $customerTips What the customers tipped as they paid, in bits
+     * @param Carbon $now When it was finished, in the restaurant's time
+     * @return array The bill
+     */
+    public function describeBill(Order $order, float $customerTips, Carbon $now): array
+    {
+        $stages = $this->satisfactionService->getServiceStages($order, $now);
+
+        return [
+            'table_name' => $order->Table?->name,
+            'service_stages' => $stages,
+            'service_quality' => round(array_sum($stages), 2),
+            'service_satisfaction' => round(array_sum($stages) / SatisfactionService::SERVICE_QUALITY_PER_SATISFACTION, 2),
+            'satisfaction' => $this->satisfactionService->average($order->Items),
+            'items' => $order->Items->sortBy('created_at')->map(fn (OrderItem $item) => [
+                'name' => $item->name,
+                'customer_name' => $item->Customer?->getShownName(),
+                'price' => $item->price,
+                'quality' => $item->quality,
+                'quality_stages' => $item->quality_stages,
+                'meal_satisfaction' => $item->meal_satisfaction,
+                'satisfaction' => $item->satisfaction,
+            ])->values()->all(),
+            'food' => round($order->total_price - $order->discount, 2),
+            'tip' => $order->tip,
+            'customer_tip' => $customerTips,
+            'payable' => $order->getPayable(),
+        ];
     }
 
     //| Placing & editing
 
     /**
-     * Places an order at a table, which its waiter then takes, a while for each customer seated there. Each item is a
-     * single portion of a recipe, for one customer seated at the table or for the table as a whole, and becomes an
+     * Places an order for a group at a table, which its waiter then takes, a while for each customer in the group. Each
+     * item is a single portion of a recipe, for one customer of the group or for the group as a whole, and becomes an
      * entry of its own, at the recipe's sale price when it is on sale. It is paid for once finished
      * @param Restaurant $restaurant The restaurant
      * @param Table $table The table ordering
      * @param array $items The items, each with a recipe and the customer it is for, or null for the table. Without any,
      *                     the waiter goes to take the order, and what was ordered is noted down once they are done
+     * @param int|null $waitOffset How many minutes the table may wait for its food, or null for the default
+     * @param int|null $group The group of the table ordering, or null for the first one there
      * @return Order The placed order
-     * @throws InvalidArgumentException Thrown when nobody waits the table, an order is already being taken there, or a
-     *                                  customer isn't seated there
+     * @throws InvalidArgumentException Thrown when nobody waits the table, an order is already being taken for the group,
+     *                                  or a customer isn't seated in it
      */
-    public function placeOrder(Restaurant $restaurant, Table $table, array $items): Order
+    public function placeOrder(Restaurant $restaurant, Table $table, array $items, ?int $waitOffset = null, ?int $group = null): Order
     {
         if ($table->employee_uuid === null) {
             throw new InvalidArgumentException('Nobody is waiting ' . $table->name);
         }
 
-        // A waiter goes to take one order at a table at a time, which has to be noted down before the next
-        $beingTaken = Order::where('table_uuid', $table->uuid)->whereIn('status', [Order::STATUS_TAKING, Order::STATUS_TAKEN])
-            ->whereDoesntHave('Items')->exists();
+        $group ??= (int) $table->Customers()->min('table_group') ?: 1;
+
+        // A waiter goes to take one order at a time for a group, which has to be noted down before the next
+        $beingTaken = Order::where('table_uuid', $table->uuid)->where('group', $group)->beingTaken()->exists();
         if ($items === [] && $beingTaken) {
             throw new InvalidArgumentException('An order is already being taken at ' . $table->name);
         }
 
         $sales = $restaurant->getSalePrices();
 
-        return DB::transaction(function () use ($restaurant, $table, $items, $sales) {
+        return DB::transaction(function () use ($restaurant, $table, $items, $sales, $waitOffset, $group) {
             $order = new Order();
             $order->restaurant_uuid = $restaurant->uuid;
             $order->table_uuid = $table->uuid;
+            $order->group = $group;
             $order->service_uuid = $restaurant->getCurrentService()?->uuid;
             $order->status = Order::STATUS_TAKING;
             $order->ordered_at = $restaurant->getNow();
             $order->total_price = 0;
+            $order->wait_offset = $waitOffset ?? Order::DEFAULT_WAIT_OFFSET;
+            $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table, $group);
             $order->save();
 
             foreach ($items as ['recipe' => $recipe, 'customer' => $customer]) {
@@ -125,7 +238,7 @@ class OrderService
             $order->recalculate($restaurant->getNow());
             $order->save();
 
-            $minutes = $table->Customers()->count() * self::ORDER_MINUTES_PER_CUSTOMER;
+            $minutes = $order->getMembers()->count() * self::ORDER_MINUTES_PER_CUSTOMER;
             $this->workService->queueOrderTaking($restaurant, $order, $table, $minutes);
 
             return $order->refresh();
@@ -139,10 +252,11 @@ class OrderService
      * @param Order $order The order
      * @param array $entries The items the order should have: existing ones with their item and customer, and new
      *                       ones with their recipe and customer
-     * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, or
-     *                                  a customer isn't seated at the table
+     * @param int|null $waitOffset How many minutes the table may wait for its food, or null to leave it as it is
+     * @throws InvalidArgumentException Thrown when the order is done, a served item is taken off, nothing is left, a
+     *                                  customer isn't seated in the group, or the auto-orders there aren't settled yet
      */
-    public function editOrder(Restaurant $restaurant, Order $order, array $entries): void
+    public function editOrder(Restaurant $restaurant, Order $order, array $entries, ?int $waitOffset = null): void
     {
         $this->assertActive($order);
         if ($entries === []) {
@@ -150,14 +264,19 @@ class OrderService
         }
 
         // What was ordered is only known once the waiter is done taking it
-        if ($order->status === Order::STATUS_TAKING && !$order->Items()->exists()) {
+        if ($order->status === Order::STATUS_TAKING && !$order->Items()->where('round', $order->round)->exists()) {
             throw new InvalidArgumentException('The order at ' . $order->Table->name . ' is still being taken');
+        }
+
+        // What the auto-orders ask for is settled first, as taking something off costs the service
+        if ($order->status === Order::STATUS_TAKEN && $order->getMembers()->whereNotNull('auto_order')->exists()) {
+            throw new InvalidArgumentException('The auto-orders at ' . $order->Table->name . ' still have to be settled');
         }
 
         $table = $order->Table;
         $sales = $restaurant->getSalePrices();
 
-        DB::transaction(function () use ($restaurant, $order, $entries, $table, $sales) {
+        DB::transaction(function () use ($restaurant, $order, $entries, $table, $sales, $waitOffset) {
             $kept = [];
             foreach ($entries as $entry) {
                 /** @var OrderItem|null $item */
@@ -167,13 +286,13 @@ class OrderService
                     continue;
                 }
 
-                $this->assertSeated($entry['customer'], $table);
+                $this->assertSeated($entry['customer'], $table, $order->group);
                 $item->customer_uuid = $entry['customer']?->uuid;
                 $item->save();
                 $kept[] = $item->uuid;
             }
 
-            foreach ($order->Items()->whereNotIn('uuid', $kept)->get() as $removed) {
+            foreach ($order->Items()->where('round', $order->round)->whereNotIn('uuid', $kept)->get() as $removed) {
                 // What has been brought to the table, or is on its way there, can't be taken off the order anymore
                 if ($removed->served_at !== null) {
                     throw new InvalidArgumentException($removed->name . ' has already been served');
@@ -188,9 +307,36 @@ class OrderService
             if ($order->status === Order::STATUS_TAKEN) {
                 $order->status = Order::STATUS_OPEN;
             }
+            if ($waitOffset !== null) {
+                $order->wait_offset = $waitOffset;
+            }
 
             $order->recalculate($restaurant->getNow());
             $order->save();
+        });
+    }
+
+    /**
+     * Has the table of an order order again, adding a round to the order that its waiter goes and takes
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @throws InvalidArgumentException Thrown when the order is done, nobody waits the table, or the order is still being
+     *                                  taken
+     */
+    public function reorder(Restaurant $restaurant, Order $order): void
+    {
+        $this->assertActive($order);
+        $table = $order->Table;
+        if ($table?->employee_uuid === null) {
+            throw new InvalidArgumentException('Nobody is waiting ' . $table?->name);
+        }
+        if (in_array($order->status, [Order::STATUS_TAKING, Order::STATUS_TAKEN], true)) {
+            throw new InvalidArgumentException('The order at ' . $table->name . ' is still being taken');
+        }
+
+        DB::transaction(function () use ($restaurant, $order, $table) {
+            $order->startRound($restaurant->getNow());
+            $this->workService->queueOrderTaking($restaurant, $order, $table, $order->getMembers()->count() * self::ORDER_MINUTES_PER_CUSTOMER);
         });
     }
 
@@ -258,7 +404,8 @@ class OrderService
     }
 
     /**
-     * Marks a served portion as eaten, which returns its serving equipment dirty. The order stays until it is finished
+     * Marks a served portion as eaten. Once every portion of the order is eaten, the waiter clears the plates away. The
+     * order stays until it is finished
      * @param Restaurant $restaurant The restaurant
      * @param OrderItem $item The portion
      * @throws InvalidArgumentException Thrown when the order is done, or the portion isn't served or already eaten
@@ -273,12 +420,7 @@ class OrderService
             throw new InvalidArgumentException($item->name . ' has already been eaten');
         }
 
-        DB::transaction(function () use ($restaurant, $item) {
-            $this->clearPlates($restaurant, [$item->uuid]);
-
-            $item->consumed_at = $restaurant->getNow();
-            $item->save();
-        });
+        $this->consumptionService->finish($restaurant, $item, $restaurant->getNow());
     }
 
     /**
@@ -306,23 +448,72 @@ class OrderService
     //| Finishing & cancelling
 
     /**
-     * Finishes an order, as the table pays and is done. What they pay goes into the shift total, and the serving
-     * equipment of anything still on the table returns dirty
+     * The table asks for the bill, after which the time until it is settled counts against the service
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order
+     * @throws InvalidArgumentException Thrown when the order is done, or the bill was already asked for
+     */
+    public function requestBill(Restaurant $restaurant, Order $order): void
+    {
+        $this->assertActive($order);
+        if ($order->bill_requested_at !== null) {
+            throw new InvalidArgumentException($order->Table?->name . ' already asked for the bill');
+        }
+
+        $order->bill_requested_at = $restaurant->getNow();
+        $order->save();
+    }
+
+    /**
+     * Has the waiter of the table go and take the bill, which takes them a while for everyone in the group. Once they
+     * arrive, the bill waits to be settled
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @throws InvalidArgumentException Thrown when the order is done, the table hasn't asked for the bill, nobody waits
+     *                                  the table, or the bill is already being taken or was taken
+     */
+    public function takeBill(Restaurant $restaurant, Order $order): void
+    {
+        $this->assertActive($order);
+        $table = $order->Table;
+        if ($order->bill_requested_at === null) {
+            throw new InvalidArgumentException($table?->name . ' has not asked for the bill');
+        }
+        if ($table?->employee_uuid === null) {
+            throw new InvalidArgumentException('Nobody is waiting ' . $table?->name);
+        }
+        if ($order->bill_taken_at !== null || Work::where('order_uuid', $order->uuid)->where('billing', true)->exists()) {
+            throw new InvalidArgumentException('The bill of ' . $table->name . ' is already being taken');
+        }
+
+        $this->workService->queueBilling($restaurant, $order, $table, $order->getMembers()->count() * self::BILL_MINUTES_PER_CUSTOMER);
+    }
+
+    /**
+     * Finishes an order, as the table pays and is done. The customers rate their portions together with the service,
+     * what they pay goes into the shift total, and the waiter takes the plates still on the table back to the kitchen
+     * @param Restaurant $restaurant The restaurant
+     * @param Order $order The order
+     * @return float What the customers tipped as they paid, in bits
      * @throws InvalidArgumentException Thrown when the order is already done
      */
-    public function finishOrder(Restaurant $restaurant, Order $order): void
+    public function finishOrder(Restaurant $restaurant, Order $order): float
     {
         $this->assertActive($order);
 
-        DB::transaction(function () use ($restaurant, $order) {
-            $this->clearTable($restaurant, $order);
+        return DB::transaction(function () use ($restaurant, $order) {
+            // The plates on their way go back at once, while the waiter takes the ones on the table away
+            $this->clearPlates($restaurant, $order->Items()->whereNull('served_at')->pluck('uuid')->all());
+            Work::where('order_uuid', $order->uuid)->delete();
+            $this->consumptionService->takeAway($restaurant, $order);
+            $this->satisfactionService->rateOrder($order, $restaurant->getNow());
 
             // Orders placed before they were paid on finishing are already in the shift total. The customers tip as
             // they pay, for the portions that satisfied them enough
+            $tips = 0.0;
             if ($order->paid_at === null) {
-                $order->tip = round($order->tip + $this->getCustomerTips($order), 2);
+                $tips = $this->getCustomerTips($order);
+                $order->tip = round($order->tip + $tips, 2);
                 $restaurant->shift_total = round($restaurant->shift_total + $order->getPayable(), 2);
                 $restaurant->save();
                 $order->paid_at = $restaurant->getNow();
@@ -330,6 +521,8 @@ class OrderService
 
             $order->status = Order::STATUS_FINISHED;
             $order->save();
+
+            return $tips;
         });
     }
 
@@ -337,7 +530,8 @@ class OrderService
      * Works out what the customers of an order tip as they pay. A customer tips for each of their portions that was
      * served leaving them at least as satisfied as they expect, a share of its price for each satisfaction from their
      * expectation on: their tip rate for meeting it, twice that for one above it, and so on. All together it never goes
-     * over their tip cap. Portions for the table as a whole, and of customers no longer around, go without
+     * over their tip cap, nor over their budget. Portions for the table as a whole, and of customers no longer around, go
+     * without. The tip is rounded up to whole bits
      * @param Order $order The order
      * @return float What they tip together, in bits
      */
@@ -350,12 +544,15 @@ class OrderService
                 continue;
             }
 
-            $tip = $items->filter(fn (OrderItem $item) => $item->satisfaction !== null && $item->satisfaction >= $customer->tip_expectation)
-                ->sum(fn (OrderItem $item) => $item->price * $customer->tip_rate / 100 * ($item->satisfaction - $customer->tip_expectation + 1));
-            $tips += min($tip, $customer->tip_cap);
+            // Satisfaction counts in whole stars, so a portion that falls short of the next one doesn't earn its tip
+            $tip = $items->filter(fn (OrderItem $item) => $item->satisfaction !== null && floor($item->satisfaction) >= $customer->tip_expectation)
+                ->sum(fn (OrderItem $item) => $item->price * $customer->tip_rate / 100 * (floor($item->satisfaction) - $customer->tip_expectation + 1));
+            // A customer with a budget never goes over it with their tip
+            $cap = $customer->budget === null ? $customer->tip_cap : min($customer->tip_cap, max(0, $customer->budget - $items->sum('price')));
+            $tips += min($tip, $cap);
         }
 
-        return round($tips, 2);
+        return ceil($tips);
     }
 
     /**
@@ -424,14 +621,19 @@ class OrderService
     /**
      * Adds a portion of a recipe to an order, at its sale price when it is on sale
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
-     * @throws InvalidArgumentException Thrown when the customer isn't seated at the table
+     * @throws InvalidArgumentException Thrown when the customer isn't seated in the group of the order, or only orders
+     *                                  from the menu and the recipe is off it
      */
     private function addItem(Order $order, ?Table $table, Recipe $recipe, ?Customer $customer, array $sales): OrderItem
     {
-        $this->assertSeated($customer, $table);
+        $this->assertSeated($customer, $table, $order->group);
+        if ($customer !== null && !$customer->ordersRecipe($recipe)) {
+            throw new InvalidArgumentException($customer->getShownName() . ' only orders from the menu, and ' . $recipe->name . ' is off it');
+        }
 
         $item = new OrderItem();
         $item->order_uuid = $order->uuid;
+        $item->round = $order->round;
         $item->recipe_uuid = $recipe->uuid;
         $item->customer_uuid = $customer?->uuid;
         $item->name = $recipe->name;
@@ -475,12 +677,12 @@ class OrderService
     }
 
     /**
-     * @throws InvalidArgumentException Thrown when a customer isn't seated at the table
+     * @throws InvalidArgumentException Thrown when a customer isn't seated in the group at the table
      */
-    private function assertSeated(?Customer $customer, ?Table $table): void
+    private function assertSeated(?Customer $customer, ?Table $table, int $group): void
     {
-        if ($customer !== null && $table !== null && $customer->table_uuid !== $table->uuid) {
-            throw new InvalidArgumentException($customer->getShownName() . ' isn\'t seated at ' . $table->name);
+        if ($customer !== null && $table !== null && ($customer->table_uuid !== $table->uuid || $customer->table_group !== $group)) {
+            throw new InvalidArgumentException($customer->getShownName() . ' isn\'t seated in group ' . $group . ' at ' . $table->name);
         }
     }
 

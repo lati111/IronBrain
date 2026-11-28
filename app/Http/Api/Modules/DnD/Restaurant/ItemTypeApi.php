@@ -5,6 +5,7 @@ use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
+use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,9 +36,11 @@ class ItemTypeApi extends AbstractInventoryApi
         $invalid = $this->validateRequest($request, [
             'name'       => 'required|string|max:64',
             'category'   => 'nullable|string|max:64',
+            'tags'       => 'nullable|string|max:255',
             'expires_in' => 'required|integer|min:0',
             'size'       => 'required|numeric|gt:0|max:999999',
             'quality'    => 'nullable|integer|min:-9999|max:9999',
+            'difficulty' => 'nullable|integer|min:-9999|max:9999',
             'parent_uuid' => 'nullable|string|max:255',
             'icon'       => 'nullable|image|max:2048',
         ]);
@@ -60,9 +63,11 @@ class ItemTypeApi extends AbstractInventoryApi
         $ingredient->parent_uuid     = $parentUuid;
         $ingredient->name            = $request->get('name');
         $ingredient->category        = $this->normalizeCategory($request->get('category'));
+        $ingredient->tags            = $this->normalizeTags($request->get('tags'));
         $ingredient->expires_in      = (int) $request->get('expires_in');
         $ingredient->size            = round((float) $request->get('size'), 2);
         $ingredient->quality         = (int) $request->get('quality', 0);
+        $ingredient->difficulty      = (int) $request->get('difficulty', 0);
 
         if ($request->hasFile('icon')) {
             $ingredient->icon = FileStorage::putFile(self::INGREDIENT_ICON_PATH, $request->file('icon'));
@@ -85,9 +90,11 @@ class ItemTypeApi extends AbstractInventoryApi
         $invalid = $this->validateRequest($request, [
             'name'       => 'nullable|string|max:64',
             'category'   => 'nullable|string|max:64',
+            'tags'       => 'nullable|string|max:255',
             'expires_in' => 'nullable|integer|min:0',
             'size'       => 'nullable|numeric|gt:0|max:999999',
             'quality'    => 'nullable|integer|min:-9999|max:9999',
+            'difficulty' => 'nullable|integer|min:-9999|max:9999',
             'parent_uuid' => 'nullable|string|max:255',
             'icon'       => 'nullable|image|max:2048',
         ]);
@@ -107,9 +114,11 @@ class ItemTypeApi extends AbstractInventoryApi
 
         $ingredient->name       = $request->get('name', $ingredient->name);
         $ingredient->category   = $request->has('category') ? $this->normalizeCategory($request->get('category')) : $ingredient->category;
+        $ingredient->tags       = $request->has('tags') ? $this->normalizeTags($request->get('tags')) : $ingredient->tags;
         $ingredient->expires_in = $request->has('expires_in') ? (int) $request->get('expires_in') : $ingredient->expires_in;
         $ingredient->size       = $request->has('size') ? round((float) $request->get('size'), 2) : $ingredient->size;
         $ingredient->quality    = $request->filled('quality') ? (int) $request->get('quality') : $ingredient->quality;
+        $ingredient->difficulty = $request->filled('difficulty') ? (int) $request->get('difficulty') : $ingredient->difficulty;
 
         if ($request->has('parent_uuid')) {
             $parentUuid = $request->get('parent_uuid');
@@ -330,5 +339,16 @@ class ItemTypeApi extends AbstractInventoryApi
     {
         $category = trim($category ?? '');
         return $category === '' ? null : $category;
+    }
+
+    /**
+     * Tidies up comma separated tags as entered, where no tags means none
+     * @param string|null $tags The tags as entered
+     * @return string|null The tags, lowercase and comma separated, or null for none
+     */
+    private function normalizeTags(?string $tags): ?string
+    {
+        $tags = implode(',', Recipe::splitTags($tags));
+        return $tags === '' ? null : $tags;
     }
 }

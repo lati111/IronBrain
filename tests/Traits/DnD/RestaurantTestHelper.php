@@ -75,6 +75,7 @@ trait RestaurantTestHelper
         $customer->restaurant_uuid = $restaurant->uuid;
         $customer->table_uuid = $table?->uuid;
         $customer->seat = $table !== null ? $seat : null;
+        $customer->table_group = $table !== null ? 1 : null;
         $customer->name = $name;
         // Known by their name to everyone, unless a test hides it
         $customer->revealed = true;

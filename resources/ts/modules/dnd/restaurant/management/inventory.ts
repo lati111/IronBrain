@@ -11,7 +11,7 @@ export const state = {
     apiUrl: '',
     /** Players only move ingredients between the storage spaces and out of the pile */
     isPlayer: false,
-    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], conversions: [], recipes: []} as Inventory,
+    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], conversions: [], recipes: [], menu_presets: []} as Inventory,
     activeTab: 'ingredient' as SidebarTab,
     /** The uuid of what is open in the edit modal of each sidebar tab, or null when the modal is for something new */
     editing: {ingredient: null, equipment: null, recipe: null, conversion: null} as Record<SidebarTab, string | null>,
@@ -49,11 +49,12 @@ export function render(): void {
 /**
  * Posts to an inventory endpoint and shows the updated inventory it returns
  * @param announce Whether to show the message the server responds with
+ * @param repeatable Whether the same request is meant to be sent again straight away
  * @return The response data, or null when the request failed
  */
-export async function postInventory(url: string, data: FormData | string = new FormData(), announce: boolean = false): Promise<any | null> {
+export async function postInventory(url: string, data: FormData | string = new FormData(), announce: boolean = false, repeatable: boolean = false): Promise<any | null> {
     try {
-        const response = await postOnce(url, data);
+        const response = await postOnce(url, data, repeatable);
         if (!response?.ok) return null;
         if (announce) response.announce();
 
@@ -111,6 +112,16 @@ export function getIngredientCategories(): string[] {
 /** Every category the restaurant's recipes fall under, alphabetically */
 export function getRecipeCategories(): string[] {
     return sortedUnique(state.inventory.recipes.map((recipe) => recipe.category));
+}
+
+/** How many recipes and ingredients have each tag of their own */
+export function getTagCounts(): Record<string, number> {
+    const counts: Record<string, number> = {};
+    const tags = [...state.inventory.recipes.flatMap((recipe) => recipe.tags), ...state.inventory.ingredients.flatMap((ingredient) => ingredient.tags)];
+    for (const tag of tags) {
+        counts[tag] = (counts[tag] ?? 0) + 1;
+    }
+    return counts;
 }
 
 /** Every type of recipe the restaurant has, alphabetically */

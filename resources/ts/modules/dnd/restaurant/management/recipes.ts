@@ -1,10 +1,11 @@
 import {closeModal, openModal} from "../../../../components/modal";
 import {formatMoney, refreshMoneyInputs, setField} from "../shared";
 import {cloneTemplate, setFormValues, setIcon, setModalMode} from "../dom";
+import {attachTagAutocomplete} from "../tags";
 import {setAmountStep} from "./amount-modal";
 import {
     findRecipe, getComponentCategory, getDefinition, getIcon, getIngredientCategories, getRecipeCategories,
-    getRecipeTypes, postInventory, roundAmount, state,
+    getRecipeTypes, getTagCounts, postInventory, roundAmount, state,
 } from "./inventory";
 import {createListRow, hideRowActions} from "./sidebar";
 import {
@@ -47,13 +48,15 @@ const recipeRemoved: Record<RecipeListKind, Set<string>> = {
 export function renderRecipeRows(list: HTMLElement, search: string): number {
     // Variants are listed under their base recipe
     const recipes = state.inventory.recipes;
-    const ordered = recipes.filter((recipe) => recipe.parent_uuid === null).flatMap((base) =>
-        [base, ...recipes.filter((recipe) => recipe.parent_uuid === base.uuid)]);
+    const onMenuFirst = (list: RecipeType[]) => [...list].sort((a, b) => Number(b.on_menu) - Number(a.on_menu));
+    const ordered = onMenuFirst(recipes.filter((recipe) => recipe.parent_uuid === null)).flatMap((base) =>
+        [base, ...onMenuFirst(recipes.filter((recipe) => recipe.parent_uuid === base.uuid))]);
 
     for (const recipe of ordered.filter((recipe) => recipe.name.toLowerCase().includes(search))) {
         const row = createListRow();
         row.classList.add('clickable');
         row.classList.toggle('recipe-variant-row', recipe.parent_uuid !== null);
+        row.classList.toggle('off-menu', !recipe.on_menu);
         setIcon(row, null);
         setField(row, 'name', recipe.parent_uuid !== null ? `↳ ${recipe.name}` : recipe.name);
         setField(row, 'stored', formatMoney(recipe.price));
@@ -82,6 +85,7 @@ export function openRecipeModal(uuid: string | null): void {
     form.reset();
 
     fillRecipeTextOptions();
+    attachRecipeTags(form);
     fillRecipeParentSelect(recipe);
     recipeBase = recipe?.parent_uuid != null ? findRecipe(recipe.parent_uuid) : null;
     applyRecipeMode();
@@ -93,6 +97,7 @@ export function openRecipeModal(uuid: string | null): void {
             name:        recipe.name,
             type:        recipe.type,
             category:    recipe.category ?? '',
+            tags:        recipe.tags.join(', '),
             description: recipe.description ?? '',
             ...Object.fromEntries(RECIPE_NUMBER_FIELDS.map((field) =>
                 [field, String(changes !== null ? changes.stats[field] : recipe[field])])),
@@ -183,6 +188,15 @@ function fillRecipeParentSelect(recipe: RecipeType | null): void {
 
     select.value = recipe?.parent_uuid ?? '';
     select.disabled = recipe !== null;
+}
+
+/** Suggests the tags of the other recipes when entering a recipe's, which is only set up once */
+function attachRecipeTags(form: HTMLFormElement): void {
+    const input = form.elements.namedItem('tags') as HTMLInputElement;
+    if (input.dataset.suggesting === 'true') return;
+
+    input.dataset.suggesting = 'true';
+    attachTagAutocomplete(input, getTagCounts);
 }
 
 /** Suggests the existing types and categories when entering a recipe's */

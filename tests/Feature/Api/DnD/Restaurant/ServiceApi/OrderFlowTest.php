@@ -12,6 +12,7 @@ use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
 use App\Models\DnD\Restaurant\Table;
+use App\Models\DnD\Restaurant\Work;
 use App\Service\DnD\Restaurant\OrderService;
 use Illuminate\Testing\TestResponse;
 use Tests\Feature\AbstractFeatureTester;
@@ -146,7 +147,7 @@ class OrderFlowTest extends AbstractFeatureTester
         $response = $this->placeOrder([$this->item($merry)]);
 
         $response->assertBadRequest();
-        $this->assertEquals('Merry isn\'t seated at Booth', $response->json('message'));
+        $this->assertEquals('Merry isn\'t seated in group 1 at Booth', $response->json('message'));
         $this->assertFalse(Order::where('restaurant_uuid', $this->restaurant->uuid)->exists());
         $this->assertEquals(0.0, $this->restaurant->fresh()->shift_total);
     }
@@ -359,7 +360,7 @@ class OrderFlowTest extends AbstractFeatureTester
         return $this->callService('order.' . $route, $parameters, array_merge(['order_uuid' => $order->uuid], $routeParameters));
     }
 
-    public function test_consuming_returns_serving_equipment_dirty_but_keeps_the_order(): void
+    public function test_consuming_leaves_the_plate_until_the_waiter_takes_it_back_but_keeps_the_order(): void
     {
         $order = $this->placeServedOrder();
 
@@ -367,9 +368,13 @@ class OrderFlowTest extends AbstractFeatureTester
 
         $this->assertEquals(Order::STATUS_FULFILLED, $order->fresh()->status);
         $this->assertNotNull($order->Items()->first()->consumed_at);
+        $this->assertNotNull($order->fresh()->eaten_at);
+        $this->assertEquals([1, 0], [$this->plate->fresh()->amount_in_use, $this->plate->fresh()->amount_dirty]);
+
+        $this->advance(OrderService::DELIVERY_MINUTES);
+
         $this->assertFalse(ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->exists());
-        $this->assertEquals(0, $this->plate->fresh()->amount_in_use);
-        $this->assertEquals(1, $this->plate->fresh()->amount_dirty);
+        $this->assertEquals([0, 1], [$this->plate->fresh()->amount_in_use, $this->plate->fresh()->amount_dirty]);
     }
 
     public function test_single_items_can_be_consumed(): void
@@ -385,8 +390,8 @@ class OrderFlowTest extends AbstractFeatureTester
 
         $response->assertOk();
         $this->assertEquals([true, false], array_column($response->json('data.orders.0.items'), 'consumed'));
-        $this->assertEquals(1, $this->plate->fresh()->amount_in_use);
-        $this->assertEquals(1, $this->plate->fresh()->amount_dirty);
+        $this->assertNull($order->fresh()->eaten_at);
+        $this->assertEquals([2, 0], [$this->plate->fresh()->amount_in_use, $this->plate->fresh()->amount_dirty]);
     }
 
     public function test_only_served_portions_can_be_consumed(): void
@@ -414,8 +419,9 @@ class OrderFlowTest extends AbstractFeatureTester
         $this->assertEquals(6.5, $this->restaurant->fresh()->shift_total);
         $this->assertEquals('12:06', $order->fresh()->paid_at->format('H:i'));
         $this->assertEquals([], $response->json('data.orders'));
-        // The plate still on the table is cleared away
-        $this->assertEquals(1, $this->plate->fresh()->amount_dirty);
+        // The plate still on the table is taken back by the waiter
+        $this->assertEquals(0, $this->plate->fresh()->amount_dirty);
+        $this->assertEquals(1, Work::where('clearing', true)->count());
     }
 
     public function test_a_discount_never_makes_the_table_get_money(): void
@@ -508,6 +514,23 @@ class OrderFlowTest extends AbstractFeatureTester
         $this->assertEquals(15.0, $order->fresh()->total_price);
     }
 
+    public function test_auto_ordered_items_cannot_be_given_to_another_customer(): void
+    {
+        $this->placeOrder([$this->item($this->bilbo)]);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        $order->status = Order::STATUS_TAKEN;
+        $order->save();
+        $item = $order->Items()->first();
+
+        $response = $this->orderAction('edit', $order, ['items' => [
+            ['uuid' => $item->uuid, 'customer_uuid' => $this->frodo->uuid],
+        ]]);
+
+        $response->assertBadRequest();
+        $this->assertEquals('Auto-ordered items stay with their customer', $response->json('message'));
+        $this->assertEquals($this->bilbo->uuid, $item->fresh()->customer_uuid);
+    }
+
     public function test_served_items_cannot_be_removed(): void
     {
         $order = $this->placeServedOrder();
@@ -545,5 +568,38 @@ class OrderFlowTest extends AbstractFeatureTester
         $response = $this->orderAction('edit', $first, ['items' => [['uuid' => $foreign->uuid, 'customer_uuid' => null]]]);
 
         $response->assertNotFound();
+    }
+
+    public function test_ordering_again_adds_a_round_to_the_same_order(): void
+    {
+        $order = $this->placeServedOrder();
+        $this->orderAction('consume', $order)->assertOk();
+
+        $this->orderAction('reorder', $order)->assertOk();
+
+        $order->refresh();
+        $this->assertEquals(1, Order::where('table_uuid', $this->table->uuid)->count());
+        $this->assertEquals([2, Order::STATUS_TAKING], [$order->round, $order->status]);
+        $this->assertNull($order->eaten_at);
+
+        // The next round is noted down once the waiter is done with it, next to the first
+        $this->advance(OrderService::ORDER_MINUTES_PER_CUSTOMER * 4);
+        $this->noteOrder($order, [$this->item($this->bilbo)])->assertOk();
+        $this->assertEquals([1, 2], $order->Items()->orderBy('round')->pluck('round')->all());
+
+        $rounds = collect($this->advance(1)->json('data.orders'))->firstWhere('uuid', $order->uuid)['rounds'];
+        $this->assertEquals([1, 2], array_column($rounds, 'round'));
+        $this->assertEquals([Order::STATUS_FULFILLED, Order::STATUS_OPEN], array_column($rounds, 'status'));
+        $this->assertEquals([true, false], array_column($rounds, 'eaten'));
+    }
+
+    public function test_an_order_cannot_be_reordered_while_it_is_being_taken(): void
+    {
+        $order = $this->startOrder();
+
+        $response = $this->orderAction('reorder', $order);
+
+        $response->assertBadRequest();
+        $this->assertEquals('The order at Booth is still being taken', $response->json('message'));
     }
 }
