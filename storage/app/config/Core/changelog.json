@@ -1,11 +1,21 @@
 [
     {
         "version": "2.2.0",
-        "date": "2026-11-18",
+        "date": "2026-11-28",
         "modules": {
             "Core": {
+                "Permissions": {
+                    "permission": "config.role.view",
+                    "changes": [
+                        "Added a permissions page listing every permission"
+                    ]
+                },
                 "General": [
-                    "Added a changelog page listing the updates made to the website",
+                    "Added a changelog page listing the updates made to the website, with a changelog per module",
+                    {
+                        "text": "Added a command to update the module times based on the changelog",
+                        "permission": "admin"
+                    },
                     {
                         "text": "Packages are now updated for security fixes",
                         "permission": "admin"
@@ -16,19 +26,26 @@
                 "Fantasy Timeline": {
                     "permission": "dnd_timeline.access",
                     "changes": [
-                        "Added the new Fantasy Timeline module"
+                        "Added the new Fantasy Timeline module, with a homepage, a timeline view and filters"
                     ]
                 },
                 "Restaurant Simulator": {
                     "permission": "dnd_restaurant.access",
                     "changes": [
+                        "Added a restaurant menu",
+                        "Customers can now be planned ahead of time on the guestlist",
+                        "Customers now have a set stay duration and food preferences",
+                        "Customers now eat their meals, and groups of customers order together",
+                        "Customers can now place re-orders",
+                        "Cleaning is now done automatically",
+                        "Added a skip to event button to the service page",
+                        "Added customer stats and improved the service page UI",
                         "Unknown customers now have their names hidden by default, until the owner reveals them",
-                        "Customers now tip automatically based upon the satisfaction level, with their own expectation, rate and cap",
-                        "Meal quality now depends on how well the cookers are attended, with meals that nobody cooks losing quality",
-                        "Equipment now adds a quality bonus and multiplier to the meals made with it",
-                        "Boosts now also affect the quality of meals",
+                        "Customers now tip automatically based upon the satisfaction level, with their own expectation, rate and cap, and the default tips have changed",
+                        "Satisfaction and meal quality have been reworked: quality depends on how well the cookers are attended, and meals that nobody cooks lose quality",
+                        "Equipment and boosts now improve the quality of the meals made with them",
                         "Cooks now prep at half speed while they also look after the cookers",
-                        "Seating a customer now immediately sends the waiter to take their order, combining serving and taking an order into one flow",
+                        "Serving and waiting have been expanded, and seating a customer now immediately sends the waiter to take their order",
                         "Players with the service page open now count as online"
                     ]
                 }
