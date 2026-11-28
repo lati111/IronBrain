@@ -34,6 +34,7 @@ class ServiceStateService
         private readonly BoostService $boostService,
         private readonly WorkStateService $workStateService,
         private readonly OrderService $orderService,
+        private readonly SkipService $skipService,
     ) {
     }
 
@@ -47,6 +48,8 @@ class ServiceStateService
         return $this->getKitchen($restaurant)
             + $this->workStateService->describe($restaurant)
             + ['orders' => $this->orderService->describeOrders($restaurant)]
+            // What happens next, which the clock can be moved forward to
+            + ['events' => $this->skipService->getEvents($restaurant)]
             // How many changes the restaurant has seen, which a refresh sends along to learn whether anything changed
             + ['version' => $restaurant->state_version];
     }

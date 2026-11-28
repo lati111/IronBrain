@@ -2,7 +2,7 @@ import {describeSpeedBonus, formatMoney, setField, setupDropTarget} from "./shar
 import {describeQualityStages} from "./kitchen/breakdown";
 import {getDraggedMeal, MEAL_MIME, setupBoostTarget, setupPlateDrag} from "./kitchen/drag";
 import {
-    addAction, cloneTemplate, createNote, createProgressBar, describeJobTimer, formatMinutes, makeReadOnly,
+    addAction, cloneTemplate, createNote, createProgressBar, createSpan, describeJobTimer, formatMinutes, makeReadOnly,
 } from "./kitchen/elements";
 import {renderEquipment} from "./kitchen/equipment";
 import {chooseCookingEquipment} from "./kitchen/meal-planning";
@@ -14,7 +14,7 @@ import {renderStaff, setupStaffDropTargets} from "./kitchen/staff";
 import {
     getServiceState, isPlayer, loadServiceState, mayWaitAny, mayWorkAt, onServiceState, post, postParameters, startRefreshing,
 } from "./kitchen/state";
-import {Meal, Plate, ServiceState, WorkJob, WorkStationCode} from "./kitchen/types";
+import {Meal, Plate, ServiceEvent, ServiceState, WorkJob, WorkStationCode} from "./kitchen/types";
 
 /** The service clock and the kitchen of the service page */
 
@@ -24,6 +24,7 @@ export async function initKitchen(url: string): Promise<void> {
     // Added before anything else listens, so the kitchen is shown first whenever the state changes
     onServiceState(renderKitchen);
     setupMealMenuClosing();
+    setupSkipMenuClosing();
 
     // Done meals can be taken out of their cooker by dropping them in the serving area, by the cooks
     setupDropTarget(document.getElementById('kitchen-serving') as HTMLElement, MEAL_MIME, (uuid) => {
@@ -109,10 +110,70 @@ function renderClock(): void {
     const date = new Date(`${clock.date}T00:00:00`);
     document.getElementById('service-date')!.textContent = date.toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
     document.getElementById('service-shift-total')!.textContent = formatMoney(clock.shift_total);
+    renderSkipMenu();
 }
 
 async function advanceTime(minutes: number): Promise<void> {
     await postParameters('/time', {advance: String(minutes)}, false);
+}
+
+/** Lists the events that can be skipped to, and tells the button what the closest one is */
+function renderSkipMenu(): void {
+    const next = document.getElementById('skip-next');
+    if (next === null) return;
+
+    const events = getState().events;
+    next.title = events.length > 0 ? `Skips to ${events[0].label} at ${events[0].at}` : 'Nothing is about to happen';
+    (next as HTMLButtonElement).disabled = events.length === 0;
+    (document.getElementById('skip-toggle') as HTMLButtonElement).disabled = events.length === 0;
+
+    const menu = document.getElementById('skip-menu') as HTMLElement;
+    menu.replaceChildren(...events.map(createSkipOption));
+    if (events.length === 0) menu.classList.add('hidden');
+}
+
+/** Creates the entry of an event in the list, which skips to it when clicked */
+function createSkipOption(event: ServiceEvent): HTMLElement {
+    const option = document.createElement('li');
+    const button = document.createElement('button');
+    button.className = 'skip-menu-option interactive';
+    button.type = 'button';
+    button.append(createSpan(event.label, ''), createSpan(event.at, 'text-gray-500'));
+    button.addEventListener('click', () => skipTo(event));
+    option.appendChild(button);
+    return option;
+}
+
+/** Moves the clock forward to an event */
+async function skipTo(event: ServiceEvent): Promise<void> {
+    closeSkipMenu();
+    await advanceTime(event.minutes);
+}
+
+/** Moves the clock forward to the closest event */
+async function skipToNext(): Promise<void> {
+    const next = getState().events[0];
+    if (next !== undefined) await skipTo(next);
+}
+
+/** Closes the list of events when clicking elsewhere or pressing Escape */
+function setupSkipMenuClosing(): void {
+    document.addEventListener('click', (event) => {
+        if ((event.target as HTMLElement).closest('#skip-menu, #skip-toggle') === null) closeSkipMenu();
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeSkipMenu();
+    });
+}
+
+/** Hides the list of events to skip to */
+function closeSkipMenu(): void {
+    document.getElementById('skip-menu')?.classList.add('hidden');
+}
+
+/** Opens or closes the list of events to skip to */
+function toggleSkipMenu(): void {
+    document.getElementById('skip-menu')!.classList.toggle('hidden');
 }
 
 async function setServiceTime(time: string): Promise<void> {
@@ -271,3 +332,5 @@ function renderStationProgress(): void {
 
 (<any>window).advanceTime    = advanceTime;
 (<any>window).setServiceTime = setServiceTime;
+(<any>window).skipToNext     = skipToNext;
+(<any>window).toggleSkipMenu = toggleSkipMenu;
