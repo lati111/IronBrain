@@ -214,6 +214,7 @@ class BoostService
             $finishedAt = $this->cook($meal, $from, $to, $boosts, $attendance);
             $this->schedule($meal, $finishedAt ?? $this->project($meal, $to, $boosts));
             if ($finishedAt !== null && $attendance['absent']) {
+                $meal->unattended = true;
                 $meal->burnt = round($meal->burnt + self::BURN_PER_MINUTE * ($to->getTimestamp() - $finishedAt->getTimestamp()) / 60, 2);
             }
             $meal->save();
@@ -221,7 +222,8 @@ class BoostService
     }
 
     /**
-     * Burns the meals that are done but still in a cooker over a stretch of time without a cook
+     * Burns the meals that finished without a cook there and are still in a cooker, over a stretch of time without a
+     * cook. A meal that finished while a cook was there never burns
      * @param Restaurant $restaurant The restaurant
      * @param Carbon $from When the stretch starts, in the restaurant's time
      * @param Carbon $to When it ends
@@ -230,7 +232,7 @@ class BoostService
     {
         $minutes = ($to->getTimestamp() - $from->getTimestamp()) / 60;
         $done = Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)
-            ->where('cooking_ends_at', '<=', $from)->get();
+            ->where('unattended', true)->where('cooking_ends_at', '<=', $from)->get();
 
         foreach ($done as $meal) {
             $meal->burnt = round($meal->burnt + self::BURN_PER_MINUTE * $minutes, 2);

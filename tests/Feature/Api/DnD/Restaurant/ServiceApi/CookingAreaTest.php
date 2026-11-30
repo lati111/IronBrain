@@ -183,6 +183,18 @@ class CookingAreaTest extends AbstractFeatureTester
         $this->assertEquals(0, $this->getStage($meal, 'burnt'));
     }
 
+    public function test_a_meal_done_with_a_cook_there_does_not_burn_once_the_cook_leaves(): void
+    {
+        $cook = $this->hireCook('Remy', 3);
+        $meal = $this->cookStew();
+        $this->advance(20);
+        $this->assign($cook);
+
+        $this->advance(10);
+
+        $this->assertEquals(0, $this->getStage($meal, 'burnt'));
+    }
+
     //| the cook's skill
 
     public function test_a_cook_adds_their_cooking_quality_over_the_time_they_cook(): void

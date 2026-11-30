@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property float cooking_absent How many of those minutes no cook was there
  * @property float cooking_skill The cooking quality of the cooks over the cooking, added up per minute
  * @property float burnt The true quality lost while it was done in the cooker without a cook
+ * @property bool unattended Whether no cook was there when the meal finished cooking, which is what makes it burn
  * @property string|null cooker_uuid The uuid of the cooker equipment the meal is in, while cooking
  * @property integer|null cooker_slot Which piece of the cooker equipment the meal occupies, from 1
  * @property Carbon|null cooking_ends_at When the meal is done cooking, in the restaurant's time. While it is still
@@ -83,6 +84,7 @@ class Meal extends RestaurantDataModel
         'cooking_multiplier' => 'float',
         'ingredient_difficulty' => 'integer',
         'burnt'           => 'float',
+        'unattended'      => 'boolean',
         'cooking_minutes' => 'float',
         'cooking_absent'  => 'float',
         'cooking_skill'   => 'float',
