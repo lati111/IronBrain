@@ -556,7 +556,8 @@ class OrderService
     }
 
     /**
-     * Cancels an order, so nothing is paid for it. The serving equipment of anything on the table returns dirty
+     * Cancels an order, so nothing is paid for it. The serving equipment of anything on the table returns dirty. An
+     * order that is on a later round only has that round cancelled, going back to the round before it
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order
      * @throws InvalidArgumentException Thrown when the order is already done
@@ -564,6 +565,10 @@ class OrderService
     public function cancelOrder(Restaurant $restaurant, Order $order): void
     {
         $this->assertActive($order);
+        if ($order->round > 1) {
+            $this->cancelRound($restaurant, $order);
+            return;
+        }
 
         DB::transaction(function () use ($restaurant, $order) {
             $this->clearTable($restaurant, $order);
@@ -641,6 +646,31 @@ class OrderService
         $item->save();
 
         return $item;
+    }
+
+    /**
+     * Cancels the current round of an order, taking its entries and plates away and putting the order back on the round
+     * before it. What the round was worth leaves the shift total again when the order was already counted in it
+     */
+    private function cancelRound(Restaurant $restaurant, Order $order): void
+    {
+        DB::transaction(function () use ($restaurant, $order) {
+            $items = $order->Items()->where('round', $order->round);
+            $plates = ServedMeal::whereIn('order_item_uuid', (clone $items)->pluck('uuid')->all())->pluck('uuid')->all();
+            Work::whereIn('served_meal_uuid', $plates)->orWhere(fn ($taking) => $taking->where('order_uuid', $order->uuid)
+                ->where('billing', false)->where('clearing', false)->whereNull('served_meal_uuid'))->delete();
+            $this->clearPlates($restaurant, (clone $items)->pluck('uuid')->all());
+            $items->delete();
+
+            $payable = $order->getPayable();
+            $order->endRound();
+            $order->recalculate($restaurant->getNow());
+            if ($order->paid_at !== null) {
+                $restaurant->shift_total = round($restaurant->shift_total - $payable + $order->getPayable(), 2);
+                $restaurant->save();
+            }
+            $order->save();
+        });
     }
 
     /**

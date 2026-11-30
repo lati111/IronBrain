@@ -125,6 +125,21 @@ class Order extends RestaurantDataModel
     }
 
     /**
+     * Takes the current round off the order again, going back to the round before it as it was ordered. Its entries
+     * have to be removed already, and the status is worked out by recalculating. Does not save
+     */
+    public function endRound(): void
+    {
+        $rounds = $this->rounds;
+        $previous = array_pop($rounds);
+        $this->rounds = $rounds === [] ? null : $rounds;
+        $this->round--;
+        $this->status = self::STATUS_OPEN;
+        $this->ordered_at = Carbon::parse($previous['ordered_at']);
+        $this->wait_offset = $previous['wait_offset'];
+    }
+
+    /**
      * Gets what the table pays for the order: the price of its items, less the discount, plus the tip
      * @return float The amount in bits, never below zero
      */
