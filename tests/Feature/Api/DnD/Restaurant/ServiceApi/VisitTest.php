@@ -108,6 +108,14 @@ class VisitTest extends AbstractFeatureTester
             ->postJson(route('api.dnd.restaurant.service.order.' . $action, ['restaurant_uuid' => $this->restaurant->uuid, 'order_uuid' => $order->uuid]));
     }
 
+    /** Has the owner send off customers of the group of Bilbo */
+    private function sendOff(array $customers): TestResponse
+    {
+        return $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.floor.customer.leave', ['restaurant_uuid' => $this->restaurant->uuid, 'customer_uuid' => $this->bilbo->uuid]),
+                ['uuids' => array_map(fn (Customer $customer) => $customer->uuid, $customers)]);
+    }
+
     /** Gets when the visit of the customer last started eating, and when it ends, as H:i */
     private function visitTimes(): array
     {
@@ -153,9 +161,39 @@ class VisitTest extends AbstractFeatureTester
         $this->assertNotNull($this->bilbo->fresh()->table_uuid);
 
         $this->callOrder('settle-bill', $order)->assertOk();
+        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::LEAVING, $this->bilbo->fresh()->visit['stage']);
+
+        $this->sendOff([$this->bilbo])->assertOk();
         $this->assertNull($this->bilbo->fresh()->table_uuid);
         $this->assertNull($this->bilbo->fresh()->visit);
         $this->assertEquals(Order::STATUS_FINISHED, $order->fresh()->status);
+    }
+
+    public function test_customers_ready_to_leave_stay_when_the_owner_does_not_pick_them(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $this->advance(121);
+
+        $this->sendOff([])->assertOk();
+
+        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+        $this->assertNull($this->bilbo->fresh()->visit);
+    }
+
+    public function test_only_the_customers_the_owner_picks_leave(): void
+    {
+        $this->startAt('09:00');
+        $frodo = $this->createTestCustomer($this->restaurant, $this->table, 'Frodo', 2);
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $this->advance(121);
+
+        $this->sendOff([$frodo])->assertOk();
+
+        $this->assertNull($frodo->fresh()->table_uuid);
+        $this->assertNotNull($this->bilbo->fresh()->table_uuid);
+        $this->assertNull($this->bilbo->fresh()->visit);
     }
 
     public function test_taking_the_bill_takes_two_minutes_for_each_customer_of_the_group(): void
@@ -216,6 +254,8 @@ class VisitTest extends AbstractFeatureTester
         $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
 
         $this->advance(121);
+        $this->assertEquals(VisitStage::LEAVING, $this->bilbo->fresh()->visit['stage']);
+        $this->sendOff([$this->bilbo])->assertOk();
 
         $this->assertNull($this->bilbo->fresh()->table_uuid);
         $this->assertEquals(Order::STATUS_FINISHED, Order::where('table_uuid', $this->table->uuid)->first()->status);
@@ -228,6 +268,7 @@ class VisitTest extends AbstractFeatureTester
         $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
 
         $this->advance(121);
+        $this->sendOff([$this->bilbo])->assertOk();
 
         $this->assertNull($this->bilbo->fresh()->table_uuid);
         $this->assertEquals(Order::STATUS_FULFILLED, Order::where('table_uuid', $this->table->uuid)->first()->status);
@@ -362,7 +403,7 @@ class VisitTest extends AbstractFeatureTester
         $this->advance(16);
 
         // Only a quarter of an hour is left of their visit
-        $this->assertNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::LEAVING, $this->bilbo->fresh()->visit['stage']);
         $this->assertEquals(1, Order::where('table_uuid', $this->table->uuid)->count());
     }
 
@@ -373,7 +414,7 @@ class VisitTest extends AbstractFeatureTester
 
         $this->advance(61);
 
-        $this->assertNull($this->bilbo->fresh()->table_uuid);
+        $this->assertEquals(VisitStage::LEAVING, $this->bilbo->fresh()->visit['stage']);
     }
 
     public function test_a_customer_at_the_entrance_is_sent_off_when_their_visit_is_over(): void

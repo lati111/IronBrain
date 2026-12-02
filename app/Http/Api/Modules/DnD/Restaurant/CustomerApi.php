@@ -382,6 +382,42 @@ class CustomerApi extends AbstractFloorApi
     }
 
     /**
+     * Sends off the customers of a seated customer's group who were picked, leaving the rest of the group seated
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $customer_uuid The uuid of a customer of the group
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function sendOffGroup(Request $request, string $restaurant_uuid, string $customer_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            // The customers of the group that leave, where none keeps everyone seated
+            'uuids'   => 'nullable|array',
+            'uuids.*' => 'string|max:255',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $customer = $this->findInRestaurant(Customer::class, $restaurant, $customer_uuid);
+        if ($customer === null) {
+            return $this->notFound('Customer');
+        }
+        if ($customer->table_uuid === null) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, 'Customer is not seated');
+        }
+
+        $this->visitService->sendOff($restaurant, $customer, $request->get('uuids', []));
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Group updated', $restaurant);
+    }
+
+    /**
      * Deletes a customer
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $customer_uuid The uuid of the customer

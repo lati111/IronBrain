@@ -13,6 +13,8 @@ class VisitStage
     public const string FINAL = 'final';
     /** Waiting for the bill to be taken and settled, after which they leave */
     public const string BILL = 'bill';
+    /** Done and ready to go, waiting at the table for the owner to say who of the group leaves */
+    public const string LEAVING = 'leaving';
 
     /**
      * Gets every stage
@@ -20,6 +22,6 @@ class VisitStage
      */
     public static function all(): array
     {
-        return [self::EATING, self::ORDERING, self::FINAL, self::BILL];
+        return [self::EATING, self::ORDERING, self::FINAL, self::BILL, self::LEAVING];
     }
 }

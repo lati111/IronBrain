@@ -3,6 +3,7 @@ import {openModal, init as initModals, closeModal} from "../../../components/mod
 import {postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
 import {confirmGrouping, Guest, initGrouping, openGroupingModal, SeatedGuest} from "./grouping";
 import {initKitchen} from "./kitchen";
+import {confirmLeaving, openLeavingModal, stayLeaving} from "./leaving";
 import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
 import {describeOrder, openOrderDetails} from "./kitchen/order-details";
@@ -57,7 +58,7 @@ interface Customer {
 
 /** What a customer plans to do during their visit, with times as H:i */
 interface Visit {
-    stage: 'eating' | 'ordering' | 'final' | 'bill';
+    stage: 'eating' | 'ordering' | 'final' | 'bill' | 'leaving';
     /** When they plan to leave */
     ends_at: string;
     /** When they order again, once they stay on */
@@ -128,6 +129,7 @@ async function init(): Promise<void> {
         renderFloor();
         if (activeTab !== 'customer') renderSidebar();
         offerOrder();
+        offerLeaving();
     });
 
     // Whoever runs the service starts on the guestlist. Players only see conversions, with the sidebar closed to leave
@@ -148,7 +150,7 @@ async function init(): Promise<void> {
     setupDropTarget(edge, CUSTOMER_MIME, (data) => {
         const customer = JSON.parse(data) as DraggedCustomer;
         if (customer.seated) {
-            seatCustomer(customer.uuid, null, null, false);
+            askWhoLeaves(customer.uuid);
         } else {
             moveToEntrance(customer.uuid, false);
         }
@@ -185,6 +187,7 @@ async function refreshFloor(): Promise<void> {
 function setFloor(data: Floor): void {
     floor = data;
     render();
+    offerLeaving();
 }
 
 //| Rendering
@@ -344,10 +347,10 @@ function createTableElement(table: Table): HTMLElement {
         seats.appendChild(createSeatElement(table, number, occupant));
     }
 
-    // Clicking the table, rather than one of its seats, opens its menu. Players open the menus of the tables their
-    // employees wait
+    // Clicking the table, rather than one of its seats, opens its menu. Players only get the orders from it, unless
+    // their employees wait the table
     element.addEventListener('click', (event) => {
-        if (!mayWait(table.uuid) || (event.target as Element).closest('.service-seat') !== null) return;
+        if ((event.target as Element).closest('.service-seat') !== null) return;
         openTableMenu(table, element);
     });
 
@@ -376,7 +379,8 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
         // of the waiter, or by whoever runs the service. Players send their waiter to take one, and move their own
         // employees around
         // Each group at the table orders for itself, so its options say which group they are for
-        for (const group of groups) {
+        // Players who don't wait the table only look at its orders
+        for (const group of mayWait(table.uuid) ? groups : []) {
             const forGroup = orders.filter((order) => order.group === group);
             const suffix = groups.length > 1 ? ` (group ${group})` : '';
             const taken = forGroup.find((order) => order.status === 'taken');
@@ -552,8 +556,9 @@ ${plan}`;
         chip.classList.add('on-the-way');
     }
 
-    // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait
-    if (isPlayer() && !(customer.at_entrance && mayWaitAny())) {
+    // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait, where a
+    // party is dragged as a whole
+    if (isPlayer() && !(customer.at_entrance && customer.party_uuid === null && mayWaitAny())) {
         chip.draggable = false;
         return chip;
     }
@@ -667,6 +672,58 @@ async function seatCustomer(uuid: string, tableUuid: string | null, seat: number
         // A waiter seating them shows in the kitchen's state, so it is fetched along with the floor
         await refreshServiceState();
         if (tableUuid !== null) await advanceUntilSeated(tableUuid);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Asks which customers of the group of a seated customer leave their table, with the whole group ticked */
+function askWhoLeaves(uuid: string): void {
+    const customer = floor.customers.find((candidate) => candidate.uuid === uuid);
+    if (customer === undefined) return;
+
+    const table = floor.tables.find((candidate) => candidate.uuid === customer.table_uuid);
+    const group = getGroup(customer);
+    openLeavingModal(table?.name ?? 'the table', group, async (uuids) => {
+        for (const leaver of uuids) await seatCustomer(leaver, null, null, false);
+    });
+}
+
+/** Gets the customers seated in the same group at the same table as a customer */
+function getGroup(customer: Customer): Customer[] {
+    return floor.customers.filter((member) => member.table_uuid === customer.table_uuid && member.group === customer.group);
+}
+
+/** The customers who were ready to leave when the owner was asked about their group, so a refresh doesn't ask again */
+const askedLeaving = new Set<string>();
+
+/**
+ * Asks whoever runs the service who of a group leaves, once customers of it are done with their visit. Players are
+ * never asked, and neither is anyone while another modal is open
+ */
+function offerLeaving(): void {
+    if (isPlayer() || document.querySelector('.modal:not(.hidden)') !== null) return;
+
+    const ready = floor.customers.find((customer) => customer.visit?.stage === 'leaving' && customer.table_uuid !== null && !askedLeaving.has(customer.uuid));
+    if (ready === undefined) return;
+
+    const table = floor.tables.find((candidate) => candidate.uuid === ready.table_uuid);
+    const group = getGroup(ready);
+    for (const member of group) askedLeaving.add(member.uuid);
+    openLeavingModal(table?.name ?? 'the table', group, (uuids) => sendOffGroup(ready.uuid, uuids), () => sendOffGroup(ready.uuid, []));
+}
+
+/** Sends off the picked customers of a group, while the rest of those ready to leave stay seated */
+async function sendOffGroup(uuid: string, uuids: string[]): Promise<void> {
+    const formData = new FormData();
+    for (const leaver of uuids) formData.append('uuids[]', leaver);
+
+    try {
+        const response = await postOnce(`${apiUrl}/customer/${uuid}/leave`, formData);
+        if (!response?.ok) return;
+
+        setFloor(response.data.floor);
+        await refreshServiceState();
     } catch {
         // The error has already been shown to the user
     }
@@ -822,3 +879,5 @@ function describeLocation(customer: Customer): string {
 (<any>window).openModal               = openModal;
 (<any>window).closeModal              = closeModal;
 (<any>window).confirmGrouping          = confirmGrouping;
+(<any>window).confirmLeaving           = confirmLeaving;
+(<any>window).stayLeaving              = stayLeaving;

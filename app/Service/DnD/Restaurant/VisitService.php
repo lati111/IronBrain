@@ -161,6 +161,8 @@ class VisitService
         $eating = false;
         foreach ($this->getVisitors($restaurant) as $customer) {
             $visit = $customer->visit;
+            if ($visit['stage'] === VisitStage::LEAVING) continue;
+
             $moment = match (true) {
                 $customer->table_uuid === null, in_array($visit['stage'], [VisitStage::EATING, VisitStage::BILL], true) => $this->time($visit['hard_end']),
                 $visit['stage'] === VisitStage::FINAL => $this->time($visit['ends_at']),
@@ -231,8 +233,10 @@ class VisitService
         $visit = $customer->visit;
         $stage = $visit['stage'];
 
+        if ($stage === VisitStage::LEAVING) return false;
+
         if ($now->gte($this->time($visit['hard_end']))) {
-            $this->leave($restaurant, $customer);
+            $this->startLeaving($customer);
             return false;
         }
 
@@ -454,7 +458,8 @@ class VisitService
     }
 
     /**
-     * Has the customers of a settled order that were waiting for the bill leave
+     * Has the customers of a settled order that were waiting for the bill get ready to leave, which the owner then
+     * confirms
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order that was settled
      */
@@ -463,9 +468,42 @@ class VisitService
         $customers = Customer::where('table_uuid', $order->table_uuid)->where('table_group', $order->group)->whereNotNull('visit')->get();
         foreach ($customers as $customer) {
             if ($customer->visit['stage'] === VisitStage::BILL) {
-                $this->leave($restaurant, $customer);
+                $this->startLeaving($customer);
             }
         }
+    }
+
+    /**
+     * Sends off the customers of a group the owner picked. Those of the group who were ready to leave and weren't
+     * picked stay seated, and are no longer on a visit
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer A seated customer of the group
+     * @param string[] $uuids The uuids of the customers that leave
+     */
+    public function sendOff(Restaurant $restaurant, Customer $customer, array $uuids): void
+    {
+        $members = Customer::where('table_uuid', $customer->table_uuid)->where('table_group', $customer->table_group)->get();
+        foreach ($members as $member) {
+            if (in_array($member->uuid, $uuids, true)) {
+                $this->leave($restaurant, $member);
+            } elseif ($member->visit !== null && $member->visit['stage'] === VisitStage::LEAVING) {
+                $member->visit = null;
+                $member->save();
+            }
+        }
+    }
+
+    /**
+     * Has a customer get ready to leave, waiting at their table for the owner to send them off
+     * @param Customer $customer The customer
+     */
+    private function startLeaving(Customer $customer): void
+    {
+        $visit = $customer->visit;
+        $visit['stage'] = VisitStage::LEAVING;
+        $visit['at'] = null;
+        $customer->visit = $visit;
+        $customer->save();
     }
 
     /**

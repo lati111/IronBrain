@@ -92,9 +92,11 @@ function renderOrderDetails(): void {
     document.getElementById('order-reorder')!.classList.toggle('hidden', !settled || order.table_uuid === null || !mayWait(order.table_uuid));
     document.getElementById('order-request-bill')!.classList.toggle('hidden', order.bill_requested || isPlayer());
     document.getElementById('order-settle-bill')!.classList.toggle('hidden', !order.bill_taken || order.table_uuid === null || !mayWait(order.table_uuid));
-    // Players note down the orders of their tables once they are taken, but can't change them after
+    // Players note down the orders of their tables once they are taken, but can't change them after. The orders of other
+    // tables are only looked at
     const taken = order.status === 'taken';
-    document.getElementById('order-edit')!.classList.toggle('hidden', isPlayer() && !taken);
+    const mayEdit = !isPlayer() || (taken && order.table_uuid !== null && mayWait(order.table_uuid));
+    document.getElementById('order-edit')!.classList.toggle('hidden', !mayEdit);
     document.getElementById('order-edit')!.textContent = taken ? 'Note down' : 'Edit';
 }
 
