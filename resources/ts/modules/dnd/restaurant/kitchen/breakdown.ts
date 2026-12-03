@@ -15,10 +15,13 @@ const QUALITY_STAGES: Record<string, string> = {
     absence: 'Unattended',
     burnt: 'Burnt',
     boosts: 'Boosts',
+    reheated: 'Reheated',
     ingredients: 'Ingredients',
     difficulty: 'Difficulty',
     serving_multiplier: 'Serving equipment multiplier',
     serving_equipment: 'Serving equipment',
+    temperature: 'Lost temperature',
+    fresh: 'Fresh',
 };
 
 /** The name each stage of a table's service is listed under, in the order they happen */

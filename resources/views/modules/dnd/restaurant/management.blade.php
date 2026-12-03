@@ -411,14 +411,36 @@
                     </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">
-                    <x-form.input-wrapper label_text="Fresh for (min)" cls="flex-1">
-                        <input type="number" name="fresh_for" class="underlined" min="0" value="0" required/>
-                    </x-form.input-wrapper>
-                    <x-form.input-wrapper label_text="Good for (hours)" cls="flex-1">
-                        <input type="number" name="good_for" class="underlined" min="0" value="0" required/>
+                    <x-form.input-wrapper label_text="Servable for (hours)" cls="flex-1">
+                        <input type="number" name="servable_for" class="underlined" min="0" value="0" title="After this the dish is old, which costs satisfaction. 0 never gets old" required/>
                     </x-form.input-wrapper>
                     <x-form.input-wrapper label_text="Expires in (days)" cls="flex-1">
-                        <input type="number" name="expires_in" class="underlined" min="0" value="0" required/>
+                        <input type="number" name="expires_in" class="underlined" min="0" value="0" title="After this the dish can't be served any more. 0 never expires" required/>
+                    </x-form.input-wrapper>
+                </div>
+                <div class="flex gap-3">
+                    <x-form.input-wrapper label_text="Fresh for (min)" cls="flex-1">
+                        <input type="number" name="fresh_for" class="underlined" min="0" value="30" required/>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Fresh bonus" cls="flex-1">
+                        <input type="number" name="fresh_bonus" class="underlined" min="0" value="2" title="The quality a fresh dish adds when served, less as it gets less fresh" required/>
+                    </x-form.input-wrapper>
+                </div>
+                <div id="recipe-temperature-row" class="flex gap-4 items-center text-sm" role="radiogroup">
+                    <span>Served</span>
+                    <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="" checked onchange="changeRecipeTemperature()" dusk="recipe-temperature-any"/> Any</label>
+                    <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="hot" onchange="changeRecipeTemperature()" dusk="recipe-temperature-hot"/> Hot</label>
+                    <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="cold" onchange="changeRecipeTemperature()" dusk="recipe-temperature-cold"/> Cold</label>
+                </div>
+                <div class="flex gap-3">
+                    <x-form.input-wrapper label_text="Hot / cold for (min)" cls="flex-1">
+                        <input type="number" name="temperature_for" class="underlined" min="0" value="0" title="How long the dish stays hot or cold once it leaves a cooker" required/>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Heating / cooling time (min)" cls="flex-1">
+                        <input type="number" name="temperature_time" class="underlined" min="0" value="0" title="How long a lukewarm dish takes on a cooker to get hot or cold again" required/>
+                    </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Reheat penalty" cls="flex-1">
+                        <input type="number" name="reheat_penalty" class="underlined" min="0" value="0" title="The quality lost by reheating a dish that had gone fully lukewarm" required/>
                     </x-form.input-wrapper>
                 </div>
             </div>

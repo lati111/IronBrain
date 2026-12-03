@@ -10,7 +10,7 @@ use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
  * cooked.
  * While it lasts it adds to the speed of what it is on, as an equipment multiplier does, and when activated it can do
  * minutes of work straight away. On a meal it can also improve the quality it turns out at, and how long it stays
- * fresh once served
+ * fresh
  * @inheritdoc
  * @property string name The display name of the boost
  * @property string[] targets What it can be activated on, of the TARGET constants
@@ -18,7 +18,7 @@ use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
  *                             10% to whatever speed it is going at
  * @property float minutes_off Minutes of prep or cooking done straight away when activated
  * @property integer quality_bonus Added to the quality of a meal it is activated on
- * @property integer fresh_for_bonus Minutes added to how long a meal it is activated on stays fresh once served
+ * @property integer fresh_for_bonus Minutes added to how long a meal it is activated on stays fresh
  * @property integer duration How many minutes of the restaurant's time the speed bonus lasts
  */
 class Boost extends RestaurantDataModel

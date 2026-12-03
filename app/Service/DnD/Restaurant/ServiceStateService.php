@@ -301,6 +301,10 @@ class ServiceStateService
             'speed' => $this->getMealSpeed($meal, $status, $now),
             'expires_in_minutes' => $meal->expires_at !== null ? $this->minutesUntil($now, $meal->expires_at) : null,
             'spoiled' => $meal->isSpoiledAt($now),
+            ...$this->describeAge($meal, $now),
+            // A hot or cold meal that is waiting to be served can be put back in a cooker
+            'reheatable' => $status === Meal::STATUS_SERVING && $meal->Recipe->temperature !== null && !$meal->isSpoiledAt($now),
+            'reheating' => $status === Meal::STATUS_COOKING && $meal->reheat_minutes !== null,
             'portions_left' => $meal->portions_left,
             // The quality it is served at once rolled, and what each stage added to it so far
             'quality' => $meal->getServedQuality(),
@@ -324,13 +328,31 @@ class ServiceStateService
     }
 
     /**
+     * Describes how a meal or plated portion has aged at a moment
+     * @param Meal|ServedMeal $food The meal or plated portion
+     * @param Carbon $now The restaurant's current time
+     * @return array How fresh it still is as a share, whether it is old, whether it is hot or cold, how much of that is
+     *               left as a share, and whether it is lukewarm
+     */
+    private function describeAge(Meal|ServedMeal $food, Carbon $now): array
+    {
+        return [
+            'freshness' => $food->getFreshness($now),
+            'old' => $food->isOldAt($now),
+            'temperature' => $food->Recipe->temperature,
+            'heat' => $food->getHeat($now),
+            'lukewarm' => $food->isLukewarmAt($now),
+        ];
+    }
+
+    /**
      * Gets how far along a cooking meal is, from 0 when it went in to 1 when it is done
      * @param Meal $meal The meal
      * @return float The progress
      */
     private function getCookingProgress(Meal $meal): float
     {
-        $total = $meal->Recipe->cooking_time;
+        $total = $meal->getCookingTime();
         if ($total <= 0) {
             return 1.0;
         }
@@ -373,7 +395,8 @@ class ServiceStateService
                 'quality' => $plate->quality,
                 'quality_stages' => $plate->quality_stages,
                 'expires_in_minutes' => $plate->expires_at !== null ? $this->minutesUntil($now, $plate->expires_at) : null,
-                'spoiled' => $plate->expires_at !== null && $now->gte($plate->expires_at),
+                'spoiled' => $plate->isSpoiledAt($now),
+                ...$this->describeAge($plate, $now),
             ])->values()->all();
     }
 

@@ -365,12 +365,17 @@ class OrderService
      * @param Restaurant $restaurant The restaurant
      * @param ServedMeal $plate The plated portion
      * @param Table $table The table to bring it to
-     * @throws InvalidArgumentException Thrown when it was already brought, nobody waits the table, or it isn't waiting for it
+     * @throws InvalidArgumentException Thrown when it was already brought, has expired, nobody waits the table, or the table
+     *                                  isn't waiting for it
      */
     public function deliverPlate(Restaurant $restaurant, ServedMeal $plate, Table $table): void
     {
         if ($plate->order_item_uuid !== null) {
             throw new InvalidArgumentException('This plate has already been served');
+        }
+
+        if ($plate->isSpoiledAt($restaurant->getNow())) {
+            throw new InvalidArgumentException($plate->Recipe->name . ' has expired and can\'t be served');
         }
 
         if ($table->employee_uuid === null) {

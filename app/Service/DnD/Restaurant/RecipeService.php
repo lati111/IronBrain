@@ -203,6 +203,7 @@ class RecipeService
         $variant->type = $base->type;
         $variant->category = $base->category;
         $variant->tags = $base->tags;
+        $variant->temperature = $base->temperature;
         $variant->save();
 
         foreach (self::COMPONENTS as $kind => [$link, $key, $model]) {

@@ -107,6 +107,9 @@ Route::prefix('/dnd/restaurant')
             Route::post('/meal/{meal_uuid}/cook', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'cookMeal'])
                 ->name('api.dnd.restaurant.service.meal.cook')
                 ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/meal/{meal_uuid}/reheat', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'reheatMeal'])
+                ->name('api.dnd.restaurant.service.meal.reheat')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/meal/{meal_uuid}/skip', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'skipMeal'])
                 ->name('api.dnd.restaurant.service.meal.skip');
             Route::post('/meal/{meal_uuid}/serve', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'serveMeal'])

@@ -46,7 +46,7 @@ class CreateRecipeTest extends AbstractApiFeatureTester implements PostOperation
             'prep_time'         => 10,
             'cooking_time'      => 30,
             'fresh_for'         => 60,
-            'good_for'          => 8,
+            'servable_for'          => 8,
             'expires_in'        => 3,
         ], $overwrites);
     }

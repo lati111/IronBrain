@@ -31,8 +31,10 @@ class SatisfactionService
     public const int MEAL_QUALITY_PER_SATISFACTION = 5;
     /** @var int How many points of service quality add a satisfaction */
     public const int SERVICE_QUALITY_PER_SATISFACTION = 2;
-    /** @var int What serving a portion that had already spoiled adds to how the meal is liked */
-    private const int SPOILED = -2;
+    /** @var int What serving a portion that has gone old adds to how the meal is liked */
+    private const int OLD = -1;
+    /** @var int What serving a hot or cold portion that has gone lukewarm adds to how the meal is liked */
+    private const int LUKEWARM = -1;
 
     /** @var int How many minutes of waiting for the waiter to take the order or bring the bill cost a point of service */
     public const int WAIT_MINUTES_PER_POINT = 5;
@@ -50,16 +52,37 @@ class SatisfactionService
     //| Meals
 
     /**
+     * Gets what being served at a moment adds to the quality of a portion: what a hot or cold one has lost by cooling
+     * off, and what a fresh one gains
+     * @param ServedMeal $plate The plated portion
+     * @param Carbon $at When it is served, in the restaurant's time
+     * @return array<string, float> The quality added, keyed by stage, leaving out what adds nothing. Empty for a
+     *                              portion plated without a quality
+     */
+    public function getServingStages(ServedMeal $plate, Carbon $at): array
+    {
+        if ($plate->quality === null) {
+            return [];
+        }
+
+        return array_filter([
+            'temperature' => -$plate->getTemperatureLoss($plate->quality, $at),
+            'fresh' => $plate->getFreshBonus($at),
+        ]);
+    }
+
+    /**
      * Rates how satisfied the customer is with the meal of a portion as it is served: its quality divided by 5, less
-     * when it had already spoiled, kept between 0 and 5. A portion plated without a quality counts as 0
+     * when it is old and less when it is lukewarm, kept between 0 and 5. A portion plated without a quality counts as 0
      * @param ServedMeal $plate The plated portion
      * @param Carbon $at When it was served, in the restaurant's time
      * @return float The rating of the meal, before the service is added
      */
     public function rateMeal(ServedMeal $plate, Carbon $at): float
     {
-        $spoiled = $plate->expires_at !== null && $at->gte($plate->expires_at) ? self::SPOILED : 0;
-        $rating = ($plate->quality ?? 0) / self::MEAL_QUALITY_PER_SATISFACTION + $spoiled;
+        $quality = ($plate->quality ?? 0) + array_sum($this->getServingStages($plate, $at));
+        $rating = $quality / self::MEAL_QUALITY_PER_SATISFACTION
+            + ($plate->isOldAt($at) ? self::OLD : 0) + ($plate->isLukewarmAt($at) ? self::LUKEWARM : 0);
 
         return round(min(self::MEAL_MAX, max(self::MEAL_MIN, $rating)), 2);
     }

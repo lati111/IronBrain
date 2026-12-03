@@ -63,6 +63,7 @@ class MealQualityTest extends AbstractFeatureTester
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_COOKING);
         $meal->portions_left = 2;
         $meal->cooking_ends_at = $this->restaurant->getNow()->subMinutes(5);
+        $meal->finished_at = $meal->cooking_ends_at;
         $meal->expires_at = $this->restaurant->getNow()->addHours(6);
         $meal->cooking_settled = true;
         $meal->equipment = [];
@@ -84,8 +85,8 @@ class MealQualityTest extends AbstractFeatureTester
         $meal->refresh();
         $this->assertEquals(Meal::STATUS_SERVING, $meal->status);
         $this->assertNull($meal->cooker_uuid);
-        // Fresh for 30 minutes from being ready, as that is sooner than the 6 hours it would stay good
-        $this->assertEquals('12:40', $meal->expires_at->format('H:i'));
+        // Ready once prepped, and expires after the recipe's 2 days from then
+        $this->assertEquals($meal->finished_at->copy()->addDays(2)->toDateTimeString(), $meal->expires_at->toDateTimeString());
         $this->assertTrue($this->describe($response, $meal)['finished']);
     }
 
@@ -150,7 +151,7 @@ class MealQualityTest extends AbstractFeatureTester
 
     //| plated portions
 
-    public function test_plates_from_the_cooker_keep_the_quality_and_spoil_as_if_served(): void
+    public function test_plates_from_the_cooker_keep_the_quality_and_age_as_if_served(): void
     {
         $meal = $this->createCookedMeal();
         $this->mealAction('quality', $meal, ['quality' => 12])->assertOk();
@@ -160,30 +161,34 @@ class MealQualityTest extends AbstractFeatureTester
         $response->assertOk();
         $plate = ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->first();
         $this->assertEquals(12, $plate->quality);
-        $this->assertEquals('12:30', $plate->expires_at->format('H:i'));
-        $this->assertEquals(['quality' => 12, 'expires_in_minutes' => 30, 'spoiled' => false],
-            array_intersect_key($response->json('data.plates.0'), array_flip(['quality', 'expires_in_minutes', 'spoiled'])));
+        $this->assertEquals($meal->fresh()->finished_at->toDateTimeString(), $plate->finished_at->toDateTimeString());
+        $this->assertFalse($response->json('data.plates.0.old'));
+        $this->assertFalse($response->json('data.plates.0.spoiled'));
     }
 
-    public function test_plates_from_the_serving_area_keep_its_freshness(): void
+    public function test_plates_from_the_serving_area_keep_their_age(): void
     {
         $meal = $this->createCookedMeal();
         $this->mealAction('serve', $meal)->assertOk();
+        $finished = $meal->fresh()->finished_at;
         $this->advance(20);
 
         $this->mealAction('plate', $meal)->assertOk();
 
-        // Served at 12:00 and fresh for 30 minutes, rather than fresh for another 30 from plating at 12:20
         $plate = ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->first();
-        $this->assertEquals('12:30', $plate->expires_at->format('H:i'));
+        $this->assertEquals($finished->toDateTimeString(), $plate->finished_at->toDateTimeString());
+        $this->assertEquals($meal->fresh()->expires_at->toDateTimeString(), $plate->expires_at->toDateTimeString());
     }
 
-    public function test_plates_spoil_once_their_time_passes(): void
+    public function test_plates_expire_once_their_time_passes(): void
     {
         $meal = $this->createCookedMeal();
         $this->mealAction('plate', $meal)->assertOk();
+        $plate = ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->first();
+        $plate->expires_at = $this->restaurant->fresh()->getNow()->subMinute();
+        $plate->save();
 
-        $response = $this->advance(30);
+        $response = $this->advance(1);
 
         $this->assertTrue($response->json('data.plates.0.spoiled'));
     }

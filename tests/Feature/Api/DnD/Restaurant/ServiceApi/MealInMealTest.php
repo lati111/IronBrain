@@ -119,7 +119,7 @@ class MealInMealTest extends AbstractFeatureTester
     {
         $response = $this->callRoute('api.dnd.restaurant.inventory.recipe.create', [
             'name' => 'Pie', 'type' => 'Dessert', 'category' => 'Baked', 'price' => 4, 'portions' => 4, 'difficulty' => 1,
-            'prep_time' => 10, 'cooking_time' => 30, 'fresh_for' => 60, 'good_for' => 8, 'expires_in' => 3,
+            'prep_time' => 10, 'cooking_time' => 30, 'fresh_for' => 60, 'servable_for' => 8, 'expires_in' => 3,
             'meals' => [['recipe_uuid' => $this->gravy->uuid, 'portions' => 1], ['category' => 'Sauce', 'portions' => 2]],
         ]);
 
@@ -137,7 +137,7 @@ class MealInMealTest extends AbstractFeatureTester
     {
         $response = $this->callRoute('api.dnd.restaurant.inventory.recipe.create', [
             'name' => 'Soup', 'type' => '', 'price' => 4, 'difficulty' => 1, 'prep_time' => 10, 'cooking_time' => 30,
-            'fresh_for' => 60, 'good_for' => 8, 'expires_in' => 3,
+            'fresh_for' => 60, 'servable_for' => 8, 'expires_in' => 3,
         ]);
 
         $response->assertCreated();

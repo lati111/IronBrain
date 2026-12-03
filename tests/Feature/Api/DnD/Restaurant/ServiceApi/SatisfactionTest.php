@@ -145,14 +145,15 @@ class SatisfactionTest extends AbstractFeatureTester
         $this->assertArrayHasKey('service_satisfaction', $order);
     }
 
-    public function test_spoiled_portions_disappoint(): void
+    public function test_old_portions_disappoint(): void
     {
         $this->order([], $this->bilbo);
         $plate = $this->plate(20);
-        // The plate stays fresh for the recipe's 30 minutes
-        $this->advance(31);
+        $plate->finished_at = $this->restaurant->fresh()->getNow()->subHours(6);
+        $plate->save();
 
-        $this->assertEquals(0, $this->deliver($plate)->meal_satisfaction);
+        // Liked for 2 stars at that quality, and one less for being old
+        $this->assertEquals(1, $this->deliver($plate)->meal_satisfaction);
     }
 
     public function test_the_entry_keeps_the_quality_it_was_served_at(): void

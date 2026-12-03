@@ -110,7 +110,7 @@ class DndRestaurantModelTest extends AbstractUnitTester
         $recipe->prep_time = 10;
         $recipe->cooking_time = 60;
         $recipe->fresh_for = 30;
-        $recipe->good_for = 8;
+        $recipe->servable_for = 8;
         $recipe->expires_in = 3;
         $recipe->save();
 

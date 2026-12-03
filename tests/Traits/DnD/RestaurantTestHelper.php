@@ -152,7 +152,7 @@ trait RestaurantTestHelper
         $recipe->prep_time = 10;
         $recipe->cooking_time = 20;
         $recipe->fresh_for = 30;
-        $recipe->good_for = 6;
+        $recipe->servable_for = 6;
         $recipe->expires_in = 2;
         $recipe->save();
         return $recipe;

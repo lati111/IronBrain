@@ -5,8 +5,8 @@ import {
     addAction, cloneTemplate, createNote, createProgressBar, createSpan, describeJobTimer, formatMinutes, makeReadOnly,
 } from "./kitchen/elements";
 import {renderEquipment} from "./kitchen/equipment";
-import {chooseCookingEquipment} from "./kitchen/meal-planning";
-import {createMealCard} from "./kitchen/meals";
+import {chooseCookingEquipment, reheatMeal} from "./kitchen/meal-planning";
+import {createMealCard, describeAge} from "./kitchen/meals";
 import {closeMealMenu, onRightClick, setupMealMenuClosing, toggleMenu} from "./kitchen/menu";
 import {openPrioritizeMenu} from "./kitchen/prioritize";
 import {askForQuality} from "./kitchen/quality";
@@ -221,9 +221,10 @@ function createCookerSlot(name: string, cookerUuid: string, slot: number, meal: 
         element.querySelector('[data-meal]')!.appendChild(createMealCard(meal));
     }
 
-    // Only empty cookers take a prepped meal, put in by the cooks
-    setupDropTarget(element, MEAL_MIME, (uuid) => chooseCookingEquipment(uuid, cookerUuid, slot),
-        () => meal === null && mayWorkAt('cooking') && getDraggedMeal()?.status === 'prepped');
+    // Only empty cookers take a prepped meal to cook or a served one to reheat, put in by the cooks
+    setupDropTarget(element, MEAL_MIME,
+        (uuid) => getDraggedMeal()?.reheatable ? reheatMeal(uuid, cookerUuid, slot) : chooseCookingEquipment(uuid, cookerUuid, slot),
+        () => meal === null && mayWorkAt('cooking') && (getDraggedMeal()?.status === 'prepped' || getDraggedMeal()?.reheatable === true));
     // A boost on equipment dropped here is on this one cooker only
     setupBoostTarget(element, 'cooker', {equipment_uuid: cookerUuid, cooker_slot: String(slot)});
 
@@ -287,6 +288,7 @@ function createPlateChip(plate: Plate): HTMLElement {
     const chip = document.createElement('div');
     chip.className = 'inventory-item kitchen-plate';
     chip.classList.toggle('spoiled', plate.spoiled);
+    chip.classList.toggle('old', plate.old);
     chip.textContent = describePlate(plate);
     chip.title = describeQualityStages(plate.quality_stages ?? {}).join('\n');
 
@@ -305,14 +307,14 @@ function createPlateChip(plate: Plate): HTMLElement {
     return chip;
 }
 
-/** Describes a plated portion with its quality and how long it stays fresh, such as "Stew · Q12 · 25m" */
+/** Describes a plated portion with its quality and how it has aged, such as "Stew · Q12 · fresh · hot" */
 function describePlate(plate: Plate): string {
     const parts = [plate.name];
     if (plate.quality !== null) parts.push(`Q${plate.quality}`);
     if (plate.spoiled) {
         parts.push('spoiled');
-    } else if (plate.expires_in_minutes !== null) {
-        parts.push(formatMinutes(plate.expires_in_minutes));
+    } else {
+        parts.push(...describeAge(plate));
     }
 
     return parts.join(' · ');

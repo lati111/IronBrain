@@ -104,6 +104,8 @@ export function openRecipeModal(uuid: string | null): void {
         });
     }
     refreshMoneyInputs(form);
+    (form.elements.namedItem('temperature') as RadioNodeList).value = recipe?.temperature ?? '';
+    changeRecipeTemperature();
 
     fillRecipeLists(changes ?? recipe);
     clearRecipeRemoved();
@@ -218,9 +220,29 @@ export function changeRecipeParent(): void {
     }
     refreshMoneyInputs(form);
 
+    changeRecipeTemperature();
+
     fillRecipeLists(null);
     clearRecipeRemoved();
     RECIPE_LIST_KINDS.forEach(renderRecipeComponents);
+}
+
+/**
+ * Greys out the fields that only matter for hot or cold dishes while the dish is neither. A variant takes its
+ * temperature from its base recipe, so only the radios of a recipe of its own can be changed
+ */
+export function changeRecipeTemperature(): void {
+    const form = document.getElementById('recipe-form') as HTMLFormElement;
+    const temperature = recipeBase !== null
+        ? recipeBase.temperature
+        : (form.elements.namedItem('temperature') as RadioNodeList).value || null;
+
+    form.querySelectorAll<HTMLInputElement>('input[name=temperature]').forEach((radio) => radio.disabled = recipeBase !== null);
+    for (const field of ['temperature_for', 'temperature_time', 'reheat_penalty']) {
+        const input = form.elements.namedItem(field) as HTMLInputElement;
+        input.disabled = temperature === null;
+        input.closest('div')?.classList.toggle('opacity-50', temperature === null);
+    }
 }
 
 /**
@@ -240,6 +262,8 @@ function applyRecipeMode(): void {
         input.dataset.min ??= input.min;
         input.min = variant ? '' : input.dataset.min;
     }
+
+    changeRecipeTemperature();
 
     const hint = document.getElementById('recipe-variant-hint') as HTMLElement;
     hint.classList.toggle('hidden', !variant);

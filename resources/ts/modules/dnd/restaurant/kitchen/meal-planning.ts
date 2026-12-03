@@ -210,6 +210,14 @@ async function confirmCook(): Promise<void> {
     }
 }
 
+/** Puts a hot or cold meal that is waiting to be served back on a cooker, to get hot or cold again */
+export async function reheatMeal(uuid: string, cookerUuid: string, slot: number): Promise<boolean> {
+    const formData = new FormData();
+    formData.append('cooker_uuid', cookerUuid);
+    formData.append('slot', String(slot));
+    return await post(`/meal/${uuid}/reheat`, formData);
+}
+
 async function cookMeal(uuid: string, cookerUuid: string, slot: number, formData = new FormData()): Promise<boolean> {
     formData.append('cooker_uuid', cookerUuid);
     formData.append('slot', String(slot));

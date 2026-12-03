@@ -852,6 +852,11 @@
     background-color: rgb(254 242 242);
 }
 
+/* Meals that are past what they are servable for */
+.kitchen-meal.old {
+    border-left-color: rgb(217 119 6);
+}
+
 .kitchen-meal-actions:empty {
     display: none;
 }
@@ -1391,6 +1396,11 @@
     border-color: rgb(220 38 38);
     background-color: rgb(254 242 242);
     color: rgb(185 28 28);
+}
+
+/* Plated portions that are past what they are servable for */
+.kitchen-plate.old {
+    border-color: rgb(217 119 6);
 }
 
 /*| Waiters |*/

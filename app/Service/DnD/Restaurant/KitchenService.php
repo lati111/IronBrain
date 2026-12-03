@@ -190,7 +190,7 @@ class KitchenService
 
     /**
      * Makes a prepped meal that needs no cooking ready to serve. Its prep containers are emptied, as they would be
-     * into a cooker, and it stays good as a served meal does
+     * into a cooker, and its freshness, age and temperature start counting
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The prepped meal
      * @param Carbon $now When it became ready, in the restaurant's time
@@ -203,16 +203,15 @@ class KitchenService
         $meal->carried_equipment = null;
         $this->applyCookingEquipment($meal);
 
-        // It stays good for the recipe's good for time, and only fresh for its fresh for time within that
-        $meal->expires_at = $now->copy()->addHours($meal->getRecipe()->good_for);
-        $meal->expires_at = $this->getServedExpiry($meal, $now);
+        $meal->finished_at = $now;
+        $meal->cooled_at = $now;
+        $meal->expires_at = $meal->getRecipe()->getExpiry($now);
         $meal->status = Meal::STATUS_SERVING;
         $meal->save();
     }
 
     /**
-     * Puts a prepped meal in a cooker, which starts cooking it at the speed of the cooker and its cooking equipment.
-     * Once cooked, it stays good for the recipe's good for time
+     * Puts a prepped meal in a cooker, which starts cooking it at the speed of the cooker and its cooking equipment
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @param Equipment $cooker The cooker equipment
@@ -233,24 +232,10 @@ class KitchenService
             throw new InvalidArgumentException(sprintf('%s still needs %s', $meal->getRecipe()->name, $missing[0]['name']));
         }
 
-        if ($cooker->category !== EquipmentCategory::COOKER) {
-            throw new InvalidArgumentException($cooker->name . ' is not a cooker');
-        }
-
-        if ($slot < 1 || $slot > $this->inventoryService->getTotalStock($cooker)) {
-            throw new InvalidArgumentException('There is no ' . $cooker->name . ' ' . $slot);
-        }
+        $this->checkCooker($cooker, $slot);
 
         DB::transaction(function () use ($restaurant, $meal, $cooker, $slot, $substitutes) {
-            $full = Meal::where('cooker_uuid', $cooker->uuid)
-                ->where('cooker_slot', $slot)
-                ->where('status', Meal::STATUS_COOKING)
-                ->lockForUpdate()
-                ->exists();
-
-            if ($full) {
-                throw new InvalidArgumentException('That ' . $cooker->name . ' is already in use');
-            }
+            $this->checkSlotFree($cooker, $slot);
 
             $meal->equipment = $this->equipmentService->substituteEquipment($restaurant, $meal->equipment ?? [], EquipmentStage::COOKING, $substitutes, $meal->carried_equipment ?? []);
 
@@ -352,8 +337,8 @@ class KitchenService
     //| Serving
 
     /**
-     * Takes a done meal out of its cooker to be served. Served meals only stay fresh for the recipe's fresh for
-     * time, unless they would have spoiled sooner anyway
+     * Takes a done meal out of its cooker to be served, from which moment a hot or cold meal starts losing its
+     * temperature
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @throws InvalidArgumentException Thrown when the meal isn't done
@@ -372,23 +357,94 @@ class KitchenService
         $meal->status = Meal::STATUS_SERVING;
         $meal->cooker_uuid = null;
         $meal->cooker_slot = null;
-        $meal->expires_at = $this->getServedExpiry($meal, $now);
+        $meal->cooled_at = $now;
         $meal->save();
     }
 
     /**
-     * Gets when a meal spoils once it is in the serving area: after the recipe's fresh for time from now, with what
-     * boosts added to it, unless it would have spoiled sooner anyway
+     * Puts a hot or cold meal that was taken out of its cooker back in one, which heats or cools it again. It takes the
+     * recipe's heating time, less when the meal still has some of its temperature left, and costs the recipe's reheat
+     * penalty in the same way, but gets rid of the quality it lost to cooling off. Its freshness and age keep counting
+     * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
-     * @param Carbon $now The restaurant's current time
-     * @return Carbon When it spoils
+     * @param Equipment $cooker The cooker equipment
+     * @param int $slot Which piece of the cooker equipment to use, from 1
+     * @throws InvalidArgumentException Thrown when the meal isn't waiting to be served, isn't hot or cold, has
+     *                                  expired, or the cooker doesn't exist or is full
      */
-    private function getServedExpiry(Meal $meal, Carbon $now): Carbon
+    public function reheatMeal(Restaurant $restaurant, Meal $meal, Equipment $cooker, int $slot): void
     {
-        $freshUntil = $now->copy()->addMinutes(max(0, $meal->getRecipe()->fresh_for + $meal->fresh_for_bonus));
-        return $meal->expires_at !== null && $meal->expires_at->lt($freshUntil) ? $meal->expires_at->copy() : $freshUntil;
+        $recipe = $meal->getRecipe();
+        $now = $restaurant->getNow();
+
+        if ($meal->status !== Meal::STATUS_SERVING) {
+            throw new InvalidArgumentException('Only meals that are ready to serve can be reheated');
+        }
+
+        if ($recipe->temperature === null) {
+            throw new InvalidArgumentException($recipe->name . ' is neither hot nor cold');
+        }
+
+        if ($meal->isSpoiledAt($now)) {
+            throw new InvalidArgumentException($recipe->name . ' has expired and can\'t be reheated');
+        }
+
+        $this->checkCooker($cooker, $slot);
+
+        DB::transaction(function () use ($restaurant, $meal, $recipe, $cooker, $slot, $now) {
+            $this->checkSlotFree($cooker, $slot);
+
+            // How far it has gone to lukewarm decides how long it takes and what it costs
+            $lost = 1 - $meal->getHeat($now);
+            $meal->status = Meal::STATUS_COOKING;
+            $meal->cooker_uuid = $cooker->uuid;
+            $meal->cooker_slot = $slot;
+            $meal->cooled_at = null;
+            $meal->cooking_progress = 0;
+            $meal->reheat_minutes = round($recipe->temperature_time * $lost, 2);
+            $meal->reheat_loss = round($meal->reheat_loss + $recipe->reheat_penalty * $lost, 2);
+            // Its cooking equipment was released, or never used, so there is nothing to settle once it is done
+            $meal->cooking_settled = true;
+            $meal->unattended = false;
+            $this->boostService->reschedule($meal, $now);
+        });
     }
 
+    /**
+     * Checks that a piece of equipment is a cooker and has the slot asked for
+     * @param Equipment $cooker The cooker equipment
+     * @param int $slot Which piece of the cooker equipment, from 1
+     * @throws InvalidArgumentException Thrown when it isn't a cooker or has no such slot
+     */
+    private function checkCooker(Equipment $cooker, int $slot): void
+    {
+        if ($cooker->category !== EquipmentCategory::COOKER) {
+            throw new InvalidArgumentException($cooker->name . ' is not a cooker');
+        }
+
+        if ($slot < 1 || $slot > $this->inventoryService->getTotalStock($cooker)) {
+            throw new InvalidArgumentException('There is no ' . $cooker->name . ' ' . $slot);
+        }
+    }
+
+    /**
+     * Checks that nothing is cooking in a slot of a cooker, holding the slot until the transaction ends
+     * @param Equipment $cooker The cooker equipment
+     * @param int $slot Which piece of the cooker equipment, from 1
+     * @throws InvalidArgumentException Thrown when it is in use
+     */
+    private function checkSlotFree(Equipment $cooker, int $slot): void
+    {
+        $full = Meal::where('cooker_uuid', $cooker->uuid)
+            ->where('cooker_slot', $slot)
+            ->where('status', Meal::STATUS_COOKING)
+            ->lockForUpdate()
+            ->exists();
+
+        if ($full) {
+            throw new InvalidArgumentException('That ' . $cooker->name . ' is already in use');
+        }
+    }
     /**
      * Sets how well a finished meal turned out
      * @param Restaurant $restaurant The restaurant
@@ -410,29 +466,35 @@ class KitchenService
 
     /**
      * Plates a portion of a cooked meal, putting the recipe's serving equipment in use. The portion keeps the meal's
-     * quality, with the bonus quality and multiplier of the serving equipment added, and spoils as the meal would once in the serving
-     * area. Plating the last portion finishes the meal, which makes its containers dirty
+     * quality, with the bonus quality and multiplier of the serving equipment added, and ages as the meal does. A
+     * portion taken from a cooker starts cooling off as it is plated. Plating the last portion finishes the meal, which
+     * makes its containers dirty
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @return ServedMeal The plated portion
-     * @throws InvalidArgumentException Thrown when the meal isn't cooked or is substandard, or too little serving
-     *                                  equipment is clean
+     * @throws InvalidArgumentException Thrown when the meal isn't cooked, is substandard or has expired, or too little
+     *                                  serving equipment is clean
      */
     public function plateMeal(Restaurant $restaurant, Meal $meal): ServedMeal
     {
         $this->settleFinishedMeals($restaurant);
         $meal->refresh();
 
-        $status = $meal->getStatusAt($restaurant->getNow());
+        $now = $restaurant->getNow();
+        $status = $meal->getStatusAt($now);
         if ($status !== Meal::STATUS_DONE && $status !== Meal::STATUS_SERVING) {
             throw new InvalidArgumentException('Only cooked meals can be plated');
+        }
+
+        if ($meal->isSpoiledAt($now)) {
+            throw new InvalidArgumentException($meal->Recipe->name . ' has expired and can\'t be served');
         }
 
         if ($meal->isSubstandard()) {
             throw new InvalidArgumentException($meal->Recipe->name . ' is substandard and can\'t be served');
         }
 
-        return DB::transaction(function () use ($restaurant, $meal) {
+        return DB::transaction(function () use ($restaurant, $meal, $now) {
             $this->equipmentService->useEquipment($restaurant, $meal->equipment ?? [], EquipmentStage::SERVING);
 
             // The serving equipment's multiplier works on the quality the meal is served at
@@ -444,9 +506,10 @@ class KitchenService
             $plate->quality = $meal->quality !== null ? round($meal->getServedQuality() + $multiplier + $serving, 2) : null;
             // Kept with the portion, as the meal it came from is gone once its last portion is plated
             $plate->quality_stages = $meal->getQualityStages() + ['serving_multiplier' => $multiplier, 'serving_equipment' => (float) $serving];
-            $plate->expires_at = $meal->status === Meal::STATUS_SERVING
-                ? $meal->expires_at
-                : $this->getServedExpiry($meal, $restaurant->getNow());
+            $plate->finished_at = $meal->finished_at;
+            $plate->cooled_at = $meal->cooled_at ?? $now;
+            $plate->fresh_for_bonus = $meal->fresh_for_bonus;
+            $plate->expires_at = $meal->expires_at;
             $plate->equipment = array_map(
                 fn (array $entry) => ['equipment_uuid' => $entry['equipment_uuid'], 'amount' => $entry['amount']],
                 $this->equipmentService->filterEquipment($meal, EquipmentStage::SERVING)

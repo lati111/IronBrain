@@ -340,31 +340,30 @@ class BoostTest extends AbstractFeatureTester
 
     //| freshness
 
-    public function test_a_cooked_meal_stays_fresh_longer_once_served(): void
+    public function test_a_cooked_meal_stays_fresh_longer(): void
     {
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
-        $this->advance(20);
+        $this->advance(30);
+        $before = $meal->fresh()->getFreshness($this->restaurant->fresh()->getNow());
+
         $this->activate($this->createBoost([Boost::TARGET_COOKED_MEAL], freshFor: 15), ['meal_uuid' => $meal->uuid])->assertOk();
 
-        $this->callService('api.dnd.restaurant.service.meal.serve', [], ['meal_uuid' => $meal->uuid])->assertOk();
-
-        // Fresh for its 30 minutes, and the 15 the boost added
-        $now = $this->restaurant->fresh()->getNow();
-        $this->assertEquals($now->copy()->addMinutes(45)->toDateTimeString(), $meal->fresh()->expires_at->toDateTimeString());
+        $meal = $meal->fresh();
+        $this->assertEquals(15, $meal->fresh_for_bonus);
+        $this->assertGreaterThan($before, $meal->getFreshness($this->restaurant->fresh()->getNow()));
     }
 
-    public function test_a_served_meal_spoils_later_straight_away(): void
+    public function test_a_served_meal_stays_fresh_longer_straight_away(): void
     {
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
         $this->advance(20);
         $this->callService('api.dnd.restaurant.service.meal.serve', [], ['meal_uuid' => $meal->uuid])->assertOk();
-        $expires = $meal->fresh()->expires_at;
 
         $this->activate($this->createBoost([Boost::TARGET_COOKED_MEAL], freshFor: 10), ['meal_uuid' => $meal->uuid])->assertOk();
 
-        $this->assertEquals($expires->copy()->addMinutes(10)->toDateTimeString(), $meal->fresh()->expires_at->toDateTimeString());
+        $this->assertEquals(10, $meal->fresh()->fresh_for_bonus);
     }
 
     //| meals by how far along they are

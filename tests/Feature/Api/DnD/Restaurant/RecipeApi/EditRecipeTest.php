@@ -49,7 +49,7 @@ class EditRecipeTest extends AbstractApiFeatureTester implements PostOperationIn
             'prep_time'         => 15,
             'cooking_time'      => 45,
             'fresh_for'         => 90,
-            'good_for'          => 12,
+            'servable_for'          => 12,
             'expires_in'        => 4,
         ], $overwrites);
     }

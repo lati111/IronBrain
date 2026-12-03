@@ -24,12 +24,19 @@ class RecipeApi extends AbstractApi
 
     /**
      * @var string[] The whole number fields of a recipe of at least 0: its difficulty, and its durations. Prep time,
-     * cooking time, consume time and fresh for are in minutes, good for is in hours and expires in is in days
+     * cooking time, consume time, fresh for, hot or cold for and heating time are in minutes, servable for is in hours
+     * and expires in is in days
      */
-    private const array INTEGER_FIELDS = ['difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
+    private const array INTEGER_FIELDS = [
+        'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'servable_for', 'fresh_for', 'fresh_bonus',
+        'temperature_for', 'temperature_time', 'reheat_penalty', 'expires_in',
+    ];
 
-    /** @var int How many minutes a recipe takes to eat when not specified */
-    private const int DEFAULT_CONSUME_TIME = 10;
+    /** @var array<string, int> What the fields that can be left out when creating a recipe are when they are */
+    private const array DEFAULTS = [
+        'consume_time' => 10, 'fresh_for' => 30, 'fresh_bonus' => 2, 'temperature_for' => 0, 'temperature_time' => 0,
+        'reheat_penalty' => 0,
+    ];
 
     /** @var int How many portions a recipe produces when not specified */
     private const int DEFAULT_PORTIONS = 1;
@@ -65,9 +72,9 @@ class RecipeApi extends AbstractApi
             'description' => 'nullable|string',
             'price'       => 'required|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
-        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'), [
-            'consume_time' => 'nullable|integer|min:0',
-        ], $this->getComponentRules()));
+            'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
+        ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'),
+            array_fill_keys(array_keys(self::DEFAULTS), 'nullable|integer|min:0'), $this->getComponentRules()));
 
         if ($validator->fails()) {
             return $this->respond(Response::HTTP_BAD_REQUEST, ErrorEnum::VALIDATION_FAIL, $validator->errors());
@@ -97,8 +104,9 @@ class RecipeApi extends AbstractApi
         $recipe->description     = $request->get('description');
         $recipe->price           = (float) $request->get('price');
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
+        $recipe->temperature     = $this->normalizeText($request->get('temperature'));
         foreach (self::INTEGER_FIELDS as $field) {
-            $recipe->{$field} = (int) $request->get($field, $field === 'consume_time' ? self::DEFAULT_CONSUME_TIME : null);
+            $recipe->{$field} = (int) $request->get($field, self::DEFAULTS[$field] ?? null);
         }
 
         $this->saveRecipe($recipe, $components, $this->getCategories($request), $meals);
@@ -132,6 +140,7 @@ class RecipeApi extends AbstractApi
             'description' => 'nullable|string',
             'price'       => 'nullable|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
+            'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
         ], array_fill_keys(self::INTEGER_FIELDS, 'nullable|integer|min:0'), $this->getComponentRules()));
 
         if ($validator->fails()) {
@@ -165,6 +174,7 @@ class RecipeApi extends AbstractApi
         $recipe->description = $request->has('description') ? $request->get('description') : $recipe->description;
         $recipe->price       = $request->has('price') ? (float) $request->get('price') : $recipe->price;
         $recipe->portions    = $request->has('portions') ? (int) $request->get('portions') : $recipe->portions;
+        $recipe->temperature = $request->has('temperature') ? $this->normalizeText($request->get('temperature')) : $recipe->temperature;
         foreach (self::INTEGER_FIELDS as $field) {
             $recipe->{$field} = $request->has($field) ? (int) $request->get($field) : $recipe->{$field};
         }
@@ -387,6 +397,11 @@ class RecipeApi extends AbstractApi
     private function saveRecipe(Recipe $recipe, array $components, ?array $categories, ?array $meals): void
     {
         DB::transaction(function () use ($recipe, $components, $categories, $meals) {
+            // Only hot or cold dishes change temperature
+            if ($recipe->temperature === null) {
+                $recipe->temperature_for = $recipe->temperature_time = $recipe->reheat_penalty = 0;
+            }
+
             $recipe->save();
 
             foreach ($components as $kind => $amounts) {

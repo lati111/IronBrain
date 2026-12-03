@@ -3,6 +3,7 @@
 namespace App\Models\DnD\Restaurant;
 
 use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -22,9 +23,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer prep_time How long the recipe takes to prepare, in minutes
  * @property integer cooking_time How long the recipe takes to cook, in minutes
  * @property integer consume_time How long a portion takes to eat at normal speed, in minutes
- * @property integer fresh_for How long the dish stays fresh, in minutes
- * @property integer good_for How long the dish stays good, in hours
- * @property integer expires_in After how long the dish expires, in days
+ * @property integer servable_for How long the dish is servable for, in hours, after which it is old. 0 never gets old
+ * @property integer fresh_for How long the dish stays fresh once finished, in minutes
+ * @property integer fresh_bonus The quality a fresh dish adds when served, less as it gets less fresh
+ * @property string|null temperature Whether the dish is served hot or cold, or null for any temperature
+ * @property integer temperature_for How long the dish stays hot or cold once it leaves a cooker, in minutes
+ * @property integer temperature_time How long the dish takes on a cooker to get hot or cold again, in minutes
+ * @property integer reheat_penalty The quality lost by reheating a dish that had gone fully lukewarm
+ * @property integer expires_in After how long the dish expires and can no longer be served, in days. 0 never expires
  * @property bool on_menu Whether the recipe is on the menu, which guests who order from the menu only stay within
  * @property array|null variant_changes For a variant, what it changes about its base recipe: the stats it adds as
  *                                      stats, the components it adds as add and those it takes away as remove, both
@@ -37,8 +43,13 @@ class Recipe extends RestaurantDataModel
     /** @inheritdoc */
     protected $table = self::TABLE_NAME;
 
+    /** @var string The dish is served hot, so it cools off once out of a cooker */
+    public const string TEMPERATURE_HOT = 'hot';
+    /** @var string The dish is served cold, so it warms up once out of a cooker */
+    public const string TEMPERATURE_COLD = 'cold';
+
     /** @var string[] The stats a variant adds to its base recipe's */
-    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in'];
+    public const array VARIANT_STATS = ['price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'servable_for', 'fresh_for', 'fresh_bonus', 'temperature_for', 'temperature_time', 'reheat_penalty', 'expires_in'];
 
     /** @var string[] The lists a variant can add to or take away from its base recipe's */
     public const array VARIANT_LISTS = ['ingredients', 'equipment', 'byproducts', 'categories', 'meals'];
@@ -52,11 +63,25 @@ class Recipe extends RestaurantDataModel
         'prep_time'         => 'integer',
         'cooking_time'      => 'integer',
         'consume_time'      => 'integer',
+        'servable_for'      => 'integer',
         'fresh_for'         => 'integer',
-        'good_for'          => 'integer',
+        'fresh_bonus'       => 'integer',
+        'temperature_for'   => 'integer',
+        'temperature_time'  => 'integer',
+        'reheat_penalty'    => 'integer',
         'expires_in'        => 'integer',
         'on_menu'           => 'boolean',
     ];
+
+    /**
+     * Gets when a dish expires, which is after the recipe's expires in days from when it finished
+     * @param Carbon $finishedAt When the dish finished, in the restaurant's time
+     * @return Carbon|null When it expires, or null when it never does
+     */
+    public function getExpiry(Carbon $finishedAt): ?Carbon
+    {
+        return $this->expires_in > 0 ? $finishedAt->copy()->addDays($this->expires_in) : null;
+    }
 
     /**
      * Gets the tags of the recipe

@@ -114,7 +114,7 @@ class IngredientCategoryTest extends AbstractFeatureTester
     {
         $response = $this->callRoute('api.dnd.restaurant.inventory.recipe.create', [
             'name' => 'Stew', 'price' => 4.5, 'portions' => 4, 'difficulty' => 12, 'prep_time' => 10,
-            'cooking_time' => 30, 'fresh_for' => 60, 'good_for' => 8, 'expires_in' => 3,
+            'cooking_time' => 30, 'fresh_for' => 60, 'servable_for' => 8, 'expires_in' => 3,
             'categories' => [['category' => 'Vegetable', 'amount' => 1.5]],
         ]);
 

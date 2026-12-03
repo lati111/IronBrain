@@ -478,8 +478,9 @@ class WorkQueueService
 
         $item->served_at = $at;
         $item->meal_satisfaction = $this->satisfactionService->rateMeal($plate, $at);
-        $item->quality = $plate->quality;
-        $item->quality_stages = $plate->quality_stages;
+        $stages = $this->satisfactionService->getServingStages($plate, $at);
+        $item->quality = $plate->quality !== null ? round($plate->quality + array_sum($stages), 2) : null;
+        $item->quality_stages = $plate->quality_stages !== null ? $plate->quality_stages + $stages : null;
         $item->save();
 
         $order = $item->Order;

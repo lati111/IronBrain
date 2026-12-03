@@ -93,7 +93,8 @@ export const COOKER_CATEGORY = 'cooker';
 
 /** The recipe fields that are plain numbers, in the same order as the form */
 export const RECIPE_NUMBER_FIELDS = [
-    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'fresh_for', 'good_for', 'expires_in',
+    'price', 'portions', 'difficulty', 'prep_time', 'cooking_time', 'consume_time', 'servable_for', 'fresh_for', 'fresh_bonus',
+    'temperature_for', 'temperature_time', 'reheat_penalty', 'expires_in',
 ] as const;
 
 /** The lists of a recipe, which a variant adds to in the same shape */
@@ -128,9 +129,18 @@ export interface RecipeType extends RecipeLists {
     prep_time: number;
     cooking_time: number;
     consume_time: number;
-    fresh_for: number;
     /** In hours */
-    good_for: number;
+    servable_for: number;
+    /** In minutes */
+    fresh_for: number;
+    fresh_bonus: number;
+    /** Whether the dish is served hot or cold, or null for any temperature */
+    temperature: 'hot' | 'cold' | null;
+    /** In minutes */
+    temperature_for: number;
+    /** In minutes */
+    temperature_time: number;
+    reheat_penalty: number;
     /** In days */
     expires_in: number;
     /** Whether guests can order the recipe, which those who order from the menu only stay within */

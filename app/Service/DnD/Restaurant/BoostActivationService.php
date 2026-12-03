@@ -80,7 +80,7 @@ class BoostActivationService
 
         DB::transaction(function () use ($restaurant, $boost, $equipment, $meal, $area, $cookerSlot, $now) {
             if ($meal !== null) {
-                $this->improveMeal($meal, $boost, $now);
+                $this->improveMeal($meal, $boost);
             }
 
             if ($boost->minutes_off > 0) {
@@ -168,13 +168,11 @@ class BoostActivationService
     }
 
     /**
-     * Gives a meal a boost's quality and freshness bonuses. A meal already being served starts spoiling that much
-     * later or sooner straight away, while any other meal stays fresh that much longer once it is served
+     * Gives a meal a boost's quality and freshness bonuses, the latter making it stay fresh that much longer
      * @param Meal $meal The meal
      * @param Boost $boost The boost
-     * @param Carbon $now The restaurant's current time
      */
-    private function improveMeal(Meal $meal, Boost $boost, Carbon $now): void
+    private function improveMeal(Meal $meal, Boost $boost): void
     {
         if ($boost->quality_bonus === 0 && $boost->fresh_for_bonus === 0) {
             return;
@@ -182,9 +180,6 @@ class BoostActivationService
 
         $meal->quality_bonus += $boost->quality_bonus;
         $meal->fresh_for_bonus += $boost->fresh_for_bonus;
-        if ($meal->getStatusAt($now) === Meal::STATUS_SERVING && $meal->expires_at !== null) {
-            $meal->expires_at = $meal->expires_at->copy()->addMinutes($boost->fresh_for_bonus);
-        }
         $meal->save();
     }
 
@@ -217,7 +212,7 @@ class BoostActivationService
             default => $area === Boost::AREA_COOKING,
         });
         foreach ($cooking as $candidate) {
-            $candidate->cooking_progress = min((float) $candidate->Recipe->cooking_time, $candidate->cooking_progress + $minutes);
+            $candidate->cooking_progress = min($candidate->getCookingTime(), $candidate->cooking_progress + $minutes);
             $this->boostService->reschedule($candidate, $now);
         }
 

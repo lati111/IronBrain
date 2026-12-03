@@ -142,6 +142,34 @@ class MealApi extends AbstractServiceApi
     }
 
     /**
+     * Puts a hot or cold meal that is ready to serve back in a cooker, which heats or cools it again
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $meal_uuid The uuid of the meal
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function reheatMeal(Request $request, string $restaurant_uuid, string $meal_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'cooker_uuid' => 'required|string|max:255',
+            'slot'        => 'required|integer|min:1',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        return $this->withMeal($restaurant_uuid, $meal_uuid, 'Meal is being reheated', guard: fn (Restaurant $restaurant) => $this->denyPlayerUnlessWorking($restaurant, WorkStation::COOKING), action: function (Restaurant $restaurant, Meal $meal) use ($request) {
+            $cooker = $this->findInRestaurant(Equipment::class, $restaurant, $request->get('cooker_uuid'));
+            if ($cooker === null) {
+                return $this->notFound('Cooker');
+            }
+
+            $this->kitchenService->reheatMeal($restaurant, $meal, $cooker, (int) $request->get('slot'));
+            return null;
+        });
+    }
+
+    /**
      * Passes time until a cooking meal is done
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $meal_uuid The uuid of the meal

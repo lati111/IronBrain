@@ -154,7 +154,9 @@ class BoostService
      */
     public function getStageEquipment(Meal $meal, EquipmentStage $stage): array
     {
-        $uuids = array_column(array_filter($meal->equipment ?? [], fn (array $entry) => $entry['stage'] === $stage->value), 'equipment_uuid');
+        // A reheat only needs the cooker, as the cooking equipment was done with after the first cook
+        $reheating = $stage === EquipmentStage::COOKING && $meal->reheat_minutes !== null;
+        $uuids = $reheating ? [] : array_column(array_filter($meal->equipment ?? [], fn (array $entry) => $entry['stage'] === $stage->value), 'equipment_uuid');
         if ($stage === EquipmentStage::COOKING && $meal->cooker_uuid !== null) {
             $uuids[] = $meal->cooker_uuid;
         }
@@ -276,7 +278,7 @@ class BoostService
         $now = $restaurant->getNow();
 
         return Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)->with('Recipe')->get()
-            ->filter(fn (Meal $meal) => $meal->cooking_progress < $meal->Recipe->cooking_time
+            ->filter(fn (Meal $meal) => $meal->cooking_progress < $meal->getCookingTime()
                 && ($meal->cooking_ends_at === null || $meal->cooking_ends_at->gt($now)))
             ->values();
     }
@@ -289,7 +291,7 @@ class BoostService
      */
     private function cook(Meal $meal, Carbon $from, Carbon $to, Collection $boosts, array $attendance): ?Carbon
     {
-        $work = (float) $meal->Recipe->cooking_time;
+        $work = $meal->getCookingTime();
         $points = [...$this->getBoundaries($boosts, $from, $to), $to];
         $at = $from->copy();
 
@@ -319,6 +321,9 @@ class BoostService
      */
     private function trackAttendance(Meal $meal, float $minutes, array $attendance): void
     {
+        // A reheat doesn't change how well the meal was cooked
+        if ($meal->reheat_minutes !== null) return;
+
         $meal->cooking_minutes = round($meal->cooking_minutes + $minutes, 4);
         $meal->cooking_absent = round($meal->cooking_absent + ($attendance['absent'] ? $minutes : 0), 4);
         $meal->cooking_skill = round($meal->cooking_skill + $minutes * $attendance['skill'], 4);
@@ -330,7 +335,7 @@ class BoostService
      */
     private function project(Meal $meal, Carbon $from, Collection $boosts): Carbon
     {
-        $left = max(0.0, (float) $meal->Recipe->cooking_time - $meal->cooking_progress);
+        $left = max(0.0, $meal->getCookingTime() - $meal->cooking_progress);
         $at = $from->copy();
 
         foreach ([...$this->getBoundaries($boosts, $from, null), null] as $until) {
@@ -349,12 +354,16 @@ class BoostService
     }
 
     /**
-     * Sets when a cooking meal is done, after which it stays good for its recipe's good for time. Does not save
+     * Sets when a cooking meal is done, which is when its freshness, age and expiry start counting, unless it is only
+     * being reheated. Does not save
      * @param Carbon $doneAt When it is done
      */
     private function schedule(Meal $meal, Carbon $doneAt): void
     {
         $meal->cooking_ends_at = $doneAt;
-        $meal->expires_at = $doneAt->copy()->addHours($meal->Recipe->good_for);
+        if ($meal->reheat_minutes !== null) return;
+
+        $meal->finished_at = $doneAt;
+        $meal->expires_at = $meal->Recipe->getExpiry($doneAt);
     }
 }

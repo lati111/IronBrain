@@ -140,8 +140,9 @@ class MealLifecycleTest extends AbstractFeatureTester
         $response = $this->getService();
 
         $this->assertEquals('done', $response->json('data.meals.0.status'));
-        // Once done, it stays good for the recipe's 6 hours
-        $this->assertEquals(360, $response->json('data.meals.0.expires_in_minutes'));
+        // Once done, it is fresh and expires after the recipe's 2 days
+        $this->assertEquals(1, $response->json('data.meals.0.freshness'));
+        $this->assertEquals(2880, $response->json('data.meals.0.expires_in_minutes'));
     }
 
     public function test_a_full_cooker_takes_no_other_meal(): void
@@ -199,7 +200,7 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->assertEquals('done', $response->json('data.meals.0.status'));
     }
 
-    public function test_serving_frees_the_cooker_and_shortens_the_timer(): void
+    public function test_serving_frees_the_cooker(): void
     {
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
         $this->cook($meal)->assertOk();
@@ -210,7 +211,7 @@ class MealLifecycleTest extends AbstractFeatureTester
         $response->assertOk();
         $this->assertEquals('serving', $response->json('data.meals.0.status'));
         $this->assertNull($response->json('data.meals.0.cooker_uuid'));
-        $this->assertEquals(30, $response->json('data.meals.0.expires_in_minutes'));
+        $this->assertEquals(2880, $response->json('data.meals.0.expires_in_minutes'));
 
         // The cooker can take another meal straight away
         $next = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
@@ -225,7 +226,7 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->act('serve', $meal)->assertBadRequest();
     }
 
-    public function test_meals_spoil_once_their_timer_passes(): void
+    public function test_meals_go_stale_and_get_old(): void
     {
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
         $this->cook($meal)->assertOk();
@@ -233,6 +234,24 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->act('serve', $meal)->assertOk();
 
         $this->advance(30);
+        $stale = $this->getService()->json('data.meals.0');
+        $this->assertEquals([0, false], [$stale['freshness'], $stale['old']]);
+
+        // Servable for the recipe's 6 hours
+        $this->advance(330);
+        $this->assertTrue($this->getService()->json('data.meals.0.old'));
+    }
+
+    public function test_meals_expire_once_their_timer_passes(): void
+    {
+        $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
+        $this->cook($meal)->assertOk();
+        $this->advance(20);
+        $this->act('serve', $meal)->assertOk();
+
+        $expired = $meal->fresh();
+        $expired->expires_at = $this->restaurant->fresh()->getNow()->subMinute();
+        $expired->save();
 
         $this->assertTrue($this->getService()->json('data.meals.0.spoiled'));
     }

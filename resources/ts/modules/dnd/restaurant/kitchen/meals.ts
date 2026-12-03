@@ -37,6 +37,7 @@ export function createMealCard(meal: Meal): HTMLElement {
     setField(card, 'timer', describeTimer(meal));
     setField(card, 'needs', meal.missing_meals.map((missing) => `${missing.name} ×${missing.portions}`).join(', '));
     card.classList.toggle('spoiled', meal.spoiled);
+    card.classList.toggle('old', meal.old);
     card.dataset.status = meal.status;
 
     // Meals take the boosts for how far along they are: planned, prepped, cooking, or cooked once done
@@ -86,11 +87,11 @@ export function createMealCard(meal: Meal): HTMLElement {
             }
     }
 
-    // Prepped meals go into a cooker and done ones to serving by the cooks, while finished meals go into other meals
-    // by whoever works at prep
+    // Prepped meals go into a cooker and done ones to serving by the cooks, as do hot or cold ones back into a cooker,
+    // while finished meals go into other meals by whoever works at prep
     const draggable = (meal.status === 'prepped' && mayWorkAt('cooking'))
         || (meal.status === 'done' && (mayWorkAt('cooking') || mayWorkAt('prep')))
-        || (meal.status === 'serving' && mayWorkAt('prep'));
+        || (meal.status === 'serving' && (mayWorkAt('prep') || (meal.reheatable && mayWorkAt('cooking'))));
     if (draggable) {
         setupMealDrag(card, meal);
     }
@@ -129,13 +130,26 @@ function describeBaseTimer(meal: Meal): string {
         return meal.cooking_minutes_left !== null ? `${formatMinutes(meal.cooking_minutes_left)} left` : '';
     }
 
-    if (meal.expires_in_minutes !== null && !meal.spoiled) {
-        return meal.status === 'serving'
-            ? `fresh for ${formatMinutes(meal.expires_in_minutes)}`
-            : `good for ${formatMinutes(meal.expires_in_minutes)}`;
+    if (meal.reheating && meal.cooking_minutes_left !== null) {
+        return `reheating, ${formatMinutes(meal.cooking_minutes_left)} left`;
     }
 
-    return '';
+    return meal.spoiled ? '' : describeAge(meal).join(', ');
+}
+
+/** Describes how a finished meal or plate has aged: whether it is fresh or old, and whether it is still hot or cold */
+export function describeAge(food: Pick<Meal, 'freshness' | 'old' | 'temperature' | 'heat' | 'lukewarm'>): string[] {
+    const parts: string[] = [];
+    if (food.old) {
+        parts.push('old');
+    } else if (food.freshness > 0) {
+        parts.push('fresh');
+    }
+    if (food.temperature !== null) {
+        parts.push(food.lukewarm ? 'lukewarm' : `${food.temperature} ${Math.round((food.heat ?? 0) * 100)}%`);
+    }
+
+    return parts;
 }
 
 //| Meal menu

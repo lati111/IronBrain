@@ -7,7 +7,7 @@ import {advanceDay, showExpired} from "./management/date";
 import {generalStorage, setInventory, state} from "./management/inventory";
 import {createEquipment, createIngredient} from "./management/item-types";
 import {loadMenuPreset, openMenuModal, saveMenuPreset, updateMenuPreset} from "./management/menu";
-import {addRecipeComponent, changeRecipeParent, saveRecipe, switchRecipeTab} from "./management/recipes";
+import {addRecipeComponent, changeRecipeParent, changeRecipeTemperature, saveRecipe, switchRecipeTab} from "./management/recipes";
 import {cancelDeleteType, deleteType, openCreateTypeModal, openDeleteTypeModal, renderSidebar, switchTab} from "./management/sidebar";
 import {createStorage, deleteStorage, openCreateStorageModal, openDeleteEditedStorageModal, setupStorageArea} from "./management/storages";
 import {ExpiredStack} from "./management/types";
@@ -64,6 +64,7 @@ async function init(): Promise<void> {
 (<any>window).createEquipment        = createEquipment;
 (<any>window).saveRecipe             = saveRecipe;
 (<any>window).changeRecipeParent     = changeRecipeParent;
+(<any>window).changeRecipeTemperature = changeRecipeTemperature;
 (<any>window).saveConversion         = saveConversion;
 (<any>window).openMenuModal          = openMenuModal;
 (<any>window).saveMenuPreset         = saveMenuPreset;

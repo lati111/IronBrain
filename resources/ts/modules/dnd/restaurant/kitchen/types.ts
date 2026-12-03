@@ -112,6 +112,20 @@ export interface Meal {
     cooking_progress: number | null;
     expires_in_minutes: number | null;
     spoiled: boolean;
+    /** How much of its fresh time is left, from 0 to 1 */
+    freshness: number;
+    /** Whether it has been servable for as long as its recipe says, which costs satisfaction */
+    old: boolean;
+    /** Whether the dish is served hot or cold, or null for any temperature */
+    temperature: 'hot' | 'cold' | null;
+    /** How much of its temperature is left, from 0 to 1, or null when it is neither hot nor cold */
+    heat: number | null;
+    /** Whether it lost its temperature altogether, which costs satisfaction */
+    lukewarm: boolean;
+    /** Whether it is waiting to be served and can be put back on a cooker to get hot or cold again */
+    reheatable: boolean;
+    /** Whether it is on a cooker to get hot or cold again, rather than to cook */
+    reheating: boolean;
     portions_left: number;
     /** The quality the meal is served at, once the cook rolled for it */
     quality: number | null;
@@ -159,6 +173,16 @@ export interface Plate {
     /** Minutes until the portion spoils, as the meal would in the serving area */
     expires_in_minutes: number | null;
     spoiled: boolean;
+    /** How much of its fresh time is left, from 0 to 1 */
+    freshness: number;
+    /** Whether it has been servable for as long as its recipe says, which costs satisfaction */
+    old: boolean;
+    /** Whether the dish is served hot or cold, or null for any temperature */
+    temperature: 'hot' | 'cold' | null;
+    /** How much of its temperature is left, from 0 to 1, or null when it is neither hot nor cold */
+    heat: number | null;
+    /** Whether it lost its temperature altogether, which costs satisfaction */
+    lukewarm: boolean;
 }
 
 export interface OrderItem {

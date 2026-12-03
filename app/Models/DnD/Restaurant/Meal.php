@@ -3,6 +3,7 @@
 namespace App\Models\DnD\Restaurant;
 
 use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
+use App\Models\DnD\Restaurant\Traits\Perishable;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -37,7 +38,14 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *                                     cooking this is when it will be done at the speed it goes, worked out again as
  *                                     the clock moves or its speed changes
  * @property float cooking_progress How many minutes of cooking have been done, at normal speed
- * @property Carbon|null expires_at When the meal spoils, in the restaurant's time
+ * @property Carbon|null finished_at When the meal finished cooking, in the restaurant's time, which its freshness and
+ *                                  age count from
+ * @property Carbon|null cooled_at When the meal left its cooker, which its temperature counts from, or null while it is
+ *                                 in one
+ * @property float|null reheat_minutes How many minutes of cooking a reheat needs while the meal is being reheated, or
+ *                                     null the first time it cooks
+ * @property float reheat_loss The true quality lost to being reheated, added up
+ * @property Carbon|null expires_at When the meal expires and can no longer be served, in the restaurant's time
  * @property array|null consumed The ingredients taken from storage, as storage_uuid, ingredient_uuid and amount
  * @property array|null equipment The recipe's equipment when planned, as equipment_uuid, amount, stage and container
  * @property array|null supplied How many portions of other meals have been put in, keyed by the uuid of the recipe's
@@ -48,6 +56,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class Meal extends RestaurantDataModel
 {
+    use Perishable;
+
     /** @var string Ingredients have been taken from storage, but the meal hasn't been prepared yet */
     public const string STATUS_PLANNED = 'planned';
     /** @var string The meal has been prepared and can be put in a cooker */
@@ -91,6 +101,10 @@ class Meal extends RestaurantDataModel
         'cooking_progress' => 'float',
         'cooker_slot'     => 'integer',
         'cooking_ends_at' => 'datetime',
+        'finished_at'     => 'datetime',
+        'cooled_at'       => 'datetime',
+        'reheat_minutes'  => 'float',
+        'reheat_loss'     => 'float',
         'expires_at'      => 'datetime',
         'consumed'        => 'array',
         'equipment'       => 'array',
@@ -145,6 +159,7 @@ class Meal extends RestaurantDataModel
             'roll' => (float) ($this->quality ?? 0),
             'absence' => round(-max(0.0, $true) * $absent, 2),
             'burnt' => -$this->burnt,
+            'reheated' => (float) -$this->reheat_loss,
             'boosts' => (float) $this->quality_bonus,
             'ingredients' => (float) $this->ingredient_quality,
             'difficulty' => (float) -$this->Recipe->difficulty,
@@ -190,13 +205,12 @@ class Meal extends RestaurantDataModel
     }
 
     /**
-     * Checks whether the meal has spoiled at a moment in the restaurant
-     * @param Carbon $now The restaurant's current time
-     * @return bool Whether it has spoiled
+     * Gets how many minutes of cooking the meal needs: the recipe's cooking time, or what a reheat needs
+     * @return float The minutes at normal speed
      */
-    public function isSpoiledAt(Carbon $now): bool
+    public function getCookingTime(): float
     {
-        return $this->expires_at !== null && $now->gte($this->expires_at);
+        return $this->reheat_minutes ?? (float) $this->Recipe->cooking_time;
     }
 
     //| Relationships
