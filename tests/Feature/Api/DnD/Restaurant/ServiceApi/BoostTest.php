@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\ActiveBoost;
 use App\Models\DnD\Restaurant\Boost;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -19,7 +20,7 @@ use Tests\Traits\DnD\RestaurantTestHelper;
 /**
  * Covers boosts: configured on the manage page and activated during service on any of their targets, they add to the
  * speed of a cooker, equipment, a meal or an area for a while, do minutes of work straight away, and improve a meal's
- * quality and how long it stays fresh. Equipment multipliers count towards speed as well. The stew preps in 10 minutes,
+ * quality and how long it stays fresh. A cooker's multiplier counts towards speed as well. The stew preps in 10 minutes,
  * cooks in 20 and stays fresh for 30 once served, and the service starts at 12:00
  */
 class BoostTest extends AbstractFeatureTester
@@ -28,7 +29,7 @@ class BoostTest extends AbstractFeatureTester
 
     private Restaurant $restaurant;
     private Recipe $stew;
-    private Equipment $stove;
+    private Cooker $stove;
 
     public function setUp(): void
     {
@@ -158,7 +159,7 @@ class BoostTest extends AbstractFeatureTester
         $this->assertEquals(0, Boost::where('restaurant_uuid', $this->restaurant->uuid)->count());
     }
 
-    //| equipment multipliers
+    //| cooker multipliers
 
     public function test_a_cookers_multiplier_speeds_up_cooking(): void
     {
@@ -172,22 +173,6 @@ class BoostTest extends AbstractFeatureTester
 
         $this->advance(1);
         $this->assertEquals(Meal::STATUS_DONE, $this->getStatus($meal));
-    }
-
-    public function test_prep_equipments_multiplier_speeds_up_prep(): void
-    {
-        $knife = $this->createTestEquipment($this->restaurant, 1, 'Knife');
-        $knife->multiplier = 2;
-        $knife->save();
-        $this->createTestEmployee($this->restaurant, WorkStation::PREP);
-        $meal = $this->createTestMeal($this->restaurant, $this->stew);
-        $meal->equipment = [['equipment_uuid' => $knife->uuid, 'amount' => 1, 'stage' => 'prep', 'container' => false]];
-        $meal->save();
-
-        $this->callService('api.dnd.restaurant.service.meal.prepare', [], ['meal_uuid' => $meal->uuid])->assertOk();
-        $this->advance(5);
-
-        $this->assertEquals(Meal::STATUS_PREPPED, $meal->fresh()->status);
     }
 
     //| speed bonuses
@@ -214,7 +199,7 @@ class BoostTest extends AbstractFeatureTester
         // A boost on the cooker and one on the meal make it go three times as fast
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
-        $this->activate($this->createBoost('equipment', 1, 60), ['equipment_uuid' => $this->stove->uuid])->assertOk();
+        $this->activate($this->createBoost('equipment', 1, 60), ['cooker_uuid' => $this->stove->uuid])->assertOk();
         $response = $this->activate($this->createBoost('meal', 1, 60), ['meal_uuid' => $meal->uuid])->assertOk();
 
         $this->assertEquals(3, collect($response->json('data.meals'))->firstWhere('uuid', $meal->uuid)['speed']);
@@ -231,7 +216,7 @@ class BoostTest extends AbstractFeatureTester
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
 
-        $response = $this->activate($this->createBoost('equipment', 0.1, 60), ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $response = $this->activate($this->createBoost('equipment', 0.1, 60), ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
 
         $this->assertEquals(2.1, collect($response->json('data.meals'))->firstWhere('uuid', $meal->uuid)['speed']);
         // 20 minutes of cooking at 210% takes 9 minutes and 32 seconds rather than 10 minutes
@@ -246,7 +231,7 @@ class BoostTest extends AbstractFeatureTester
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
 
-        $response = $this->activate($this->createBoost('equipment', 0.1, 60), ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $response = $this->activate($this->createBoost('equipment', 0.1, 60), ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
 
         $this->assertEquals(27, collect($response->json('data.meals'))->firstWhere('uuid', $meal->uuid)['cooking_minutes_left']);
     }
@@ -266,7 +251,7 @@ class BoostTest extends AbstractFeatureTester
         $meal = $this->createPreppedMeal();
         $this->cook($meal);
 
-        $this->activate($this->createBoost('equipment', 0.1, 60), ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $this->activate($this->createBoost('equipment', 0.1, 60), ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
         $response = $this->activate($this->createBoost('meal', 0.25, 60), ['meal_uuid' => $meal->uuid])->assertOk();
 
         // 200% from the stove, plus 10% and 25% from the boosts
@@ -405,15 +390,15 @@ class BoostTest extends AbstractFeatureTester
     public function test_the_same_boost_does_not_stack_on_the_same_thing(): void
     {
         $boost = $this->createBoost('equipment', 1, 60);
-        $this->activate($boost, ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $this->activate($boost, ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
 
-        $response = $this->activate($boost, ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1]);
+        $response = $this->activate($boost, ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1]);
         $response->assertBadRequest();
         $this->assertEquals('Haste is already active on Stove 1', $response->json('message'));
 
         // It still goes on something else, and another boost still stacks on the same cooker
-        $this->activate($boost, ['equipment_uuid' => $this->stove->uuid])->assertOk();
-        $this->activate($this->createBoost('equipment', 1, 60), ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $this->activate($boost, ['cooker_uuid' => $this->stove->uuid])->assertOk();
+        $this->activate($this->createBoost('equipment', 1, 60), ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
         $this->assertEquals(3, ActiveBoost::where('restaurant_uuid', $this->restaurant->uuid)->count());
     }
 
@@ -476,7 +461,7 @@ class BoostTest extends AbstractFeatureTester
         $this->assertEquals("Haste can't be used on equipment", $response->json('message'));
         $this->activate($boost, ['area' => 'cooking'])->assertBadRequest();
 
-        $this->activate($boost, ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
+        $this->activate($boost, ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 1])->assertOk();
     }
 
     public function test_boosts_are_only_activated_on_what_they_are_for(): void
@@ -502,7 +487,7 @@ class BoostTest extends AbstractFeatureTester
             $this->callService('api.dnd.restaurant.service.meal.cook', ['cooker_uuid' => $oven->uuid, 'slot' => $slot], ['meal_uuid' => $meal->uuid])->assertOk();
         }
 
-        $response = $this->activate($this->createBoost('equipment', 1, 60, 5), ['equipment_uuid' => $oven->uuid, 'cooker_slot' => 2])->assertOk();
+        $response = $this->activate($this->createBoost('equipment', 1, 60, 5), ['cooker_uuid' => $oven->uuid, 'cooker_slot' => 2])->assertOk();
 
         // Only the second oven goes twice as fast, and only its meal got the minutes off
         $meals = collect($response->json('data.meals'));
@@ -516,8 +501,8 @@ class BoostTest extends AbstractFeatureTester
         $plate = $this->createTestEquipment($this->restaurant, 1, 'Plate');
         $boost = $this->createBoost('equipment', 1, 60);
 
-        $this->activate($boost, ['equipment_uuid' => $this->stove->uuid, 'cooker_slot' => 2])->assertBadRequest();
-        $this->activate($boost, ['equipment_uuid' => $plate->uuid, 'cooker_slot' => 1])->assertBadRequest();
+        $this->activate($boost, ['cooker_uuid' => $this->stove->uuid, 'cooker_slot' => 2])->assertBadRequest();
+        $this->activate($boost, ['cooker_uuid' => $plate->uuid, 'cooker_slot' => 1])->assertNotFound();
         $this->assertEquals(0, ActiveBoost::where('restaurant_uuid', $this->restaurant->uuid)->count());
     }
 

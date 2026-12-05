@@ -13,6 +13,7 @@ const QUALITY_STAGES: Record<string, string> = {
     cooking: 'Cooking',
     roll: 'Roll',
     absence: 'Unattended',
+    conversion: 'Cooker modifier',
     burnt: 'Burnt',
     boosts: 'Boosts',
     reheated: 'Reheated',

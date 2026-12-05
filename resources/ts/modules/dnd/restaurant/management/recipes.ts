@@ -9,7 +9,7 @@ import {
 } from "./inventory";
 import {createListRow, hideRowActions} from "./sidebar";
 import {
-    CATEGORY_PREFIX, COOKER_CATEGORY, DEFAULT_EQUIPMENT_STAGE, EquipmentUsage, ItemType, RECIPE_COMPONENT_KEYS,
+    CATEGORY_PREFIX, COOKER_MODIFIER_CATEGORY, DEFAULT_EQUIPMENT_STAGE, EquipmentUsage, ItemType, RECIPE_COMPONENT_KEYS,
     RECIPE_COMPONENT_KINDS, RECIPE_LIST_KINDS, RECIPE_NUMBER_FIELDS, RecipeCategory, RecipeComponent, RecipeListKind,
     RecipeLists, RecipeMealRequirement, RecipeTab, RecipeType, TYPE_LABELS, VariantList,
 } from "./types";
@@ -105,6 +105,7 @@ export function openRecipeModal(uuid: string | null): void {
     }
     refreshMoneyInputs(form);
     (form.elements.namedItem('temperature') as RadioNodeList).value = recipe?.temperature ?? '';
+    (form.elements.namedItem('cooker_type') as HTMLSelectElement).value = recipe?.cooker_type ?? '';
     changeRecipeTemperature();
 
     fillRecipeLists(changes ?? recipe);
@@ -264,6 +265,8 @@ function applyRecipeMode(): void {
     }
 
     changeRecipeTemperature();
+    // A variant needs the type of cooker of its base recipe
+    (form.elements.namedItem('cooker_type') as HTMLSelectElement).disabled = variant;
 
     const hint = document.getElementById('recipe-variant-hint') as HTMLElement;
     hint.classList.toggle('hidden', !variant);
@@ -402,7 +405,7 @@ function fillRecipeComponentSelect(kind: RecipeListKind): void {
         ? state.inventory.recipes.filter((recipe) => recipe.uuid !== state.editing.recipe)
         : type === 'ingredient'
             ? state.inventory.ingredients
-            : state.inventory.equipment.filter((equipment) => equipment.category !== COOKER_CATEGORY);
+            : state.inventory.equipment.filter((equipment) => equipment.category !== COOKER_MODIFIER_CATEGORY);
     select.replaceChildren(...types
         .filter((definition) => !components.has(definition.uuid))
         .map((definition) => new Option(definition.name, definition.uuid)));

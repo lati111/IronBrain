@@ -6,6 +6,7 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\ActiveBoost;
 use App\Models\DnD\Restaurant\Boost;
 use App\Models\DnD\Restaurant\Conversion;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
@@ -328,9 +329,10 @@ class WorkApi extends AbstractServiceApi
     {
         $invalid = $this->validateRequest($request, [
             'equipment_uuid' => 'nullable|string|max:255',
+            'cooker_uuid'    => 'nullable|string|max:255',
             'meal_uuid'      => 'nullable|string|max:255',
             'area'           => ['nullable', 'string', Rule::in(array_keys(Boost::AREAS))],
-            // A single cooker of the equipment, rather than all of it
+            // A single piece of the cooker, rather than all of it
             'cooker_slot'    => 'nullable|integer|min:1',
         ]);
         if ($invalid !== null) {
@@ -356,6 +358,14 @@ class WorkApi extends AbstractServiceApi
             }
         }
 
+        $cooker = null;
+        if ($request->filled('cooker_uuid')) {
+            $cooker = $this->findInRestaurant(Cooker::class, $restaurant, $request->get('cooker_uuid'));
+            if ($cooker === null) {
+                return $this->notFound('Cooker');
+            }
+        }
+
         $meal = null;
         if ($request->filled('meal_uuid')) {
             $meal = $this->findInRestaurant(Meal::class, $restaurant, $request->get('meal_uuid'));
@@ -365,10 +375,10 @@ class WorkApi extends AbstractServiceApi
         }
 
         $area = $request->get('area');
-        $cookerSlot = $equipment !== null && $request->filled('cooker_slot') ? (int) $request->get('cooker_slot') : null;
+        $cookerSlot = $cooker !== null && $request->filled('cooker_slot') ? (int) $request->get('cooker_slot') : null;
 
         return $this->attempt($restaurant, $boost->name . ' activated',
-            fn () => $this->boostActivationService->activateBoost($restaurant, $boost, $equipment, $meal, $area, $cookerSlot));
+            fn () => $this->boostActivationService->activateBoost($restaurant, $boost, $equipment, $meal, $area, $cookerSlot, $cooker));
     }
 
     /**

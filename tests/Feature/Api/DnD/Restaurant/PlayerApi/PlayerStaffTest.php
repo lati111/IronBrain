@@ -6,6 +6,7 @@ use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\Auth\User;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
@@ -33,7 +34,7 @@ class PlayerStaffTest extends AbstractFeatureTester
     private Employee $mine;
     private Table $table;
     private Recipe $stew;
-    private Equipment $stove;
+    private Cooker $stove;
 
     public function setUp(): void
     {

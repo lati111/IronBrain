@@ -39,7 +39,6 @@ class CreateEquipmentTest extends AbstractApiFeatureTester implements PostOperat
             'name'          => 'Cooking Pot',
             'category'      => 'cookware',
             'cleaning_time' => 10,
-            'multiplier'    => 1.25,
             'size'          => 3,
         ], $overwrites);
     }
@@ -73,7 +72,6 @@ class CreateEquipmentTest extends AbstractApiFeatureTester implements PostOperat
     public function test_numeric_field_validation(): void
     {
         $this->assertNumericValidation('cleaning_time', 'cleaning time');
-        $this->assertNumericValidation('multiplier');
         $this->assertNumericValidation('size');
     }
 
@@ -108,7 +106,7 @@ class CreateEquipmentTest extends AbstractApiFeatureTester implements PostOperat
         $equipment = Equipment::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals($parent->uuid, $equipment->parent_uuid);
         $this->assertEquals(3, $equipment->size);
-        $this->assertEquals(1.25, $equipment->multiplier);
+        $this->assertEquals(3, $equipment->size);
     }
 
     public function test_parent_of_another_restaurant_is_not_found(): void

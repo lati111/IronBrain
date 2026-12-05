@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\RecipeApi;
 
+use App\Enum\DnD\Restaurant\CookerType;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\RecipeByproduct;
@@ -112,9 +113,32 @@ class CreateRecipeTest extends AbstractApiFeatureTester implements PostOperation
         $this->assertEquals([['uuid' => $peel->uuid, 'amount' => 2]], $response->json('data.inventory.recipes.0.byproducts'));
     }
 
-    public function test_cookers_cannot_be_part_of_a_recipe(): void
+    public function test_cooker_type_is_saved_and_can_be_none(): void
     {
-        $stove = $this->createTestCooker($this->restaurant);
+        $response = $this->getHttpClient($this->getOperationUser())
+            ->post($this->getRoute(), $this->getPostParameters(['cooker_type' => 'oven']));
+
+        $response->assertCreated();
+        $this->assertSame(CookerType::OVEN, Recipe::where('uuid', $response->json('data.uuid'))->first()->cooker_type);
+        $this->assertEquals('oven', $response->json('data.inventory.recipes.0.cooker_type'));
+
+        $none = $this->getHttpClient($this->getOperationUser())
+            ->post($this->getRoute(), $this->getPostParameters(['name' => 'Salad', 'cooker_type' => null]));
+
+        $none->assertCreated();
+        $this->assertNull(Recipe::where('uuid', $none->json('data.uuid'))->first()->cooker_type);
+    }
+
+    public function test_cooker_type_must_be_known(): void
+    {
+        $this->getHttpClient($this->getOperationUser())
+            ->post($this->getRoute(), $this->getPostParameters(['cooker_type' => 'spaceship']))
+            ->assertBadRequest();
+    }
+
+    public function test_cooker_modifiers_cannot_be_part_of_a_recipe(): void
+    {
+        $stove = $this->createTestModifier($this->restaurant, CookerType::STOVE, CookerType::OVEN);
 
         $response = $this->getHttpClient($this->getOperationUser())
             ->post($this->getRoute(), $this->getPostParameters([
@@ -122,7 +146,7 @@ class CreateRecipeTest extends AbstractApiFeatureTester implements PostOperation
             ]));
 
         $response->assertBadRequest();
-        $this->assertApiMessage('Cookers can\'t be part of a recipe', $response);
+        $this->assertApiMessage('Cooker modifiers can\'t be part of a recipe', $response);
         $this->assertFalse(Recipe::where('restaurant_uuid', $this->restaurant->uuid)->exists());
     }
 

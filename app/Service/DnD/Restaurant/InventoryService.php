@@ -149,7 +149,7 @@ class InventoryService
     {
         $storage = Storage::where('uuid', $storage->uuid)->lockForUpdate()->first();
         // Rounded, as fractional sizes would otherwise fail exact fits through float imprecision
-        if (round($storage->getUsedCapacity() + ($item->size * $amount), 2) > $storage->capacity) {
+        if (round($storage->getUsedCapacity() + (($item instanceof Equipment ? $item->getSize() : $item->size) * $amount), 2) > $storage->capacity) {
             throw new InvalidArgumentException('Not enough capacity in ' . $storage->name);
         }
 

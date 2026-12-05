@@ -5,6 +5,7 @@ namespace App\Service\DnD\Restaurant;
 use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
@@ -214,14 +215,16 @@ class KitchenService
      * Puts a prepped meal in a cooker, which starts cooking it at the speed of the cooker and its cooking equipment
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
-     * @param Equipment $cooker The cooker equipment
-     * @param int $slot Which piece of the cooker equipment to use, from 1
+     * @param Cooker $cooker The cooker
+     * @param int $slot Which piece of the cooker to use, from 1
      * @param array<string, string> $substitutes The variants to use instead of the cooking equipment the recipe takes,
      *                                          as the chosen equipment uuid keyed by the uuid of the recipe's equipment
+     * @param Equipment|null $modifier The cooker modifier that makes the cooker act as another type, if one is used
      * @throws InvalidArgumentException Thrown when the meal isn't prepped, still waits on other meals to be put in,
-     *                                  the cooker doesn't exist or is full, or a variant isn't one
+     *                                  the cooker doesn't exist, is full or is of the wrong type for the recipe, the
+     *                                  modifier doesn't fit the cooker, or a variant isn't one
      */
-    public function cookMeal(Restaurant $restaurant, Meal $meal, Equipment $cooker, int $slot, array $substitutes = []): void
+    public function cookMeal(Restaurant $restaurant, Meal $meal, Cooker $cooker, int $slot, array $substitutes = [], ?Equipment $modifier = null): void
     {
         if ($meal->status !== Meal::STATUS_PREPPED) {
             throw new InvalidArgumentException('Only prepped meals can be cooked');
@@ -233,11 +236,20 @@ class KitchenService
         }
 
         $this->checkCooker($cooker, $slot);
+        $this->checkCookerType($meal->getRecipe(), $cooker, $modifier);
 
-        DB::transaction(function () use ($restaurant, $meal, $cooker, $slot, $substitutes) {
+        DB::transaction(function () use ($restaurant, $meal, $cooker, $slot, $substitutes, $modifier) {
             $this->checkSlotFree($cooker, $slot);
 
             $meal->equipment = $this->equipmentService->substituteEquipment($restaurant, $meal->equipment ?? [], EquipmentStage::COOKING, $substitutes, $meal->carried_equipment ?? []);
+            if ($modifier !== null) {
+                $meal->equipment = [...$meal->equipment, [
+                    'equipment_uuid' => $modifier->uuid,
+                    'amount'         => 1,
+                    'stage'          => EquipmentStage::COOKING->value,
+                    'container'      => false,
+                ]];
+            }
 
             // The cooking equipment goes in use, apart from what was carried over and is in use already, and prep
             // containers are emptied into the cooker and become dirty
@@ -250,6 +262,7 @@ class KitchenService
             $meal->status = Meal::STATUS_COOKING;
             $meal->cooker_uuid = $cooker->uuid;
             $meal->cooker_slot = $slot;
+            $meal->conversion_rate = $modifier?->getConversionRate() ?? 100.0;
             $this->applyCookingEquipment($meal);
             $this->boostService->reschedule($meal, $restaurant->getNow());
         });
@@ -278,7 +291,8 @@ class KitchenService
      */
     private function getEquipmentBonus(Meal $meal, EquipmentStage $stage): int
     {
-        return (int) Equipment::whereIn('uuid', $this->boostService->getStageEquipment($meal, $stage))->sum('quality_bonus');
+        $uuids = $this->boostService->getStageEquipment($meal, $stage);
+        return Equipment::whereIn('uuid', $uuids)->get()->sum(fn (Equipment $piece) => $piece->getQualityBonus()) + (int) Cooker::whereIn('uuid', $uuids)->sum('quality_bonus');
     }
 
     /**
@@ -290,7 +304,8 @@ class KitchenService
      */
     private function getEquipmentMultiplier(Meal $meal, EquipmentStage $stage): float
     {
-        return (float) Equipment::whereIn('uuid', $this->boostService->getStageEquipment($meal, $stage))->sum('quality_multiplier');
+        $uuids = $this->boostService->getStageEquipment($meal, $stage);
+        return Equipment::whereIn('uuid', $uuids)->get()->sum(fn (Equipment $piece) => $piece->getQualityMultiplier()) + (float) Cooker::whereIn('uuid', $uuids)->sum('quality_multiplier');
     }
 
     /**
@@ -367,12 +382,12 @@ class KitchenService
      * penalty in the same way, but gets rid of the quality it lost to cooling off. Its freshness and age keep counting
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
-     * @param Equipment $cooker The cooker equipment
-     * @param int $slot Which piece of the cooker equipment to use, from 1
+     * @param Cooker $cooker The cooker
+     * @param int $slot Which piece of the cooker to use, from 1
      * @throws InvalidArgumentException Thrown when the meal isn't waiting to be served, isn't hot or cold, has
      *                                  expired, or the cooker doesn't exist or is full
      */
-    public function reheatMeal(Restaurant $restaurant, Meal $meal, Equipment $cooker, int $slot): void
+    public function reheatMeal(Restaurant $restaurant, Meal $meal, Cooker $cooker, int $slot): void
     {
         $recipe = $meal->getRecipe();
         $now = $restaurant->getNow();
@@ -411,29 +426,49 @@ class KitchenService
     }
 
     /**
-     * Checks that a piece of equipment is a cooker and has the slot asked for
-     * @param Equipment $cooker The cooker equipment
-     * @param int $slot Which piece of the cooker equipment, from 1
-     * @throws InvalidArgumentException Thrown when it isn't a cooker or has no such slot
+     * Checks that a cooker has the slot asked for
+     * @param Cooker $cooker The cooker
+     * @param int $slot Which piece of the cooker, from 1
+     * @throws InvalidArgumentException Thrown when it has no such slot
      */
-    private function checkCooker(Equipment $cooker, int $slot): void
+    private function checkCooker(Cooker $cooker, int $slot): void
     {
-        if ($cooker->category !== EquipmentCategory::COOKER) {
-            throw new InvalidArgumentException($cooker->name . ' is not a cooker');
-        }
-
-        if ($slot < 1 || $slot > $this->inventoryService->getTotalStock($cooker)) {
+        if ($slot < 1 || $slot > $cooker->amount) {
             throw new InvalidArgumentException('There is no ' . $cooker->name . ' ' . $slot);
         }
     }
 
     /**
+     * Checks that a recipe can be cooked in a cooker, as it is or as made to act as another type by a modifier. A
+     * recipe without a cooker type can be cooked in any
+     * @param Recipe $recipe The recipe
+     * @param Cooker $cooker The cooker
+     * @param Equipment|null $modifier The cooker modifier used on the cooker, if any
+     * @throws InvalidArgumentException Thrown when the modifier doesn't fit the cooker, or the recipe needs another type
+     */
+    private function checkCookerType(Recipe $recipe, Cooker $cooker, ?Equipment $modifier): void
+    {
+        $type = $cooker->type;
+        if ($modifier !== null) {
+            if ($modifier->category !== EquipmentCategory::COOKER_MODIFIER || $modifier->modifier_from !== $cooker->type) {
+                throw new InvalidArgumentException($modifier->name . ' can\'t be used on ' . $cooker->name);
+            }
+
+            $type = $modifier->modifier_to;
+        }
+
+        if ($recipe->cooker_type !== null && $recipe->cooker_type !== $type) {
+            throw new InvalidArgumentException($recipe->name . ' needs ' . strtolower($recipe->cooker_type->label()) . ', which ' . $cooker->name . ' isn\'t');
+        }
+    }
+
+    /**
      * Checks that nothing is cooking in a slot of a cooker, holding the slot until the transaction ends
-     * @param Equipment $cooker The cooker equipment
-     * @param int $slot Which piece of the cooker equipment, from 1
+     * @param Cooker $cooker The cooker
+     * @param int $slot Which piece of the cooker, from 1
      * @throws InvalidArgumentException Thrown when it is in use
      */
-    private function checkSlotFree(Equipment $cooker, int $slot): void
+    private function checkSlotFree(Cooker $cooker, int $slot): void
     {
         $full = Meal::where('cooker_uuid', $cooker->uuid)
             ->where('cooker_slot', $slot)

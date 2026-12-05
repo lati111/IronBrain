@@ -68,6 +68,7 @@
                         @unless($isPlayer)
                             <button class="inventory-tab active flex-1 py-2" data-tab="ingredient" onclick="switchTab('ingredient')">Ingredients</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="equipment" onclick="switchTab('equipment')">Equipment</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="cooker" onclick="switchTab('cooker')">Cookers</button>
                         @endunless
                         <button class="inventory-tab flex-1 py-2 {{$isPlayer ? 'active' : ''}}" data-tab="recipe" onclick="switchTab('recipe')">Recipes</button>
                         <button class="inventory-tab flex-1 py-2" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
@@ -296,43 +297,62 @@
                 <input type="text" name="name" class="underlined" maxlength="64" placeholder="Name..." required/>
             </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Category">
-                <select name="category" class="underlined" required>
+                <select name="category" class="underlined" onchange="changeEquipmentCategory()" required>
                     @foreach(\App\Enum\DnD\Restaurant\EquipmentCategory::cases() as $category)
                         <option value="{{$category->value}}">{{$category->label()}}</option>
                     @endforeach
                 </select>
             </x-form.input-wrapper>
+            {{-- A variant takes the stats it leaves empty from its base, which are shown next to them --}}
+            <x-form.input-wrapper label_text="Variant of (optional)">
+                <select id="equipment-parent-select" name="parent_uuid" class="underlined" onchange="changeEquipmentParent()">
+                    <option value="">None</option>
+                </select>
+            </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Description (optional)">
                 <textarea name="description" class="underlined" rows="2"></textarea>
             </x-form.input-wrapper>
-            <div class="flex gap-3">
-                <x-form.input-wrapper label_text="Size" cls="flex-1">
-                    <input type="number" name="size" class="underlined" min="0.01" step="0.01" value="1" required/>
+            {{--| Only cooker modifiers convert a type of cooker into another |--}}
+            <div id="equipment-modifier-row" class="flex gap-3 hidden">
+                <x-form.input-wrapper label_text="Placed on" cls="flex-1">
+                    <select name="modifier_from" class="underlined" dusk="equipment-modifier-from">
+                        @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
+                            <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>
+                        @endforeach
+                    </select>
                 </x-form.input-wrapper>
-                <x-form.input-wrapper label_text="Cleaning time (min)" cls="flex-1">
-                    <input type="number" name="cleaning_time" class="underlined" min="0" step="0.01" value="0" required/>
+                <x-form.input-wrapper label_text="Acts as" cls="flex-1">
+                    <select name="modifier_to" class="underlined" dusk="equipment-modifier-to">
+                        @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
+                            <option value="{{$cookerType->value}}" @selected($cookerType === \App\Enum\DnD\Restaurant\CookerType::OVEN)>{{$cookerType->label()}}</option>
+                        @endforeach
+                    </select>
                 </x-form.input-wrapper>
-                <x-form.input-wrapper label_text="Multiplier" cls="flex-1">
-                    <input type="number" name="multiplier" class="underlined" min="0" step="0.01" value="1" required/>
+                <x-form.input-wrapper label_text="Conversion rate (%)" cls="flex-1">
+                    <div class="flex items-center gap-3">
+                        <input type="number" name="conversion_rate" class="underlined flex-1" min="1" max="100" step="0.01" value="100" dusk="equipment-conversion-rate" title="The share of the quality that is kept, where the rest is added to the cooking time, so 80 takes 20% longer"/>
+                        <span data-base-stat="conversion_rate" class="text-sm text-gray-500 whitespace-nowrap hidden"></span>
+                    </div>
                 </x-form.input-wrapper>
             </div>
-            <div class="flex gap-3">
-                <x-form.input-wrapper label_text="Quality bonus" cls="flex-1">
-                    <input type="number" name="quality_bonus" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the quality of meals made with it"/>
+            @php($equipmentStats = [
+                ['size', 'Size', 'min="0.01" step="0.01" value="1" required', ''],
+                ['cleaning_time', 'Cleaning time (min)', 'min="0" step="0.01" value="0" required', ''],
+                ['quality_bonus', 'Quality bonus', 'min="-9999" max="9999" step="1" value="0"', 'Added to the quality of meals made with it'],
+                ['quality_multiplier', 'Quality multiplier', 'min="-1" max="999" step="0.01" value="0"', 'The share of the quality a meal has when it reaches this equipment that it gains as true quality, added up with the other equipment used, so 0.1 and 0.2 add 30%'],
+            ])
+            @foreach($equipmentStats as [$stat, $statLabel, $statAttributes, $statTitle])
+                <x-form.input-wrapper :label_text="$statLabel">
+                    <div class="flex items-center gap-3">
+                        <input type="number" name="{{$stat}}" class="underlined flex-1" {!! $statAttributes !!} title="{{$statTitle}}"/>
+                        <span data-base-stat="{{$stat}}" class="text-sm text-gray-500 whitespace-nowrap hidden"></span>
+                    </div>
                 </x-form.input-wrapper>
-                <x-form.input-wrapper label_text="Quality multiplier" cls="flex-1">
-                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="0" title="The share of the quality a meal has when it reaches this equipment that it gains as true quality, added up with the other equipment used, so 0.1 and 0.2 add 30%"/>
-                </x-form.input-wrapper>
-            </div>
+            @endforeach
             <x-form.input-wrapper label_text="Storage">
                 {{--| A hidden field before the checkbox ensures an explicit 0 is sent when unchecked, instead of the field being left out |--}}
                 <input type="hidden" name="requires_storage" value="0"/>
                 <x-form.input.checkbox name="requires_storage" value="1" checked right_label="Requires storage"/>
-            </x-form.input-wrapper>
-            <x-form.input-wrapper label_text="Variant of (optional)">
-                <select id="equipment-parent-select" name="parent_uuid" class="underlined">
-                    <option value="">None</option>
-                </select>
             </x-form.input-wrapper>
             <button type="submit" class="hidden"></button>
         </form>
@@ -432,6 +452,14 @@
                     <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="hot" onchange="changeRecipeTemperature()" dusk="recipe-temperature-hot"/> Hot</label>
                     <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="cold" onchange="changeRecipeTemperature()" dusk="recipe-temperature-cold"/> Cold</label>
                 </div>
+                <x-form.input-wrapper label_text="Cooker type">
+                    <select name="cooker_type" class="underlined" title="The type of cooker it is cooked in. A cooker modifier lets another type cook it" dusk="recipe-cooker-type">
+                        <option value="">None</option>
+                        @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
+                            <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>
+                        @endforeach
+                    </select>
+                </x-form.input-wrapper>
                 <div class="flex gap-3">
                     <x-form.input-wrapper label_text="Hot / cold for (min)" cls="flex-1">
                         <input type="number" name="temperature_for" class="underlined" min="0" value="0" title="How long the dish stays hot or cold once it leaves a cooker" required/>
@@ -562,7 +590,49 @@
         </x-slot:buttons>
     </x-modal>
 
-    {{--| Delete ingredient / equipment / recipe / conversion modal |--}}
+    {{--| Create / edit cooker modal |--}}
+    <x-modal id="cooker-modal">
+        <h3 id="cooker-modal-title" class="title py-1">New Cooker</h3>
+        <form id="cooker-form" class="flex flex-col gap-3 w-full" onsubmit="event.preventDefault(); saveCooker()">
+            <x-form.input-wrapper label_text="Name">
+                <input type="text" name="name" class="underlined" maxlength="64" placeholder="Name..." required/>
+            </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Type">
+                <select name="type" class="underlined" dusk="cooker-type" required>
+                    @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
+                        <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>
+                    @endforeach
+                </select>
+            </x-form.input-wrapper>
+            <x-form.input-wrapper label_text="Description (optional)">
+                <textarea name="description" class="underlined" rows="2"></textarea>
+            </x-form.input-wrapper>
+            <div class="flex gap-3">
+                <x-form.input-wrapper label_text="Amount" cls="flex-1">
+                    <input type="number" name="amount" class="underlined" min="0" max="9999" step="1" value="1" title="How many of it the restaurant has, each cooking one meal" required/>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Speed multiplier" cls="flex-1">
+                    <input type="number" name="multiplier" class="underlined" min="0" step="0.01" value="1" required/>
+                </x-form.input-wrapper>
+            </div>
+            <div class="flex gap-3">
+                <x-form.input-wrapper label_text="Quality bonus" cls="flex-1">
+                    <input type="number" name="quality_bonus" class="underlined" min="-9999" max="9999" step="1" value="0" title="Added to the quality of meals cooked in it"/>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Quality multiplier" cls="flex-1">
+                    <input type="number" name="quality_multiplier" class="underlined" min="-1" max="999" step="0.01" value="1" title="The share of the quality a meal has when it reaches the cooker that it gains as true quality"/>
+                </x-form.input-wrapper>
+            </div>
+            <button type="submit" class="hidden"></button>
+        </form>
+        <x-slot:buttons>
+            <button id="cooker-modal-delete" class="interactive px-5 py-2.5 hidden" onclick="openDeleteTypeModal('cooker')">Delete</button>
+            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('cooker-modal')">Cancel</button>
+            <button id="cooker-modal-submit" class="interactive px-5 py-2.5" onclick="saveCooker()">Create</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| Delete ingredient / equipment / cooker / recipe / conversion modal |--}}
     <x-modal id="type-delete-modal">
         <h3 id="type-delete-title" class="title py-1"></h3>
         <p class="text-center">

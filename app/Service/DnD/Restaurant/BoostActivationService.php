@@ -2,11 +2,11 @@
 
 namespace App\Service\DnD\Restaurant;
 
-use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\ActiveBoost;
 use App\Models\DnD\Restaurant\Boost;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -38,18 +38,19 @@ class BoostActivationService
      * @param Equipment|null $equipment The equipment it is activated on, if any
      * @param Meal|null $meal The meal it is activated on, if any
      * @param string|null $area The area it is activated on, one of the Boost::AREA constants, if any
-     * @param int|null $cookerSlot The single cooker of the equipment it is activated on, from 1, or null for all of it
+     * @param int|null $cookerSlot The single piece of the cooker it is activated on, from 1, or null for all of it
+     * @param Cooker|null $cooker The cooker it is activated on, if any
      * @throws InvalidArgumentException Thrown when no service is ongoing, nothing is chosen to activate it on, it isn't
      *                                  for what it is activated on, or it is still active there
      */
-    public function activateBoost(Restaurant $restaurant, Boost $boost, ?Equipment $equipment, ?Meal $meal, ?string $area, ?int $cookerSlot = null): void
+    public function activateBoost(Restaurant $restaurant, Boost $boost, ?Equipment $equipment, ?Meal $meal, ?string $area, ?int $cookerSlot = null, ?Cooker $cooker = null): void
     {
         if (!$restaurant->isInService()) {
             throw new InvalidArgumentException('Boosts are only activated during service');
         }
 
         $now = $restaurant->getNow();
-        $target = $this->getTarget($equipment, $meal, $area, $cookerSlot, $now);
+        $target = $this->getTarget($equipment, $cooker, $meal, $area, $now);
         if ($target === null) {
             throw new InvalidArgumentException('Choose what to boost');
         }
@@ -59,32 +60,34 @@ class BoostActivationService
 
         // Only what it was dropped on counts, so a meal's equipment or area doesn't get boosted along with it
         if ($meal !== null) {
-            [$equipment, $area, $cookerSlot] = [null, null, null];
-        } elseif ($equipment !== null) {
+            [$equipment, $cooker, $area, $cookerSlot] = [null, null, null, null];
+        } elseif ($equipment !== null || $cooker !== null) {
             $area = null;
+        }
+        if ($cooker === null) {
+            $cookerSlot = null;
         }
 
         // The same boost doesn't stack on the same thing, though different boosts do
         $stacked = ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->where('boost_uuid', $boost->uuid)
-            ->where('equipment_uuid', $equipment?->uuid)->where('cooker_slot', $cookerSlot)
+            ->where('equipment_uuid', $equipment?->uuid)->where('cooker_uuid', $cooker?->uuid)->where('cooker_slot', $cookerSlot)
             ->where('meal_uuid', $meal?->uuid)->where('area', $area)
-            ->where('expires_at', '>', $now)->with(['Equipment', 'Meal.Recipe'])->first();
+            ->where('expires_at', '>', $now)->with(['Equipment', 'Cooker', 'Meal.Recipe'])->first();
         if ($stacked !== null) {
             throw new InvalidArgumentException(sprintf('%s is already active on %s', $boost->name, $this->boostService->describeTarget($stacked)));
         }
 
-        if ($cookerSlot !== null && ($equipment === null || $equipment->category !== EquipmentCategory::COOKER
-                || $cookerSlot < 1 || $cookerSlot > $this->inventoryService->getTotalStock($equipment))) {
+        if ($cookerSlot !== null && ($cookerSlot < 1 || $cookerSlot > $cooker->amount)) {
             throw new InvalidArgumentException('There is no such cooker to boost');
         }
 
-        DB::transaction(function () use ($restaurant, $boost, $equipment, $meal, $area, $cookerSlot, $now) {
+        DB::transaction(function () use ($restaurant, $boost, $equipment, $cooker, $meal, $area, $cookerSlot, $now) {
             if ($meal !== null) {
                 $this->improveMeal($meal, $boost);
             }
 
             if ($boost->minutes_off > 0) {
-                $this->cutTime($restaurant, $boost->minutes_off, $now, $equipment, $meal, $area, $cookerSlot);
+                $this->cutTime($restaurant, $boost->minutes_off, $now, $equipment, $cooker, $meal, $area, $cookerSlot);
             }
 
             if ($boost->lasts()) {
@@ -94,6 +97,7 @@ class BoostActivationService
                 $active->name = $boost->name;
                 $active->speed_bonus = $boost->speed_bonus;
                 $active->equipment_uuid = $equipment?->uuid;
+                $active->cooker_uuid = $cooker?->uuid;
                 $active->cooker_slot = $cookerSlot;
                 $active->meal_uuid = $meal?->uuid;
                 $active->area = $area;
@@ -145,11 +149,11 @@ class BoostActivationService
 
     /**
      * Works out which kind of target a boost is activated on. A meal is planned, prepped, cooking while in a cooker,
-     * or cooked once it is done. Equipment is a cooker when a single one of it is chosen or it is cooker equipment
+     * or cooked once it is done
      * @param Carbon $now The restaurant's current time
      * @return string|null The target, one of the Boost::TARGET constants, or null when nothing is chosen
      */
-    private function getTarget(?Equipment $equipment, ?Meal $meal, ?string $area, ?int $cookerSlot, Carbon $now): ?string
+    private function getTarget(?Equipment $equipment, ?Cooker $cooker, ?Meal $meal, ?string $area, Carbon $now): ?string
     {
         if ($meal !== null) {
             return match ($meal->getStatusAt($now)) {
@@ -160,8 +164,12 @@ class BoostActivationService
             };
         }
 
+        if ($cooker !== null) {
+            return Boost::TARGET_COOKER;
+        }
+
         if ($equipment !== null) {
-            return $cookerSlot !== null || $equipment->category === EquipmentCategory::COOKER ? Boost::TARGET_COOKER : Boost::TARGET_EQUIPMENT;
+            return Boost::TARGET_EQUIPMENT;
         }
 
         return Boost::AREAS[$area ?? ''] ?? null;
@@ -193,11 +201,12 @@ class BoostActivationService
      * @param float $minutes How many minutes of work are done
      * @param Carbon $now The restaurant's current time
      * @param Equipment|null $equipment The equipment the boost is on, if any
+     * @param Cooker|null $cooker The cooker the boost is on, if any
      * @param Meal|null $meal The meal the boost is on, if any
      * @param string|null $area The area the boost is on, if any
-     * @param int|null $cookerSlot The single cooker of the equipment the boost is on, if any
+     * @param int|null $cookerSlot The single piece of the cooker the boost is on, if any
      */
-    private function cutTime(Restaurant $restaurant, float $minutes, Carbon $now, ?Equipment $equipment, ?Meal $meal, ?string $area, ?int $cookerSlot): void
+    private function cutTime(Restaurant $restaurant, float $minutes, Carbon $now, ?Equipment $equipment, ?Cooker $cooker, ?Meal $meal, ?string $area, ?int $cookerSlot): void
     {
         if ($area === Boost::AREA_CLEANING) {
             $jobs = $this->workQueueService->getQueue($restaurant, WorkStation::CLEANING);
@@ -207,7 +216,7 @@ class BoostActivationService
 
         $cooking = $this->boostService->getCookingMeals($restaurant)->filter(fn (Meal $candidate) => match (true) {
             $meal !== null => $candidate->uuid === $meal->uuid,
-            $cookerSlot !== null => $candidate->cooker_uuid === $equipment->uuid && $candidate->cooker_slot === $cookerSlot,
+            $cooker !== null => $candidate->cooker_uuid === $cooker->uuid && ($cookerSlot === null || $candidate->cooker_slot === $cookerSlot),
             $equipment !== null => in_array($equipment->uuid, $this->boostService->getStageEquipment($candidate, EquipmentStage::COOKING), true),
             default => $area === Boost::AREA_COOKING,
         });
@@ -228,7 +237,7 @@ class BoostActivationService
             return;
         }
 
-        if ($meal !== null || $area === Boost::AREA_COOKING || $cookerSlot !== null) {
+        if ($meal !== null || $area === Boost::AREA_COOKING || $cooker !== null) {
             return;
         }
 

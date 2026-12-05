@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -27,7 +28,7 @@ class CookingAreaTest extends AbstractFeatureTester
 
     private Restaurant $restaurant;
     private Recipe $stew;
-    private Equipment $stove;
+    private Cooker $stove;
     private Employee $chef;
 
     public function setUp(): void
@@ -464,7 +465,7 @@ class CookingAreaTest extends AbstractFeatureTester
     {
         $response = $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
             ->postJson(route('api.dnd.restaurant.inventory.equipment.create', ['restaurant_uuid' => $this->restaurant->uuid]), [
-                'name' => 'Pot', 'category' => 'cookware', 'cleaning_time' => 5, 'multiplier' => 1, 'size' => 1,
+                'name' => 'Pot', 'category' => 'cookware', 'cleaning_time' => 5, 'size' => 1,
                 'quality_bonus' => 3,
             ]);
 

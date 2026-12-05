@@ -2,10 +2,12 @@
 
 namespace Tests\Traits\DnD;
 
+use App\Enum\DnD\Restaurant\CookerType;
 use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\Auth\User;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
@@ -134,7 +136,6 @@ trait RestaurantTestHelper
         $equipment->name = $name;
         $equipment->category = EquipmentCategory::COOKWARE;
         $equipment->cleaning_time = 5;
-        $equipment->multiplier = 1.0;
         $equipment->size = $size;
         $equipment->requires_storage = $requiresStorage;
         $equipment->save();
@@ -179,14 +180,31 @@ trait RestaurantTestHelper
         return $meal;
     }
 
-    /** Creates cooker equipment that doesn't need storage, with a number of pieces owned */
-    protected function createTestCooker(Restaurant $restaurant, int $pieces = 1, string $name = 'Stove'): Equipment
+    /** Creates a stove, or another type of cooker, with a number of pieces */
+    protected function createTestCooker(Restaurant $restaurant, int $pieces = 1, string $name = 'Stove', CookerType $type = CookerType::STOVE): Cooker
     {
-        $cooker = $this->createTestEquipment($restaurant, 1, $name, false);
-        $cooker->category = EquipmentCategory::COOKER;
+        $cooker = new Cooker();
+        $cooker->restaurant_uuid = $restaurant->uuid;
+        $cooker->name = $name;
+        $cooker->type = $type;
+        $cooker->multiplier = 1;
+        $cooker->quality_bonus = 0;
+        $cooker->quality_multiplier = 0;
+        $cooker->amount = $pieces;
         $cooker->save();
-        $this->ownEquipment($restaurant, $cooker, $pieces);
         return $cooker;
+    }
+
+    /** Creates a cooker modifier that makes a cooker of one type act as another, owned in a number of pieces */
+    protected function createTestModifier(Restaurant $restaurant, CookerType $from, CookerType $to, int $pieces = 1, string $name = 'Baking pot'): Equipment
+    {
+        $modifier = $this->createTestEquipment($restaurant, 1, $name, false);
+        $modifier->category = EquipmentCategory::COOKER_MODIFIER;
+        $modifier->modifier_from = $from;
+        $modifier->modifier_to = $to;
+        $modifier->save();
+        $this->ownEquipment($restaurant, $modifier, $pieces);
+        return $modifier;
     }
 
     protected function addRecipeEquipment(Recipe $recipe, Equipment $equipment, int $amount, EquipmentStage $stage = EquipmentStage::PREP, bool $container = false): RecipeEquipment

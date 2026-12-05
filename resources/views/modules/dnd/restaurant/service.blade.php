@@ -275,7 +275,7 @@
         </x-slot:buttons>
     </x-modal>
 
-    {{--| Which variants of its cooking equipment a meal uses, asked when it is put in a cooker |--}}
+    {{--| Which variants of its cooking equipment and which cooker modifier a meal uses, asked when it is put in a cooker |--}}
     <x-modal id="meal-cook-modal">
         <h3 class="title py-1">Cooking equipment</h3>
         <form id="meal-cook-form" class="flex flex-col gap-3 w-full" onsubmit="event.preventDefault(); confirmCook()">

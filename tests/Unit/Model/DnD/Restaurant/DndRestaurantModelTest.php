@@ -123,9 +123,9 @@ class DndRestaurantModelTest extends AbstractUnitTester
         $stove = new Equipment();
         $stove->restaurant_uuid = $restaurant->uuid;
         $stove->name = 'Stove';
-        $stove->category = EquipmentCategory::COOKER;
+        $stove->category = EquipmentCategory::COOKWARE;
         $stove->cleaning_time = 15;
-        $stove->multiplier = 1.0;
+        $stove->size = 1;
         $stove->save();
 
         $pot = new Equipment();
@@ -134,7 +134,7 @@ class DndRestaurantModelTest extends AbstractUnitTester
         $pot->name = 'Pot';
         $pot->category = EquipmentCategory::COOKWARE;
         $pot->cleaning_time = 5;
-        $pot->multiplier = 1.5;
+        $pot->quality_bonus = 2;
         $pot->save();
 
         $recipe->Ingredients()->attach($ingredient->uuid, ['amount' => 3]);
@@ -149,7 +149,7 @@ class DndRestaurantModelTest extends AbstractUnitTester
         $this->assertSame(1, $recipe->fresh()->portions);
         $this->assertSame($stove->uuid, $pot->getParent()->uuid);
         $this->assertSame(1, $stove->Children()->count());
-        $this->assertSame(1.5, $pot->fresh()->multiplier);
+        $this->assertSame(2, $pot->fresh()->quality_bonus);
         $this->assertSame($restaurant->uuid, $recipe->getRestaurant()->uuid);
         $this->assertSame(1, $restaurant->Recipes()->count());
     }
@@ -198,9 +198,9 @@ class DndRestaurantModelTest extends AbstractUnitTester
         $oven = new Equipment();
         $oven->restaurant_uuid = $restaurant->uuid;
         $oven->name = 'Oven';
-        $oven->category = EquipmentCategory::COOKER;
+        $oven->category = EquipmentCategory::COOKWARE;
         $oven->cleaning_time = 20;
-        $oven->multiplier = 1.0;
+        $oven->size = 1;
         $oven->save();
 
         $restaurant->Owns()->attach($oven->uuid, ['amount' => 2]);

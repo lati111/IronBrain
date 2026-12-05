@@ -11,10 +11,10 @@ export const state = {
     apiUrl: '',
     /** Players only move ingredients between the storage spaces and out of the pile */
     isPlayer: false,
-    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], conversions: [], recipes: [], menu_presets: []} as Inventory,
+    inventory: {date: '', storages: [], pile: [], ingredients: [], equipment: [], cookers: [], conversions: [], recipes: [], menu_presets: []} as Inventory,
     activeTab: 'ingredient' as SidebarTab,
     /** The uuid of what is open in the edit modal of each sidebar tab, or null when the modal is for something new */
-    editing: {ingredient: null, equipment: null, recipe: null, conversion: null} as Record<SidebarTab, string | null>,
+    editing: {ingredient: null, equipment: null, cooker: null, recipe: null, conversion: null} as Record<SidebarTab, string | null>,
 };
 
 /** The unsaved general storage, keyed by "type:uuid:days left", so stacks of different freshness stay apart. Only

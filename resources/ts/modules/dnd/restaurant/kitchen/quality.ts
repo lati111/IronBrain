@@ -40,8 +40,8 @@ export function openQualityModal(meal: Meal): void {
     // The quality asked for is how well it turned out, before anything is added or multiplied
     input.value = meal.quality_roll !== null ? String(meal.quality_roll) : '';
 
-    // The roll, what is lost to absence and the recipe's difficulty only follow from the quality asked for
-    const {roll, absence, difficulty, ...added} = meal.quality_stages;
+    // The roll, what is lost to absence and conversion, and the recipe's difficulty only follow from the quality asked for
+    const {roll, absence, conversion, difficulty, ...added} = meal.quality_stages;
     const extras = describeQualityStages(added);
     const hint = document.getElementById('meal-quality-hint') as HTMLElement;
     hint.textContent = (extras.length > 0 ? `Added on top: ${extras.join(', ')}. ` : '')

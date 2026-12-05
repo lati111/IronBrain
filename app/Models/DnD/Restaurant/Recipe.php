@@ -2,6 +2,7 @@
 
 namespace App\Models\DnD\Restaurant;
 
+use App\Enum\DnD\Restaurant\CookerType;
 use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name of the recipe
  * @property string type What kind of recipe it is, such as a meal
  * @property string|null category The category of the recipe, which other recipes can require any meal of
+ * @property CookerType|null cooker_type The type of cooker the dish is cooked in, or null for any
  * @property string|null tags The tags of the recipe, comma separated, such as vegetarian
  * @property string|null description The description of the recipe
  * @property float price The price the recipe sells for
@@ -56,6 +58,7 @@ class Recipe extends RestaurantDataModel
 
     /** @inheritdoc */
     protected $casts = [
+        'cooker_type'       => CookerType::class,
         'variant_changes'   => 'array',
         'price'             => 'float',
         'portions'          => 'integer',

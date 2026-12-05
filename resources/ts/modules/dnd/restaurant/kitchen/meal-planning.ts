@@ -187,11 +187,33 @@ async function planMeal(): Promise<void> {
 
 //| Cooking
 
-/** Cooks a meal straight away, unless its cooking equipment has variants, in which case it asks which to use first */
+/**
+ * Cooks a meal straight away, unless its cooking equipment has variants or the cooker is not the type the recipe needs,
+ * in which case it asks which equipment and cooker modifier to use first
+ */
 export async function chooseCookingEquipment(uuid: string, cookerUuid: string, slot: number): Promise<void> {
     const meal = getServiceState()!.meals.find((candidate) => candidate.uuid === uuid);
+    const recipe = findRecipe(meal?.recipe_uuid);
+    const cooker = getServiceState()!.cookers.find((candidate) => candidate.uuid === cookerUuid);
     const container = document.getElementById('meal-cook-equipment') as HTMLElement;
-    if (renderEquipmentChoices(container, findRecipe(meal?.recipe_uuid), 'cooking') === 0) {
+    const choices = renderEquipmentChoices(container, recipe, 'cooking');
+
+    // A recipe that needs another type of cooker can only be cooked here with a modifier that makes this one act as it
+    const needsModifier = recipe?.cooker_type != null && recipe.cooker_type !== cooker?.type;
+    const modifiers = getServiceState()!.modifiers.filter((modifier) => modifier.from === cooker?.type
+        && (recipe?.cooker_type == null || modifier.to === recipe.cooker_type));
+    if (modifiers.length > 0 || needsModifier) {
+        container.appendChild(createChoiceField('Cooker modifier', 'modifier_uuid', [
+            ...(needsModifier ? [] : [{label: 'None', value: ''}]),
+            ...modifiers.map((modifier) => ({
+                label: `${modifier.name} (acts as ${modifier.to_label}, ${modifier.clean} clean)`,
+                value: modifier.uuid,
+                disabled: modifier.clean < 1,
+            })),
+        ], needsModifier ? null : ''));
+    }
+
+    if (choices === 0 && !needsModifier) {
         await cookMeal(uuid, cookerUuid, slot);
         return;
     }

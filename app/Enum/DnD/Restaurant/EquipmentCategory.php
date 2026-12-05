@@ -8,9 +8,9 @@ namespace App\Enum\DnD\Restaurant;
  */
 enum EquipmentCategory: string
 {
-    case COOKER    = 'cooker';
-    case COOKWARE  = 'cookware';
-    case TABLEWARE = 'tableware';
+    case COOKER_MODIFIER = 'cooker_modifier';
+    case COOKWARE        = 'cookware';
+    case TABLEWARE       = 'tableware';
 
     /**
      * Gets the display name of the category
@@ -19,9 +19,9 @@ enum EquipmentCategory: string
     public function label(): string
     {
         return match ($this) {
-            self::COOKER    => 'Cooker',
-            self::COOKWARE  => 'Cookware',
-            self::TABLEWARE => 'Tableware',
+            self::COOKER_MODIFIER => 'Cooker modifier',
+            self::COOKWARE        => 'Cookware',
+            self::TABLEWARE       => 'Tableware',
         };
     }
 

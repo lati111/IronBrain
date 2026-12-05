@@ -339,7 +339,13 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.inventory.equipment.edit');
             Route::post('/equipment/{equipment_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\ItemTypeApi::class, 'deleteEquipment'])
                 ->name('api.dnd.restaurant.inventory.equipment.delete');
-            Route::post('/equipment/{equipment_uuid}/owned', [\App\Http\Api\Modules\DnD\Restaurant\InventoryApi::class, 'adjustOwnedEquipment'])
+            Route::post('/cooker/create', [\App\Http\Api\Modules\DnD\Restaurant\ItemTypeApi::class, 'createCooker'])
+                ->name('api.dnd.restaurant.inventory.cooker.create');
+            Route::post('/cooker/{cooker_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\ItemTypeApi::class, 'editCooker'])
+                ->name('api.dnd.restaurant.inventory.cooker.edit');
+            Route::post('/cooker/{cooker_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\ItemTypeApi::class, 'deleteCooker'])
+                ->name('api.dnd.restaurant.inventory.cooker.delete');
+            Route::post('/equipment/{equipment_uuid}/owned',[\App\Http\Api\Modules\DnD\Restaurant\InventoryApi::class, 'adjustOwnedEquipment'])
                 ->name('api.dnd.restaurant.inventory.equipment.owned');
 
             Route::post('/recipe/create', [\App\Http\Api\Modules\DnD\Restaurant\RecipeApi::class, 'createRecipe'])

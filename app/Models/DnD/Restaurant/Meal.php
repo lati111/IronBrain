@@ -32,8 +32,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property float cooking_skill The cooking quality of the cooks over the cooking, added up per minute
  * @property float burnt The true quality lost while it was done in the cooker without a cook
  * @property bool unattended Whether no cook was there when the meal finished cooking, which is what makes it burn
- * @property string|null cooker_uuid The uuid of the cooker equipment the meal is in, while cooking
- * @property integer|null cooker_slot Which piece of the cooker equipment the meal occupies, from 1
+ * @property string|null cooker_uuid The uuid of the cooker the meal is in, while cooking
+ * @property integer|null cooker_slot Which piece of the cooker the meal occupies, from 1
+ * @property float conversion_rate The percentage of the quality kept by the cooker modifier it was cooked with, 100 without
  * @property Carbon|null cooking_ends_at When the meal is done cooking, in the restaurant's time. While it is still
  *                                     cooking this is when it will be done at the speed it goes, worked out again as
  *                                     the clock moves or its speed changes
@@ -73,7 +74,7 @@ class Meal extends RestaurantDataModel
      * @var string[] The stages that add to the true quality, which has to meet the difficulty before the recipe's
      *               difficulty is taken off it. The rest is bonus quality
      */
-    public const array TRUE_STAGES = ['prep', 'prep_multiplier', 'cooking_multiplier', 'cooking', 'roll', 'absence', 'burnt'];
+    public const array TRUE_STAGES = ['prep', 'prep_multiplier', 'cooking_multiplier', 'cooking', 'roll', 'absence', 'conversion', 'burnt'];
 
     /** @inheritdoc */
     public const string TABLE_NAME = 'dnd__restaurant_meal';
@@ -100,6 +101,7 @@ class Meal extends RestaurantDataModel
         'cooking_skill'   => 'float',
         'cooking_progress' => 'float',
         'cooker_slot'     => 'integer',
+        'conversion_rate' => 'float',
         'cooking_ends_at' => 'datetime',
         'finished_at'     => 'datetime',
         'cooled_at'       => 'datetime',
@@ -158,6 +160,7 @@ class Meal extends RestaurantDataModel
             'cooking' => round($cooking, 2),
             'roll' => (float) ($this->quality ?? 0),
             'absence' => round(-max(0.0, $true) * $absent, 2),
+            'conversion' => round(-max(0.0, $true) * (1 - ($this->conversion_rate ?? 100) / 100), 2),
             'burnt' => -$this->burnt,
             'reheated' => (float) -$this->reheat_loss,
             'boosts' => (float) $this->quality_bonus,
@@ -228,7 +231,7 @@ class Meal extends RestaurantDataModel
      * @return BelongsTo
      */
     public function Cooker(): BelongsTo {
-        return $this->belongsTo(Equipment::class, 'cooker_uuid', 'uuid');
+        return $this->belongsTo(Cooker::class, 'cooker_uuid', 'uuid');
     }
 
     //| Getters

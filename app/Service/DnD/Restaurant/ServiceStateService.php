@@ -6,6 +6,7 @@ use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Models\DnD\Restaurant\Boost;
 use App\Models\DnD\Restaurant\Conversion;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
@@ -84,21 +85,33 @@ class ServiceStateService
             'active_boosts' => $this->boostService->describeActive($restaurant, $now),
             'conversions' => $this->describeConversions($restaurant, $ingredients),
             'recipes' => $this->describeRecipes($restaurant, $ingredients, $equipment),
-            // Every piece of cooker equipment is a cooker of its own, holding one meal at a time
-            'cookers' => $equipment->filter(fn (Equipment $piece) => $piece->category === EquipmentCategory::COOKER)
+            // Every piece of a cooker holds one meal at a time
+            'cookers' => Cooker::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
+                ->map(fn (Cooker $cooker) => [
+                    'uuid' => $cooker->uuid,
+                    'name' => $cooker->name,
+                    'type' => $cooker->type->value,
+                    'type_label' => $cooker->type->label(),
+                    'slots' => $cooker->amount,
+                ])->values()->all(),
+            // The cooker modifiers a meal can be cooked with, by the type of cooker they go on and the type they make it
+            'modifiers' => $equipment->filter(fn (Equipment $piece) => $piece->category === EquipmentCategory::COOKER_MODIFIER)
                 ->map(fn (Equipment $piece) => [
                     'uuid' => $piece->uuid,
                     'name' => $piece->name,
-                    'slots' => $this->inventoryService->getTotalStock($piece),
+                    'from' => $piece->modifier_from?->value,
+                    'to' => $piece->modifier_to?->value,
+                    'to_label' => $piece->modifier_to?->label(),
+                    'clean' => $this->equipmentService->getCleanAmount($piece),
                 ])->values()->all(),
-            'equipment' => $equipment->filter(fn (Equipment $piece) => $piece->category !== EquipmentCategory::COOKER)
+            'equipment' => $equipment
                 ->map(function (Equipment $piece) {
                     $total = $this->inventoryService->getTotalStock($piece);
                     return [
                         'uuid' => $piece->uuid,
                         'name' => $piece->name,
                         'category_label' => $piece->category->label(),
-                        'cleaning_time' => $piece->cleaning_time,
+                        'cleaning_time' => $piece->getCleaningTime(),
                         'amount' => $total,
                         'in_use' => $piece->amount_in_use,
                         'dirty' => $piece->amount_dirty,
@@ -203,16 +216,18 @@ class ServiceStateService
                             ->concat(collect($ingredients)->where('parent_uuid', $pair[1]['uuid']))
                             ->map(fn (array $ingredient) => $this->describeIngredientOption($ingredient))->values()->all(),
                     ])->values()->all(),
-                // Equipment other than cookers, with the variants of it that can be used instead
+                // The type of cooker it needs, or null for any
+                'cooker_type' => $recipe->cooker_type?->value,
+                // The equipment it takes, with the variants of it that can be used instead
                 'equipment' => $recipe->RecipeEquipment
                     ->map(fn (RecipeEquipment $link) => [$link, $equipment->firstWhere('uuid', $link->equipment_uuid)])
-                    ->filter(fn (array $pair) => $pair[1] !== null && $pair[1]->category !== EquipmentCategory::COOKER)
+                    ->filter(fn (array $pair) => $pair[1] !== null)
                     ->map(fn (array $pair) => [
                         'equipment_uuid' => $pair[1]->uuid,
                         'stage' => $pair[0]->stage->value,
                         'amount' => $pair[0]->amount,
                         'options' => collect([$pair[1]])
-                            ->concat($equipment->filter(fn (Equipment $piece) => $piece->parent_uuid === $pair[1]->uuid && $piece->category !== EquipmentCategory::COOKER))
+                            ->concat($equipment->filter(fn (Equipment $piece) => $piece->parent_uuid === $pair[1]->uuid))
                             ->map(fn (Equipment $piece) => ['uuid' => $piece->uuid, 'name' => $piece->name, 'clean' => $clean[$piece->uuid] ?? 0])
                             ->values()->all(),
                     ])->values()->all(),

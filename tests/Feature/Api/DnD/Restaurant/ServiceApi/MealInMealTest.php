@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
 use App\Enum\DnD\Restaurant\EquipmentStage;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -95,7 +96,7 @@ class MealInMealTest extends AbstractFeatureTester
             ['source_uuid' => $source->uuid, 'plate_remaining' => $plateRemaining ? 1 : 0], ['meal_uuid' => $meal->uuid]);
     }
 
-    private function cook(Meal $meal, Equipment $cooker): TestResponse
+    private function cook(Meal $meal, Cooker $cooker): TestResponse
     {
         return $this->callRoute('api.dnd.restaurant.service.meal.cook', ['cooker_uuid' => $cooker->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid]);
     }

@@ -40,9 +40,8 @@ class EditEquipmentTest extends AbstractApiFeatureTester implements PostOperatio
     {
         return array_merge([
             'name'          => 'Big Cooking Pot',
-            'category'      => 'cooker',
+            'category'      => 'cookware',
             'cleaning_time' => 15,
-            'multiplier'    => 1.5,
             'size'          => 4,
         ], $overwrites);
     }
@@ -62,7 +61,6 @@ class EditEquipmentTest extends AbstractApiFeatureTester implements PostOperatio
     public function test_numeric_field_validation(): void
     {
         $this->assertNumericValidation('cleaning_time', 'cleaning time');
-        $this->assertNumericValidation('multiplier');
         $this->assertNumericValidation('size');
     }
 

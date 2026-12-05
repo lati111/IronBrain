@@ -6,6 +6,7 @@ use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\ActiveBoost;
 use App\Models\DnD\Restaurant\Boost;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
@@ -65,12 +66,13 @@ class BoostService
     public function describeActive(Restaurant $restaurant, Carbon $now): array
     {
         return ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->where('expires_at', '>', $now)->where('starts_at', '<=', $now)
-            ->with(['Equipment', 'Meal.Recipe'])->orderBy('expires_at')->get()
+            ->with(['Equipment', 'Cooker', 'Meal.Recipe'])->orderBy('expires_at')->get()
             ->map(fn (ActiveBoost $boost) => [
                 'uuid' => $boost->uuid,
                 'name' => $boost->name,
                 'speed_bonus' => $boost->speed_bonus,
                 'equipment_uuid' => $boost->equipment_uuid,
+                'cooker_uuid' => $boost->cooker_uuid,
                 'cooker_slot' => $boost->cooker_slot,
                 'meal_uuid' => $boost->meal_uuid,
                 'area' => $boost->area,
@@ -84,8 +86,12 @@ class BoostService
      */
     public function describeTarget(ActiveBoost $boost): string
     {
+        if ($boost->Cooker !== null) {
+            return $boost->cooker_slot !== null ? $boost->Cooker->name . ' ' . $boost->cooker_slot : $boost->Cooker->name;
+        }
+
         if ($boost->Equipment !== null) {
-            return $boost->cooker_slot !== null ? $boost->Equipment->name . ' ' . $boost->cooker_slot : $boost->Equipment->name;
+            return $boost->Equipment->name;
         }
 
         return $boost->Meal?->Recipe?->name ?? ($boost->area !== null ? ucfirst($boost->area) . ' area' : 'Unknown');
@@ -95,7 +101,7 @@ class BoostService
 
     /**
      * Gets how fast a meal is worked on in a stage at a moment: normal speed, plus what its equipment and its active
-     * boosts add
+     * boosts add. Cooking with a cooker modifier takes longer the more quality it costs, so 80% takes 20% longer
      * @param Meal $meal The meal
      * @param EquipmentStage $stage The stage: prep or cooking
      * @param Carbon $at The moment, in the restaurant's time
@@ -117,6 +123,10 @@ class BoostService
             }
         }
 
+        if ($stage === EquipmentStage::COOKING && $meal->reheat_minutes === null) {
+            $speed /= 2 - ($meal->conversion_rate ?? 100) / 100;
+        }
+
         return max(self::MIN_SPEED, round($speed, 4));
     }
 
@@ -127,11 +137,11 @@ class BoostService
      */
     public function isOnEquipmentOf(ActiveBoost $boost, Meal $meal, array $equipment): bool
     {
-        if ($boost->equipment_uuid === null || !in_array($boost->equipment_uuid, $equipment, true)) {
-            return false;
+        if ($boost->cooker_uuid !== null) {
+            return $boost->cooker_uuid === $meal->cooker_uuid && ($boost->cooker_slot === null || $boost->cooker_slot === $meal->cooker_slot);
         }
 
-        return $boost->cooker_slot === null || ($boost->equipment_uuid === $meal->cooker_uuid && $boost->cooker_slot === $meal->cooker_slot);
+        return $boost->equipment_uuid !== null && in_array($boost->equipment_uuid, $equipment, true);
     }
 
     /**
@@ -150,7 +160,7 @@ class BoostService
 
     /**
      * Gets the equipment a meal works with in a stage, each piece once, with the cooker it is in when cooking
-     * @return string[] The uuids of the equipment
+     * @return string[] The uuids of the equipment and the cooker
      */
     public function getStageEquipment(Meal $meal, EquipmentStage $stage): array
     {
@@ -166,7 +176,7 @@ class BoostService
 
     private function getMultiplier(string $uuid): float
     {
-        return $this->multipliers[$uuid] ??= (float) (Equipment::where('uuid', $uuid)->value('multiplier') ?? 1.0);
+        return $this->multipliers[$uuid] ??= (float) (Cooker::where('uuid', $uuid)->value('multiplier') ?? 1.0);
     }
 
     //| Cooking

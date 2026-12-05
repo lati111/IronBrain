@@ -226,7 +226,7 @@ function createCookerSlot(name: string, cookerUuid: string, slot: number, meal: 
         (uuid) => getDraggedMeal()?.reheatable ? reheatMeal(uuid, cookerUuid, slot) : chooseCookingEquipment(uuid, cookerUuid, slot),
         () => meal === null && mayWorkAt('cooking') && (getDraggedMeal()?.status === 'prepped' || getDraggedMeal()?.reheatable === true));
     // A boost on equipment dropped here is on this one cooker only
-    setupBoostTarget(element, 'cooker', {equipment_uuid: cookerUuid, cooker_slot: String(slot)});
+    setupBoostTarget(element, 'cooker', {cooker_uuid: cookerUuid, cooker_slot: String(slot)});
 
     return element;
 }

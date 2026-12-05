@@ -6,7 +6,7 @@ import {attachTagAutocomplete} from "../tags";
 import {describe, generalStorage, getDefinition, getIcon, getIngredientCategories, getTagCounts, itemKey, postInventory, state} from "./inventory";
 import {createListRow, saveTypeForm} from "./sidebar";
 import {addToGeneral} from "./storages";
-import {EquipmentType, IngredientType, ItemType, TYPE_LABELS} from "./types";
+import {COOKER_MODIFIER_CATEGORY, EQUIPMENT_STATS, EquipmentBase, EquipmentType, IngredientType, ItemType, TYPE_LABELS} from "./types";
 
 /** The ingredient and equipment types, which are stored in the storage spaces */
 
@@ -129,19 +129,71 @@ export function openEquipmentModal(uuid: string | null): void {
             name:          equipment.name,
             category:      equipment.category,
             description:   equipment.description ?? '',
-            size:          String(equipment.size),
-            cleaning_time: String(equipment.cleaning_time),
-            multiplier:    String(equipment.multiplier),
-            quality_bonus: String(equipment.quality_bonus),
-            quality_multiplier: String(equipment.quality_multiplier),
+            size:          String(equipment.size ?? ''),
+            cleaning_time: String(equipment.cleaning_time ?? ''),
+            quality_bonus: String(equipment.quality_bonus ?? ''),
+            quality_multiplier: String(equipment.quality_multiplier ?? ''),
+            conversion_rate: String(equipment.conversion_rate ?? ''),
             parent_uuid:   equipment.parent_uuid ?? '',
+            ...(equipment.modifier_from !== null ? {modifier_from: equipment.modifier_from, modifier_to: equipment.modifier_to ?? ''} : {}),
         });
         // The checkbox shares its name with a hidden fallback field, so namedItem would return a RadioNodeList instead
         (form.querySelector('input[name="requires_storage"][type="checkbox"]') as HTMLInputElement).checked = equipment.requires_storage;
     }
 
+    changeEquipmentCategory();
+    showBaseStats();
     setModalMode('equipment', TYPE_LABELS.equipment, equipment !== null);
     openModal('equipment-create-modal');
+}
+
+/** Shows what a cooker modifier converts only while the equipment is one */
+export function changeEquipmentCategory(): void {
+    const form = document.getElementById('equipment-create-form') as HTMLFormElement;
+    const modifier = (form.elements.namedItem('category') as HTMLSelectElement).value === COOKER_MODIFIER_CATEGORY;
+    document.getElementById('equipment-modifier-row')!.classList.toggle('hidden', !modifier);
+}
+
+/** Empties the stats when the equipment becomes a variant, so it takes them from its base, and fills them in again when it isn't */
+export function changeEquipmentParent(): void {
+    const form = document.getElementById('equipment-create-form') as HTMLFormElement;
+    const variant = (form.elements.namedItem('parent_uuid') as HTMLSelectElement).value !== '';
+    for (const [stat, value] of Object.entries(EQUIPMENT_STATS)) {
+        const input = form.elements.namedItem(stat) as HTMLInputElement;
+        if (variant) input.value = '';
+        else if (input.value === '') input.value = String(value);
+    }
+
+    showBaseStats();
+}
+
+/** Gets the stats a variant of a type would take, which are its own where it has them and else those of its base */
+function getBaseStats(type: EquipmentType): EquipmentBase {
+    return {
+        name:               type.name,
+        size:               type.size ?? type.base!.size,
+        cleaning_time:      type.cleaning_time ?? type.base!.cleaning_time,
+        quality_bonus:      type.quality_bonus ?? type.base!.quality_bonus,
+        quality_multiplier: type.quality_multiplier ?? type.base!.quality_multiplier,
+        conversion_rate:    type.conversion_rate ?? type.base?.conversion_rate ?? EQUIPMENT_STATS.conversion_rate,
+    };
+}
+
+/** Shows the stats of the base equipment to the right of each stat while the equipment is a variant, and requires them while it isn't */
+function showBaseStats(): void {
+    const form = document.getElementById('equipment-create-form') as HTMLFormElement;
+    const parentUuid = (form.elements.namedItem('parent_uuid') as HTMLSelectElement).value;
+    const parent = state.inventory.equipment.find((type) => type.uuid === parentUuid) ?? null;
+    const base = parent !== null ? getBaseStats(parent) : null;
+
+    for (const stat of Object.keys(EQUIPMENT_STATS) as (keyof typeof EQUIPMENT_STATS)[]) {
+        const hint = form.querySelector(`[data-base-stat="${stat}"]`) as HTMLElement;
+        hint.textContent = base !== null ? `Base: ${base[stat]}` : '';
+        hint.classList.toggle('hidden', base === null);
+    }
+
+    (form.elements.namedItem('size') as HTMLInputElement).required = base === null;
+    (form.elements.namedItem('cleaning_time') as HTMLInputElement).required = base === null;
 }
 
 /** Offers the other types of the same kind as what a type can be a variant of, as nothing can be a variant of itself */

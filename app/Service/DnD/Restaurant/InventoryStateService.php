@@ -3,6 +3,7 @@
 namespace App\Service\DnD\Restaurant;
 
 use App\Models\DnD\Restaurant\Conversion;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\OwnedEquipment;
@@ -63,7 +64,7 @@ class InventoryStateService
 
             foreach ($storage->Equipment as $piece) {
                 $amount = (int) $piece->pivot->amount;
-                $used += $amount * $piece->size;
+                $used += $amount * $piece->getSize();
                 $storedEquipment[$piece->uuid] = ($storedEquipment[$piece->uuid] ?? 0) + $amount;
                 $items[] = ['type' => InventoryService::TYPE_EQUIPMENT, 'uuid' => $piece->uuid, 'amount' => $amount, 'name' => $piece->name];
             }
@@ -85,6 +86,7 @@ class InventoryStateService
             'pile' => $this->sortItems($pile->map(fn (PileIngredient $stack) => $this->describeStack($stack, $stack->Ingredient))->all()),
             'ingredients' => $this->describeIngredients($restaurant, $storedIngredients),
             'equipment' => $this->describeEquipment($restaurant, $storedEquipment),
+            'cookers' => $this->describeCookers($restaurant),
             'conversions' => $this->describeConversions($restaurant),
             'recipes' => $this->describeRecipes($restaurant),
             'menu_presets' => MenuPreset::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
@@ -135,6 +137,23 @@ class InventoryStateService
     }
 
     /**
+     * Describes the stats a variant takes from its base equipment when it leaves them empty
+     * @param Equipment $base The equipment it is a variant of
+     * @return array The base's stats, with what it takes from its own base
+     */
+    private function describeBase(Equipment $base): array
+    {
+        return [
+            'name' => $base->name,
+            'conversion_rate' => $base->getConversionRate(),
+            'size' => $base->getSize(),
+            'cleaning_time' => $base->getCleaningTime(),
+            'quality_bonus' => $base->getQualityBonus(),
+            'quality_multiplier' => $base->getQualityMultiplier(),
+        ];
+    }
+
+    /**
      * Describes the restaurant's equipment types, with how many of each are stored, or owned for equipment that
      * needs no storage
      * @param Restaurant $restaurant The restaurant
@@ -152,16 +171,40 @@ class InventoryStateService
                 'description' => $piece->description,
                 'category' => $piece->category->value,
                 'category_label' => $piece->category->label(),
+                'modifier_from' => $piece->modifier_from?->value,
+                'modifier_to' => $piece->modifier_to?->value,
+                'conversion_rate' => $piece->conversion_rate,
                 'size' => $piece->size,
                 'cleaning_time' => $piece->cleaning_time,
-                'multiplier' => $piece->multiplier,
                 'quality_bonus' => $piece->quality_bonus,
                 'quality_multiplier' => $piece->quality_multiplier,
+                'base' => $piece->parent_uuid !== null ? $this->describeBase($piece->Parent) : null,
                 'parent_uuid' => $piece->parent_uuid,
                 'requires_storage' => $piece->requires_storage,
                 'stored' => $piece->requires_storage
                     ? ($stored[$piece->uuid] ?? 0)
                     : (int) ($owned[$piece->uuid] ?? 0),
+            ])->values()->all();
+    }
+
+    /**
+     * Describes the restaurant's cookers, with how many of each it has
+     * @param Restaurant $restaurant The restaurant
+     * @return array The cookers
+     */
+    private function describeCookers(Restaurant $restaurant): array
+    {
+        return Cooker::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get()
+            ->map(fn (Cooker $cooker) => [
+                'uuid' => $cooker->uuid,
+                'name' => $cooker->name,
+                'description' => $cooker->description,
+                'type' => $cooker->type->value,
+                'type_label' => $cooker->type->label(),
+                'multiplier' => $cooker->multiplier,
+                'quality_bonus' => $cooker->quality_bonus,
+                'quality_multiplier' => $cooker->quality_multiplier,
+                'amount' => $cooker->amount,
             ])->values()->all();
     }
 
@@ -217,6 +260,7 @@ class InventoryStateService
                 'fresh_for' => $recipe->fresh_for,
                 'fresh_bonus' => $recipe->fresh_bonus,
                 'temperature' => $recipe->temperature,
+                'cooker_type' => $recipe->cooker_type?->value,
                 'temperature_for' => $recipe->temperature_for,
                 'temperature_time' => $recipe->temperature_time,
                 'reheat_penalty' => $recipe->reheat_penalty,

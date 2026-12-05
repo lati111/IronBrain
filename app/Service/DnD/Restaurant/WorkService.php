@@ -289,7 +289,7 @@ class WorkService
             // Equipment that cleans in no time is cleaned straight away, after which the next is looked at
             foreach ($dirty as $equipment) {
                 $this->queueEquipment($restaurant, $equipment, $equipment->amount_dirty);
-                if ($equipment->cleaning_time > 0) {
+                if ($equipment->getCleaningTime() > 0) {
                     return;
                 }
             }
@@ -305,7 +305,7 @@ class WorkService
     private function queueEquipment(Restaurant $restaurant, Equipment $equipment, int $amount): void
     {
         // Cleaning times can be fractions of a minute, and work is kept with two decimals
-        $minutes = round($equipment->cleaning_time * $amount, 2);
+        $minutes = round($equipment->getCleaningTime() * $amount, 2);
         if ($minutes <= 0) {
             $equipment->amount_dirty = max(0, $equipment->amount_dirty - $amount);
             $equipment->save();
@@ -314,7 +314,7 @@ class WorkService
 
         // Each piece is a job of its own, as a piece is cleaned by a single cleaner
         for ($piece = 0; $piece < $amount; $piece++) {
-            $this->workQueueService->createJob($restaurant, WorkStation::CLEANING, round($equipment->cleaning_time, 2), equipment: $equipment);
+            $this->workQueueService->createJob($restaurant, WorkStation::CLEANING, round($equipment->getCleaningTime(), 2), equipment: $equipment);
         }
     }
 

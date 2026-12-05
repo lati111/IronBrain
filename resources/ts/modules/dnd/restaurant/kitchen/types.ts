@@ -43,7 +43,9 @@ export interface KitchenRecipe {
     categories: KitchenRecipeCategory[];
     /** Ingredients taken outright, of which a variant can be used instead */
     ingredients: KitchenRecipeIngredient[];
-    /** Equipment other than cookers, of which a variant can be used instead */
+    /** The type of cooker it needs, or null for any */
+    cooker_type: string | null;
+    /** The equipment it takes, of which a variant can be used instead */
     equipment: KitchenRecipeEquipment[];
 }
 
@@ -80,8 +82,23 @@ export interface KitchenIngredientOption {
 interface Cooker {
     uuid: string;
     name: string;
-    /** How many pieces of the equipment there are, each holding one meal */
+    /** The internal code of what type of cooker it is, such as stove */
+    type: string;
+    type_label: string;
+    /** How many pieces of the cooker there are, each holding one meal */
     slots: number;
+}
+
+/** A piece of equipment that makes a cooker of one type act as another type, when a meal is cooked in it */
+export interface KitchenModifier {
+    uuid: string;
+    name: string;
+    /** The type of cooker it goes on, and the type it makes that cooker act as */
+    from: string;
+    to: string;
+    to_label: string;
+    /** How many pieces are clean */
+    clean: number;
 }
 
 export interface KitchenEquipment {
@@ -383,7 +400,8 @@ interface ActiveBoost {
     name: string;
     speed_bonus: number;
     equipment_uuid: string | null;
-    /** The single cooker of the equipment it is on, or null when on all of it */
+    cooker_uuid: string | null;
+    /** The single piece of the cooker it is on, or null when on all of it */
     cooker_slot: number | null;
     meal_uuid: string | null;
     area: string | null;
@@ -420,6 +438,7 @@ export interface ServiceState {
     active_boosts: ActiveBoost[];
     recipes: KitchenRecipe[];
     cookers: Cooker[];
+    modifiers: KitchenModifier[];
     equipment: KitchenEquipment[];
     meals: Meal[];
     plates: Plate[];

@@ -4,6 +4,7 @@ namespace App\Http\Api\Modules\DnD\Restaurant;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\Auth\User;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
@@ -122,6 +123,8 @@ class MealApi extends AbstractServiceApi
         $invalid = $this->validateRequest($request, [
             'cooker_uuid' => 'required|string|max:255',
             'slot'        => 'required|integer|min:1',
+            // The cooker modifier that makes the cooker act as another type
+            'modifier_uuid' => 'nullable|string|max:255',
             // The variant to use instead of each piece of cooking equipment the recipe takes, keyed by its uuid
             'equipment'   => 'nullable|array',
             'equipment.*' => 'nullable|string|max:255',
@@ -131,12 +134,20 @@ class MealApi extends AbstractServiceApi
         }
 
         return $this->withMeal($restaurant_uuid, $meal_uuid, 'Meal is cooking', guard: fn (Restaurant $restaurant) => $this->denyPlayerUnlessWorking($restaurant, WorkStation::COOKING), action: function (Restaurant $restaurant, Meal $meal) use ($request) {
-            $cooker = $this->findInRestaurant(Equipment::class, $restaurant, $request->get('cooker_uuid'));
+            $cooker = $this->findInRestaurant(Cooker::class, $restaurant, $request->get('cooker_uuid'));
             if ($cooker === null) {
                 return $this->notFound('Cooker');
             }
 
-            $this->kitchenService->cookMeal($restaurant, $meal, $cooker, (int) $request->get('slot'), $request->get('equipment') ?? []);
+            $modifier = null;
+            if ($request->filled('modifier_uuid')) {
+                $modifier = $this->findInRestaurant(Equipment::class, $restaurant, $request->get('modifier_uuid'));
+                if ($modifier === null) {
+                    return $this->notFound('Cooker modifier');
+                }
+            }
+
+            $this->kitchenService->cookMeal($restaurant, $meal, $cooker, (int) $request->get('slot'), $request->get('equipment') ?? [], $modifier);
             return null;
         });
     }
@@ -159,7 +170,7 @@ class MealApi extends AbstractServiceApi
         }
 
         return $this->withMeal($restaurant_uuid, $meal_uuid, 'Meal is being reheated', guard: fn (Restaurant $restaurant) => $this->denyPlayerUnlessWorking($restaurant, WorkStation::COOKING), action: function (Restaurant $restaurant, Meal $meal) use ($request) {
-            $cooker = $this->findInRestaurant(Equipment::class, $restaurant, $request->get('cooker_uuid'));
+            $cooker = $this->findInRestaurant(Cooker::class, $restaurant, $request->get('cooker_uuid'));
             if ($cooker === null) {
                 return $this->notFound('Cooker');
             }

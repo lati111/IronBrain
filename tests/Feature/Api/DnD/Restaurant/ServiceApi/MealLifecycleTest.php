@@ -3,7 +3,7 @@
 namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
 use App\Enum\DnD\Restaurant\WorkStation;
-use App\Models\DnD\Restaurant\Equipment;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -23,7 +23,7 @@ class MealLifecycleTest extends AbstractFeatureTester
 
     private Restaurant $restaurant;
     private Recipe $recipe;
-    private Equipment $stove;
+    private Cooker $stove;
 
     public function setUp(): void
     {
@@ -48,7 +48,7 @@ class MealLifecycleTest extends AbstractFeatureTester
             ]), $parameters);
     }
 
-    private function cook(Meal $meal, int $slot = 1, ?Equipment $cooker = null): TestResponse
+    private function cook(Meal $meal, int $slot = 1, ?Cooker $cooker = null): TestResponse
     {
         return $this->act('cook', $meal, ['cooker_uuid' => ($cooker ?? $this->stove)->uuid, 'slot' => $slot]);
     }
@@ -173,10 +173,10 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->ownEquipment($this->restaurant, $pot, 1);
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
 
-        $response = $this->cook($meal, 1, $pot);
+        $response = $this->act('cook', $meal, ['cooker_uuid' => $pot->uuid, 'slot' => 1]);
 
-        $response->assertBadRequest();
-        $this->assertEquals('Pot is not a cooker', $response->json('message'));
+        $response->assertNotFound();
+        $this->assertEquals('Cooker not found', $response->json('message'));
     }
 
     public function test_only_prepped_meals_can_be_cooked(): void

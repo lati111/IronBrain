@@ -121,7 +121,7 @@ class EquipmentService
             }
 
             $variant = Equipment::where('uuid', $chosen)->where('restaurant_uuid', $restaurant->uuid)->first();
-            if ($variant === null || $variant->parent_uuid !== $base || $variant->category === EquipmentCategory::COOKER) {
+            if ($variant === null || $variant->parent_uuid !== $base || $variant->category === EquipmentCategory::COOKER_MODIFIER) {
                 throw new InvalidArgumentException('That equipment cannot be used instead');
             }
 

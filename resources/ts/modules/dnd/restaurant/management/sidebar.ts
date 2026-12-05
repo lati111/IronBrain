@@ -1,6 +1,7 @@
 import {closeModal, openModal} from "../../../../components/modal";
 import {submitForm} from "../shared";
 import {cloneTemplate} from "../dom";
+import {openCookerModal, renderCookerRows} from "./cookers";
 import {renderConversionRows, openConversionModal} from "./conversions";
 import {describeConversion, findConversion, findRecipe, getDefinition, postInventory, setInventory, state} from "./inventory";
 import {openEquipmentModal, openIngredientModal, renderTypeRows} from "./item-types";
@@ -26,7 +27,9 @@ export function renderSidebar(): void {
     list.replaceChildren();
     const total = tab === 'recipe'
         ? renderRecipeRows(list, search)
-        : tab === 'conversion' ? renderConversionRows(list, search) : renderTypeRows(tab, list, search);
+        : tab === 'conversion'
+            ? renderConversionRows(list, search)
+            : tab === 'cooker' ? renderCookerRows(list, search) : renderTypeRows(tab, list, search);
 
     if (list.childElementCount === 0) {
         const empty = document.createElement('li');
@@ -66,7 +69,8 @@ export function openCreateTypeModal(): void {
     const openers: Record<SidebarTab, (uuid: null) => void> = {
         ingredient: openIngredientModal,
         equipment:  openEquipmentModal,
-        recipe:     openRecipeModal,
+        cooker:     openCookerModal,
+        recipe:    openRecipeModal,
         conversion: openConversionModal,
     };
     openers[state.activeTab](null);
@@ -103,7 +107,9 @@ export function openDeleteTypeModal(type: SidebarTab): void {
         ? findRecipe(uuid)?.name
         : type === 'conversion'
             ? (conversion !== null ? describeConversion(conversion) : undefined)
-            : getDefinition(type, uuid)?.name;
+            : type === 'cooker'
+                ? state.inventory.cookers.find((cooker) => cooker.uuid === uuid)?.name
+                : getDefinition(type, uuid)?.name;
 
     pendingTypeDelete = {type, uuid};
     document.getElementById('type-delete-title')!.textContent = `Delete ${TYPE_LABELS[type].toLowerCase()}`;

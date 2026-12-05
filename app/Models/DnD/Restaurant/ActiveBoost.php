@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string name The name of the boost
  * @property float speed_bonus Added to the speed of what it is on
  * @property string|null equipment_uuid The uuid of the equipment it is on, if any
+ * @property string|null cooker_uuid The uuid of the cooker it is on, if any
  * @property integer|null cooker_slot Which piece of a cooker it is on, from 1, or null when on all of them
  * @property string|null meal_uuid The uuid of the meal it is on, if any
  * @property string|null area The area of the kitchen it is on, one of the Boost::AREA constants, if any
@@ -53,6 +54,14 @@ class ActiveBoost extends RestaurantDataModel
      */
     public function Equipment(): BelongsTo {
         return $this->belongsTo(Equipment::class, 'equipment_uuid', 'uuid');
+    }
+
+    /**
+     * The relationship for the cooker it is on
+     * @return BelongsTo
+     */
+    public function Cooker(): BelongsTo {
+        return $this->belongsTo(Cooker::class, 'cooker_uuid', 'uuid');
     }
 
     /**

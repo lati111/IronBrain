@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Api\Modules\DnD\Restaurant;
 
+use App\Enum\DnD\Restaurant\CookerType;
 use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\ErrorEnum;
@@ -73,6 +74,7 @@ class RecipeApi extends AbstractApi
             'price'       => 'required|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
             'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
+            'cooker_type' => ['nullable', Rule::in(CookerType::values())],
         ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'),
             array_fill_keys(array_keys(self::DEFAULTS), 'nullable|integer|min:0'), $this->getComponentRules()));
 
@@ -105,6 +107,7 @@ class RecipeApi extends AbstractApi
         $recipe->price           = (float) $request->get('price');
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
         $recipe->temperature     = $this->normalizeText($request->get('temperature'));
+        $recipe->cooker_type     = $this->normalizeText($request->get('cooker_type'));
         foreach (self::INTEGER_FIELDS as $field) {
             $recipe->{$field} = (int) $request->get($field, self::DEFAULTS[$field] ?? null);
         }
@@ -141,6 +144,7 @@ class RecipeApi extends AbstractApi
             'price'       => 'nullable|numeric|min:0',
             'portions'    => 'nullable|integer|min:1',
             'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
+            'cooker_type' => ['nullable', Rule::in(CookerType::values())],
         ], array_fill_keys(self::INTEGER_FIELDS, 'nullable|integer|min:0'), $this->getComponentRules()));
 
         if ($validator->fails()) {
@@ -175,6 +179,7 @@ class RecipeApi extends AbstractApi
         $recipe->price       = $request->has('price') ? (float) $request->get('price') : $recipe->price;
         $recipe->portions    = $request->has('portions') ? (int) $request->get('portions') : $recipe->portions;
         $recipe->temperature = $request->has('temperature') ? $this->normalizeText($request->get('temperature')) : $recipe->temperature;
+        $recipe->cooker_type = $request->has('cooker_type') ? $this->normalizeText($request->get('cooker_type')) : $recipe->cooker_type;
         foreach (self::INTEGER_FIELDS as $field) {
             $recipe->{$field} = $request->has($field) ? (int) $request->get($field) : $recipe->{$field};
         }
@@ -377,9 +382,9 @@ class RecipeApi extends AbstractApi
                 return $this->respond(Response::HTTP_NOT_FOUND, $isEquipment ? 'Equipment not found' : 'Ingredient not found');
             }
 
-            // Cookers are where meals are cooked rather than what a recipe takes, so they can't be part of one
-            if ($isEquipment && Equipment::whereIn('uuid', array_keys($components[$kind]))->where('category', EquipmentCategory::COOKER->value)->exists()) {
-                return $this->respond(Response::HTTP_BAD_REQUEST, 'Cookers can\'t be part of a recipe');
+            // Cooker modifiers are chosen when cooking rather than taken by a recipe, so they can't be part of one
+            if ($isEquipment && Equipment::whereIn('uuid', array_keys($components[$kind]))->where('category', EquipmentCategory::COOKER_MODIFIER->value)->exists()) {
+                return $this->respond(Response::HTTP_BAD_REQUEST, 'Cooker modifiers can\'t be part of a recipe');
             }
         }
 

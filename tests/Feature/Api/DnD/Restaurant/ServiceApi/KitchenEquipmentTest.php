@@ -5,6 +5,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\Cooker;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Recipe;
@@ -24,7 +25,7 @@ class KitchenEquipmentTest extends AbstractFeatureTester
 
     private Restaurant $restaurant;
     private Recipe $recipe;
-    private Equipment $stove;
+    private Cooker $stove;
 
     public function setUp(): void
     {

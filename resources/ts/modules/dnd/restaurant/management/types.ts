@@ -56,18 +56,59 @@ export interface EquipmentType {
     category: string;
     /** The display name of the category */
     category_label: string;
-    size: number;
-    cleaning_time: number;
-    multiplier: number;
     /**
-     * What meals made with it gain in bonus quality, and the share of the quality they have when they reach it that
-     * they gain as true quality, which adds up with the other equipment used
+     * The stats of the equipment, which are empty on a variant that takes them from its base. The quality bonus is what
+     * meals made with it gain in bonus quality, and the quality multiplier the share of the quality they have when they
+     * reach it that they gain as true quality, which adds up with the other equipment used
      */
-    quality_bonus: number;
-    quality_multiplier: number;
+    size: number | null;
+    cleaning_time: number | null;
+    quality_bonus: number | null;
+    quality_multiplier: number | null;
+    /** For cooker modifiers: the percentage of the quality kept, where the rest is added to the cooking time */
+    conversion_rate: number | null;
     parent_uuid: string | null;
+    /** The stats a variant takes from its base when it leaves them empty, or null when it isn't a variant */
+    base: EquipmentBase | null;
     requires_storage: boolean;
     stored: number;
+    /** For cooker modifiers: the type of cooker it goes on, and the type it makes that cooker act as */
+    modifier_from: string | null;
+    modifier_to: string | null;
+}
+
+/** The stats of the equipment a variant is based on, including what that takes from its own base */
+export interface EquipmentBase {
+    name: string;
+    size: number;
+    cleaning_time: number;
+    quality_bonus: number;
+    quality_multiplier: number;
+    conversion_rate: number;
+}
+
+/** The stats of equipment that a variant can leave empty, with what they are for equipment that isn't a variant */
+export const EQUIPMENT_STATS: Record<'size' | 'cleaning_time' | 'quality_bonus' | 'quality_multiplier' | 'conversion_rate', number> = {
+    size: 1,
+    cleaning_time: 0,
+    quality_bonus: 0,
+    quality_multiplier: 0,
+    conversion_rate: 100,
+};
+
+/** A kind of cooker the restaurant has, such as a stove, which meals are cooked in */
+export interface Cooker {
+    uuid: string;
+    name: string;
+    description: string | null;
+    /** The internal code of what type of cooker it is, used when saving */
+    type: string;
+    type_label: string;
+    multiplier: number;
+    quality_bonus: number;
+    quality_multiplier: number;
+    /** How many of it the restaurant has, each holding one meal */
+    amount: number;
 }
 
 export interface RecipeComponent {
@@ -88,8 +129,8 @@ export interface EquipmentUsage {
 /** The stage new equipment in a recipe starts at, matching the server's default */
 export const DEFAULT_EQUIPMENT_STAGE = 'prep';
 
-/** The internal code of the cooker equipment category, which can't be part of a recipe */
-export const COOKER_CATEGORY = 'cooker';
+/** The internal code of the cooker modifier equipment category, which can't be part of a recipe */
+export const COOKER_MODIFIER_CATEGORY = 'cooker_modifier';
 
 /** The recipe fields that are plain numbers, in the same order as the form */
 export const RECIPE_NUMBER_FIELDS = [
@@ -136,6 +177,8 @@ export interface RecipeType extends RecipeLists {
     fresh_bonus: number;
     /** Whether the dish is served hot or cold, or null for any temperature */
     temperature: 'hot' | 'cold' | null;
+    /** The type of cooker it needs, or null for any */
+    cooker_type: string | null;
     /** In minutes */
     temperature_for: number;
     /** In minutes */
@@ -215,6 +258,7 @@ export interface Inventory {
     pile: Item[];
     ingredients: IngredientType[];
     equipment: EquipmentType[];
+    cookers: Cooker[];
     conversions: ConversionType[];
     recipes: RecipeType[];
     menu_presets: MenuPreset[];
@@ -227,11 +271,12 @@ export interface MenuPreset {
 }
 
 /** The sidebar lists the storable item types, plus recipes and conversions */
-export type SidebarTab = ItemType | 'recipe' | 'conversion';
+export type SidebarTab = ItemType | 'cooker' | 'recipe' | 'conversion';
 
 export const TYPE_LABELS: Record<SidebarTab, string> = {
     ingredient: 'Ingredient',
     equipment:  'Equipment',
+    cooker:     'Cooker',
     recipe:     'Recipe',
     conversion: 'Conversion',
 };
@@ -240,6 +285,7 @@ export const TYPE_LABELS: Record<SidebarTab, string> = {
 export const EDIT_MODALS: Record<SidebarTab, string> = {
     ingredient: 'ingredient-create-modal',
     equipment:  'equipment-create-modal',
+    cooker:     'cooker-modal',
     recipe:     'recipe-modal',
     conversion: 'conversion-modal',
 };
