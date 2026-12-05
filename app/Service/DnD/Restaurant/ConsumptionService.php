@@ -3,6 +3,7 @@
 namespace App\Service\DnD\Restaurant;
 
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -22,6 +23,7 @@ class ConsumptionService
 
     public function __construct(
         private readonly WorkQueueService $workQueueService,
+        private readonly EventService $eventService,
     ) {
     }
 
@@ -95,6 +97,10 @@ class ConsumptionService
         $item->save();
 
         $order = Order::find($item->order_uuid);
+        if ($item->customer_uuid !== null && !$order->Items()->where('customer_uuid', $item->customer_uuid)->whereNull('consumed_at')->exists()) {
+            $this->eventService->log($restaurant, EventService::CUSTOMER_TAG . ' finished eating', Event::SUBJECT_CUSTOMER, $item->customer_uuid, $at);
+        }
+
         if ($order->eaten_at !== null || $order->Items()->whereNull('consumed_at')->exists()) {
             return;
         }

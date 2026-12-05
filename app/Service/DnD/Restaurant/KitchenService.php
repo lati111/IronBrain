@@ -6,6 +6,7 @@ use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Cooker;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
@@ -29,6 +30,7 @@ class KitchenService
         private readonly InventoryService $inventoryService,
         private readonly BoostService $boostService,
         private readonly EquipmentService $equipmentService,
+        private readonly EventService $eventService,
     ) {
     }
 
@@ -345,6 +347,8 @@ class KitchenService
 
                 $meal->cooking_settled = true;
                 $meal->save();
+
+                $this->eventService->log($restaurant, ($meal->Recipe?->name ?? 'A meal') . ' finished cooking', Event::SUBJECT_MEAL, $meal->uuid, $meal->cooking_ends_at);
             });
         }
     }

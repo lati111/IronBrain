@@ -6,14 +6,15 @@ import {initKitchen} from "./kitchen";
 import {confirmLeaving, openLeavingModal, stayLeaving} from "./leaving";
 import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
 import {toggleMenu} from "./kitchen/menu";
-import {describeOrder, openOrderDetails} from "./kitchen/order-details";
+import {initEvents, renderEventLog, renderNotifications} from "./kitchen/events";
+import {describeOrder, openBill, openOrderDetails} from "./kitchen/order-details";
 import {getCustomerTone} from "./kitchen/order-status";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
 import {
     canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
 } from "./kitchen/state";
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
-import {Order} from "./kitchen/types";
+import {LogEvent, Order} from "./kitchen/types";
 import {openOrderModal, SeatedCustomer} from "./orders";
 import {describePhase} from "./phases";
 import "./shift";
@@ -99,11 +100,12 @@ const CUSTOMER_MIME = 'application/x-restaurant-customer';
 /** The drag type of a party waiting at the entrance, which is seated at a table in one go */
 const PARTY_MIME = 'application/x-restaurant-party';
 
-/** The sidebar lists the customers and the guestlist, and what comes with the kitchen's state */
-type SidebarTab = 'customer' | 'guestlist' | KitchenTab;
-let activeTab: SidebarTab = 'guestlist';
+/** The sidebar lists the events, the customers and the guestlist, and what comes with the kitchen's state */
+type SidebarTab = 'events' | 'customer' | 'guestlist' | KitchenTab;
+let activeTab: SidebarTab = 'events';
 
 let apiUrl = '';
+let serviceUrl = '';
 let floor: Floor = {rooms: [], tables: [], customers: []};
 
 /** The customers waiting at the entrance, in order of arrival */
@@ -117,6 +119,7 @@ function getEntrance(): Customer[] {
 async function init(): Promise<void> {
     const root = document.getElementById('service') as HTMLElement;
     apiUrl = root.dataset.apiUrl!;
+    serviceUrl = root.dataset.serviceUrl!;
 
     initModals();
     initGrouping();
@@ -124,20 +127,19 @@ async function init(): Promise<void> {
     setupMoneyInput(document.querySelector<HTMLInputElement>('#customer-create-form input[name="tip_cap"]')!);
     const kitchen = initKitchen(root.dataset.serviceUrl!);
 
+    initEvents(openEvent, showEvents, () => activeTab === 'events' && !document.getElementById('inventory-sidebar')!.classList.contains('collapsed'));
     // Tables show their orders, and the sidebar the ingredients, which come with the kitchen's state
     onServiceState(() => {
         renderFloor();
         if (activeTab !== 'customer') renderSidebar();
+        renderNotifications();
         offerOrder();
         offerLeaving();
     });
 
-    // Whoever runs the service starts on the guestlist. Players only see conversions, with the sidebar closed to leave
-    // the floor and kitchen the room
+    // Everyone starts on the events. Players have the sidebar closed to leave the floor and kitchen the room, so they
+    // are notified of events instead
     restoreSidebar('dnd-restaurant-service-sidebar-collapsed', root.dataset.player === '1');
-    if (root.dataset.player === '1') {
-        activeTab = 'queue';
-    }
 
     setupDropTarget(document.querySelector('#service-entrance') as HTMLElement, CUSTOMER_MIME, (data) => {
         const customer = JSON.parse(data) as DraggedCustomer;
@@ -199,6 +201,11 @@ function render(): void {
 }
 
 function renderSidebar(): void {
+    if (activeTab === 'events') {
+        renderEventLog();
+        return;
+    }
+
     if (activeTab === 'guestlist') {
         renderGuestlist();
         return;
@@ -272,6 +279,50 @@ function switchTab(tab: SidebarTab): void {
     // New ingredients are made on the management page, so only customers can be created here
     document.getElementById('customer-create-button')?.classList.toggle('hidden', tab !== 'customer');
     renderSidebar();
+    renderNotifications();
+}
+
+/** Expands the sidebar on its events tab */
+function showEvents(): void {
+    if (document.getElementById('inventory-sidebar')!.classList.contains('collapsed')) toggleSidebar();
+    switchTab('events');
+}
+
+//| Opening events
+
+/** Opens what an event was about: an order or its bill in a modal, and a customer or meal is pointed out */
+async function openEvent(event: LogEvent): Promise<void> {
+    if (event.subject_uuid === null) return;
+
+    if (event.subject_type === 'customer' || event.subject_type === 'meal') {
+        pointOut(event.subject_type, event.subject_uuid);
+        return;
+    }
+
+    const order = getServiceState()?.orders.find((candidate) => candidate.uuid === event.subject_uuid);
+    const table = floor.tables.find((candidate) => candidate.uuid === order?.table_uuid);
+    if (event.subject_type === 'order' && order !== undefined && table !== undefined) {
+        openOrderDetails(order, {uuid: table.uuid, name: table.name}, getSeatedCustomers(table, order.group));
+        return;
+    }
+
+    // An order that is done is only left as its bill
+    try {
+        const response = await getData(`${serviceUrl}/order/${event.subject_uuid}/bill`);
+        openBill(response.data.bill);
+    } catch {
+        // The order was cancelled, so there is no bill to show
+    }
+}
+
+/** Scrolls to a customer or meal on the page and has it flash */
+function pointOut(type: 'customer' | 'meal', uuid: string): void {
+    const element = document.querySelector<HTMLElement>(`[data-${type}="${uuid}"]`);
+    if (element === null) return;
+
+    element.scrollIntoView({block: 'center', behavior: 'smooth'});
+    element.classList.add('event-pointed');
+    setTimeout(() => element.classList.remove('event-pointed'), 2000);
 }
 
 function renderEntrance(): void {
@@ -527,6 +578,7 @@ function createSeatElement(table: Table, number: number, occupant: Customer | nu
 
 function createCustomerChip(customer: Customer): HTMLElement {
     const chip = cloneTemplate('customer-chip-template');
+    chip.dataset.customer = customer.uuid;
 
     setField(chip, 'name', customer.name);
     chip.title = customer.description ?? customer.name;

@@ -298,6 +298,25 @@ class OrderApi extends AbstractServiceApi
     }
 
     /**
+     * Gets the bill of an order that was settled, so it can be looked at again from the event log
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $order_uuid The uuid of the order
+     * @return JsonResponse The bill in JSON format
+     */
+    public function showBill(string $restaurant_uuid, string $order_uuid): JsonResponse
+    {
+        return $this->withOrder($restaurant_uuid, $order_uuid, function (Restaurant $restaurant, Order $order) {
+            if ($order->status !== Order::STATUS_FINISHED) {
+                return $this->respond(Response::HTTP_BAD_REQUEST, 'The bill has not been settled yet');
+            }
+
+            $bill = $this->orderService->describeBill($order->load(['Items.Customer', 'Table']), $this->orderService->getCustomerTips($order), $order->paid_at ?? $restaurant->getNow());
+
+            return $this->respond(Response::HTTP_OK, 'Bill retrieved', ['bill' => $bill]);
+        });
+    }
+
+    /**
      * Has the waiter of a table go and take the bill of an order the table asked for, with the time passing until
      * they are done. Players do so for the tables their employees wait
      * @param string $restaurant_uuid The uuid of the restaurant

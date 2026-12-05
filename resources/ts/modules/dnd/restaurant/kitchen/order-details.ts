@@ -209,7 +209,7 @@ function setOrderRating(id: string, text: string, satisfaction: number | null, b
 //| Bill
 
 /** Shows the bill of a finished order: how satisfied the table was, what each stage added, and what was earned */
-function openBill(bill: Bill): void {
+export function openBill(bill: Bill): void {
     document.getElementById('order-bill-title')!.textContent = bill.table_name !== null ? `Bill for ${bill.table_name}` : 'Bill';
     setOrderRating('order-bill-satisfaction', bill.satisfaction !== null ? 'Satisfaction' : 'Nothing was served', bill.satisfaction);
 

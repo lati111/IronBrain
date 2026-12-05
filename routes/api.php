@@ -151,6 +151,9 @@ Route::prefix('/dnd/restaurant')
             Route::post('/order/{order_uuid}/reorder', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'reorder'])
                 ->name('api.dnd.restaurant.service.order.reorder')
                 ->withoutMiddleware('dnd.restaurant.manager');
+            Route::get('/order/{order_uuid}/bill', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'showBill'])
+                ->name('api.dnd.restaurant.service.order.bill.show')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/order/{order_uuid}/bill', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'requestBill'])
                 ->name('api.dnd.restaurant.service.order.bill');
             Route::post('/order/{order_uuid}/take-bill', [\App\Http\Api\Modules\DnD\Restaurant\OrderApi::class, 'takeBill'])

@@ -6,6 +6,7 @@ use App\Enum\DnD\Restaurant\GuestPhase;
 use App\Enum\DnD\Restaurant\OrderMeal;
 use App\Enum\DnD\Restaurant\VisitStage;
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\GuestPreset;
@@ -17,6 +18,11 @@ use Illuminate\Support\Facades\DB;
 
 class GuestlistService
 {
+    public function __construct(
+        private readonly EventService $eventService,
+    ) {
+    }
+
     /** How long after opening the morning phase starts, in minutes */
     public const int MORNING_DELAY = 30;
 
@@ -204,6 +210,11 @@ class GuestlistService
 
             $group->added_at = $at;
             $group->save();
+
+            $size = $guests->sum('quantity');
+            $first = $guests->first();
+            $this->eventService->log($restaurant, $size > 1 ? sprintf('Party of %d arrives', $size) : EventService::CUSTOMER_TAG . ' arrives', $size > 1 || $first === null ? null : Event::SUBJECT_CUSTOMER,
+                $size > 1 || $first === null ? null : ($first->customer_uuid ?? Customer::where('guest_uuid', $first->uuid)->value('uuid')), $at);
 
             return $guests->sum('quantity');
         });

@@ -5,6 +5,7 @@ namespace App\Service\DnD\Restaurant;
 use App\Enum\DnD\Restaurant\OrderMeal;
 use App\Enum\DnD\Restaurant\VisitStage;
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -36,6 +37,7 @@ class VisitService
         private readonly OrderService $orderService,
         private readonly FloorService $floorService,
         private readonly WorkQueueService $workQueueService,
+        private readonly EventService $eventService,
     ) {
     }
 
@@ -421,6 +423,7 @@ class VisitService
         $customer->save();
 
         $this->workQueueService->startOrderTaking($customer->Table, $now, $customer->table_group, again: true);
+        $this->eventService->log($customer->Table->getRestaurant(), EventService::CUSTOMER_TAG . ' orders again', Event::SUBJECT_CUSTOMER, $customer->uuid, $now);
 
         $visit['stage'] = VisitStage::EATING;
         $visit['since'] = $this->format($now);
@@ -450,6 +453,8 @@ class VisitService
                 $this->orderService->takeBill($restaurant, $order);
             }
         }
+
+        $this->eventService->log($restaurant, EventService::CUSTOMER_TAG . ' asks for the bill', Event::SUBJECT_CUSTOMER, $customer->uuid, $now);
 
         $visit['stage'] = VisitStage::BILL;
         $visit['at'] = null;

@@ -63,13 +63,14 @@
                         <span class="inventory-sidebar-toggle-icon">&laquo;</span>
                     </button>
                     <div class="inventory-sidebar-body flex flex-1">
+                        <button class="inventory-tab active flex-1 py-2" data-tab="events" onclick="switchTab('events')" dusk="events-tab">Events</button>
                         @unless($isPlayer)
-                            <button class="inventory-tab active flex-1 py-2" data-tab="guestlist" onclick="switchTab('guestlist')" dusk="guestlist-tab">Guestlist</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="guestlist" onclick="switchTab('guestlist')" dusk="guestlist-tab">Guestlist</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="customer" onclick="switchTab('customer')">Customers</button>
                             <button class="inventory-tab flex-1 py-2" data-tab="ingredient" onclick="switchTab('ingredient')">Ingredients</button>
                         @endunless
                         @if($isPlayer)
-                            <button class="inventory-tab active flex-1 py-2" data-tab="queue" onclick="switchTab('queue')" dusk="queue-tab">Queue</button>
+                            <button class="inventory-tab flex-1 py-2" data-tab="queue" onclick="switchTab('queue')" dusk="queue-tab">Queue</button>
                         @endif
                         <button class="inventory-tab flex-1 py-2" data-tab="conversion" onclick="switchTab('conversion')">Conversions</button>
                         @unless($isPlayer)
@@ -166,7 +167,17 @@
         <span class="text-sm">Remove</span>
     </div>
 
+    {{--| Notifications for what happens while the events are out of view |--}}
+    <div id="event-notifications" class="event-notifications" dusk="event-notifications"></div>
+
     {{--| Templates |--}}
+    <template id="event-notification-template">
+        <div class="event-notification" dusk="event-notification">
+            <button data-action="open" class="flex-1 text-left text-sm"><span data-field="label"></span></button>
+            <button data-action="dismiss" class="interactive px-2" title="Dismiss">&times;</button>
+        </div>
+    </template>
+
     <template id="list-row-template">
         <li class="inventory-list-row">
             <div class="flex flex-col flex-1 min-w-0">

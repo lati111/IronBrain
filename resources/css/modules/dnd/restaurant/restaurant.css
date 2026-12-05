@@ -1760,3 +1760,53 @@
     width: 100%;
     min-width: 0;
 }
+
+/*| Events |*/
+
+.inventory-list-row.event-new {
+    animation: event-highlight 1s ease-out;
+}
+
+@keyframes event-highlight {
+    from {
+        background-color: rgb(254 240 138);
+    }
+}
+
+.event-notifications {
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    max-width: 22rem;
+}
+
+.event-notification {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid rgba(128, 128, 128, 0.3);
+    border-radius: 0.25rem;
+    background-color: white;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.event-notification-more {
+    text-align: right;
+    font-size: 0.75rem;
+    color: rgb(107 114 128);
+}
+
+.event-pointed {
+    animation: event-point 2s ease-out;
+}
+
+@keyframes event-point {
+    0%, 50% {
+        outline: 3px solid rgb(250 204 21);
+    }
+}

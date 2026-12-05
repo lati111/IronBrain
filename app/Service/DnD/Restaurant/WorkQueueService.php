@@ -7,6 +7,7 @@ use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Boost;
 use App\Models\DnD\Restaurant\Employee;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
@@ -37,6 +38,7 @@ class WorkQueueService
         private readonly FloorService $floorService,
         private readonly AutoOrderService $autoOrderService,
         private readonly EquipmentService $equipmentService,
+        private readonly EventService $eventService,
     ) {
     }
 
@@ -288,10 +290,12 @@ class WorkQueueService
             if ($job->Output !== null) {
                 $this->inventoryService->addToPile($restaurant, $job->Output, $job->output_amount);
             }
+            $this->eventService->log($restaurant, sprintf('%s converted', $job->Input?->name ?? 'Ingredients'), at: $at);
         } elseif ($job->station === WorkStation::PREP) {
             $meal = $job->Meal;
             if ($meal !== null && $meal->status === Meal::STATUS_PLANNED) {
                 $this->kitchenService->finishPrep($restaurant, $meal, $at);
+                $this->eventService->log($restaurant, ($meal->Recipe?->name ?? 'A meal') . ' prepped', Event::SUBJECT_MEAL, $meal->uuid, $at);
             }
         } else {
             $equipment = Equipment::where('uuid', $job->equipment_uuid)->lockForUpdate()->first();
@@ -315,13 +319,14 @@ class WorkQueueService
     public function finishWaitingJob(Work $job, Carbon $at): void
     {
         if ($job->clearing) {
-            $this->finishClearing($job);
+            $this->finishClearing($job, $at);
             return;
         }
 
         if ($job->billing) {
             $job->Order->bill_taken_at = $at;
             $job->Order->save();
+            $this->eventService->log($job->Order->getRestaurant(), 'Bill taken at ' . $job->Table?->name, Event::SUBJECT_ORDER, $job->order_uuid, $at);
         } elseif ($job->Order !== null) {
             $this->finishTakingOrder($job->Order, $at, $job->work);
         }
@@ -350,6 +355,8 @@ class WorkQueueService
             } catch (InvalidArgumentException) {
                 return;
             }
+
+            $this->eventService->log($table->getRestaurant(), EventService::CUSTOMER_TAG . ' seated at ' . $table->name, Event::SUBJECT_CUSTOMER, $customer->uuid, $at);
 
             $this->startOrderTaking($table->refresh(), $at, $customer->table_group);
         }
@@ -416,6 +423,8 @@ class WorkQueueService
         $order->ordered_at = $at;
         $order->recalculate($at);
         $order->save();
+
+        $this->eventService->log($order->getRestaurant(), 'Order taken at ' . $order->Table?->name, Event::SUBJECT_ORDER, $order->uuid, $at);
     }
 
     /**
@@ -445,10 +454,12 @@ class WorkQueueService
     /**
      * The waiter arrived in the kitchen with eaten plates, which returns their serving equipment dirty
      * @param Work $job The job of the trip
+     * @param Carbon $at When they arrived, in the restaurant's time
      */
-    private function finishClearing(Work $job): void
+    private function finishClearing(Work $job, Carbon $at): void
     {
         $plates = collect([$job])->merge($job->Carried)->map(fn (Work $trip) => $trip->ServedMeal)->filter();
+        $this->eventService->log($job->getRestaurant(), sprintf('%s taken away from %s', $plates->map(fn (ServedMeal $plate) => $plate->Recipe?->name ?? 'A plate')->unique()->implode(', '), $job->Table?->name), at: $at);
         $plates->each(fn (ServedMeal $plate) => $this->clearPlate($plate));
         $job->delete();
     }
@@ -486,5 +497,7 @@ class WorkQueueService
         $order = $item->Order;
         $order->recalculate($at);
         $order->save();
+
+        $this->eventService->log($plate->getRestaurant(), sprintf('%s served at %s', $plate->Recipe?->name ?? 'A plate', $order->Table?->name), Event::SUBJECT_ORDER, $order->uuid, $at);
     }
 }

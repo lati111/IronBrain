@@ -5,6 +5,7 @@ use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Service\DnD\Restaurant\EventService;
 use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\InventoryService;
 use App\Service\DnD\Restaurant\OrderService;
@@ -90,6 +91,7 @@ class ServiceApi extends AbstractServiceApi
             return $this->notFound('Restaurant');
         }
 
+        app(EventService::class)->clear($restaurant);
         if ($request->filled('advance')) {
             $this->visitService->advance($restaurant, (int) $request->get('advance'));
         } else {

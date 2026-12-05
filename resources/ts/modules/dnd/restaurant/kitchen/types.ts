@@ -449,6 +449,8 @@ export interface ServiceState {
     orders: Order[];
     /** What happens next, closest first, besides cleaning */
     events: ServiceEvent[];
+    /** What happened, newest first */
+    log: LogEvent[];
     viewer: Viewer;
     /** The players controlling employees that have the page open */
     online: string[];
@@ -456,6 +458,19 @@ export interface ServiceState {
     version: number;
     /** The bill of the order just finished, only sent in reply to finishing it */
     bill?: Bill;
+}
+
+/** Something that happened during the service, which opens what it was about */
+export interface LogEvent {
+    uuid: string;
+    label: string;
+    /** What it opens, or null when it opens nothing */
+    subject_type: 'order' | 'bill' | 'meal' | 'customer' | null;
+    subject_uuid: string | null;
+    /** When it happened, as H:i */
+    time: string;
+    /** Whether the owner moved the clock on since, which takes it off the notifications */
+    cleared: boolean;
 }
 
 /** Something that happens ahead, which the clock can be moved forward to */

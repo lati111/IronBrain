@@ -3,6 +3,7 @@
 namespace App\Service\DnD\Restaurant;
 
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Recipe;
@@ -37,6 +38,7 @@ class OrderService
         private readonly SatisfactionService $satisfactionService,
         private readonly AutoOrderService $autoOrderService,
         private readonly ConsumptionService $consumptionService,
+        private readonly EventService $eventService,
     )
     {
     }
@@ -240,6 +242,7 @@ class OrderService
 
             $minutes = $order->getMembers()->count() * self::ORDER_MINUTES_PER_CUSTOMER;
             $this->workService->queueOrderTaking($restaurant, $order, $table, $minutes);
+            $this->eventService->log($restaurant, 'Order placed at ' . $table->name, Event::SUBJECT_ORDER, $order->uuid);
 
             return $order->refresh();
         });
@@ -526,6 +529,7 @@ class OrderService
 
             $order->status = Order::STATUS_FINISHED;
             $order->save();
+            $this->eventService->log($restaurant, 'Bill settled at ' . $order->Table?->name, Event::SUBJECT_BILL, $order->uuid);
 
             return $tips;
         });

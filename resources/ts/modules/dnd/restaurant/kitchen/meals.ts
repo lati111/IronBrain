@@ -39,6 +39,7 @@ export function createMealCard(meal: Meal): HTMLElement {
     card.classList.toggle('spoiled', meal.spoiled);
     card.classList.toggle('old', meal.old);
     card.dataset.status = meal.status;
+    card.dataset.meal = meal.uuid;
 
     // Meals take the boosts for how far along they are: planned, prepped, cooking, or cooked once done
     setupBoostTarget(card, MEAL_BOOST_TARGET[meal.status], {meal_uuid: meal.uuid});

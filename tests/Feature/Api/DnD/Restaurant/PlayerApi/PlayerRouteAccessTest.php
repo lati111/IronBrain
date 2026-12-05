@@ -55,6 +55,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.service.order.edit',
         'api.dnd.restaurant.service.order.auto-order',
         'api.dnd.restaurant.service.order.reorder',
+        'api.dnd.restaurant.service.order.bill.show',
         'api.dnd.restaurant.service.order.take-bill',
         'api.dnd.restaurant.service.order.settle-bill',
         'api.dnd.restaurant.service.plate.deliver',
