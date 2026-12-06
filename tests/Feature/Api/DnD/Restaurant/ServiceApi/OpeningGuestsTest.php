@@ -214,4 +214,55 @@ class OpeningGuestsTest extends AbstractFeatureTester
 
         $this->assertEquals(1, Guest::count());
     }
+
+    public function test_service_run_again_on_the_same_day_gets_its_guests_again(): void
+    {
+        $this->addGuest('opening');
+        app(ShiftService::class)->startService($this->restaurant, '08:00');
+        app(ShiftService::class)->endService($this->restaurant->refresh());
+        Customer::query()->delete();
+
+        app(ShiftService::class)->startService($this->restaurant->refresh(), '08:00');
+
+        $this->assertEquals(1, Customer::count());
+    }
+
+    public function test_guest_added_during_service_arrives_that_day(): void
+    {
+        app(ShiftService::class)->startService($this->restaurant, '09:00');
+
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.guestlist.guest.add', ['restaurant_uuid' => $this->restaurant->uuid]), ['preset_uuid' => $this->preset->uuid, 'phase' => 'morning'])
+            ->assertCreated();
+
+        $group = GuestGroup::firstOrFail();
+        $this->assertNotNull($group->arrives_at);
+        $this->assertGreaterThanOrEqual('09:00', $group->arrives_at->format('H:i'));
+    }
+
+    public function test_arrival_time_of_a_group_can_be_set(): void
+    {
+        $this->addGuest('morning');
+        app(ShiftService::class)->startService($this->restaurant, '08:00');
+        $group = GuestGroup::firstOrFail();
+
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.floor.guestgroup.arrival', ['restaurant_uuid' => $this->restaurant->uuid, 'group_uuid' => $group->uuid]), ['arrives_at' => '10:15'])
+            ->assertOk();
+
+        $this->assertEquals('10:15', $group->fresh()->arrives_at->format('H:i'));
+        $this->setTime('10:15');
+        $this->assertEquals(1, Customer::count());
+    }
+
+    public function test_arrival_time_cannot_be_in_the_past(): void
+    {
+        $this->addGuest('morning');
+        app(ShiftService::class)->startService($this->restaurant, '10:00');
+        $group = GuestGroup::firstOrFail();
+
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.floor.guestgroup.arrival', ['restaurant_uuid' => $this->restaurant->uuid, 'group_uuid' => $group->uuid]), ['arrives_at' => '09:00'])
+            ->assertUnprocessable();
+    }
 }

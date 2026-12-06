@@ -11,6 +11,7 @@ use App\Service\DnD\Restaurant\FloorService;
 use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\VisitService;
 use App\Service\DnD\Restaurant\WorkService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
@@ -86,6 +87,48 @@ class CustomerApi extends AbstractFloorApi
         $arrived = $this->guestlistService->addGroup($restaurant, $group);
 
         return $this->respondWithFloor(Response::HTTP_OK, 'Group arrived with ' . $arrived . ' guests', $restaurant);
+    }
+
+    /**
+     * Sets the exact time a group on the guestlist arrives at, on the restaurant's current day
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $group_uuid The uuid of the group
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function setGuestGroupArrival(Request $request, string $restaurant_uuid, string $group_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'arrives_at' => 'required|date_format:H:i',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $group = $this->findInRestaurant(GuestGroup::class, $restaurant, $group_uuid);
+        if ($group === null) {
+            return $this->notFound('Group');
+        }
+
+        if ($group->added_at !== null) {
+            return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, 'Group has already arrived');
+        }
+
+        $now = $restaurant->getNow();
+        $arrivesAt = Carbon::parse($now->format('Y-m-d') . ' ' . $request->get('arrives_at'));
+        if ($arrivesAt->lte($now)) {
+            return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, 'Arrival time has already passed');
+        }
+
+        $group->arrives_at = $arrivesAt;
+        $group->save();
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Arrival time updated', $restaurant);
     }
 
     /**

@@ -54,6 +54,7 @@ class ShiftService
             $service->started_at = $restaurant->getNow();
             $service->profit = 0;
             $service->save();
+            $this->guestlistService->resetArrivals($restaurant);
             $this->guestlistService->admitArrivals($restaurant);
 
             return $service;

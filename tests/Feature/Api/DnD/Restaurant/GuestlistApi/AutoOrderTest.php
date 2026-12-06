@@ -482,6 +482,61 @@ class AutoOrderTest extends AbstractFeatureTester
         $this->assertEquals(0, $this->order->fresh()->substitutions);
     }
 
+    public function test_part_nothing_fits_has_a_reason(): void
+    {
+        $this->createRecipe('Cake', 20, 'dessert');
+        $this->seatCustomer([['recommendation' => true, 'type' => 'dessert', 'budget' => 5], ['recommendation' => true, 'type' => 'starter']]);
+        $this->takeOrder();
+
+        $pending = $this->service->describePending($this->order, $this->restaurant);
+
+        $this->assertSame([], $pending[0]['choices']);
+        $this->assertEquals('Nothing on the menu fits within their budget of 5', $pending[0]['reason']);
+        $this->assertEquals('Nothing on the menu fits what they ask for', $pending[1]['reason']);
+    }
+
+    public function test_group_with_nothing_to_order_gives_up(): void
+    {
+        $this->createRecipe('Cake', 20, 'dessert');
+        $customer = $this->seatCustomer([['recommendation' => true, 'type' => 'dessert', 'budget' => 5]]);
+        $this->takeOrder();
+
+        $this->assertTrue($this->service->giveUp($this->order, $this->restaurant));
+
+        $this->assertEquals(1, $this->order->removals);
+        $this->assertNull($customer->fresh()->auto_order);
+    }
+
+    public function test_group_that_gave_up_asks_for_the_bill(): void
+    {
+        $this->createRecipe('Cake', 20, 'dessert');
+        $this->seatCustomer([['recommendation' => true, 'type' => 'dessert', 'budget' => 5]]);
+        $this->order = new Order();
+        $this->order->restaurant_uuid = $this->restaurant->uuid;
+        $this->order->table_uuid = $this->table->uuid;
+        $this->order->status = Order::STATUS_TAKING;
+        $this->order->ordered_at = $this->restaurant->getNow();
+        $this->order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
+        $this->order->save();
+
+        app(WorkQueueService::class)->finishTakingOrder($this->order, $this->restaurant->getNow());
+
+        $order = $this->order->fresh();
+        $this->assertNotNull($order->bill_requested_at);
+        $this->assertEquals(1, $order->removals);
+        $this->assertCount(0, $order->Items()->get());
+    }
+
+    public function test_group_with_something_to_order_does_not_give_up(): void
+    {
+        $this->createRecipe('Cake', 20, 'dessert');
+        $this->createRecipe('Pie', 3, 'dessert');
+        $this->seatCustomer([['recommendation' => true, 'type' => 'dessert', 'budget' => 5], ['recommendation' => true, 'type' => 'starter']]);
+        $this->takeOrder();
+
+        $this->assertFalse($this->service->giveUp($this->order, $this->restaurant));
+    }
+
     public function test_taking_a_part_off_costs_a_point_of_satisfaction(): void
     {
         $soup = $this->createRecipe('Soup', 5);

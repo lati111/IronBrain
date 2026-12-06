@@ -912,6 +912,11 @@
     font-size: 0.875rem;
 }
 
+.meal-menu-separator {
+    margin: 0.25rem 0;
+    border-color: rgb(229 231 235);
+}
+
 .meal-menu-option:hover,
 .meal-menu-option:focus {
     background-color: rgb(254 242 242);
@@ -1039,6 +1044,16 @@
     padding: 0.25rem 0.5rem;
     border-bottom: 1px solid rgb(243 244 246);
     font-size: 0.875rem;
+}
+
+.order-item-pending {
+    flex-wrap: wrap;
+}
+
+/* Why nothing can be ordered for a part of an auto-order, shown below its row */
+.order-item-reason {
+    width: 100%;
+    color: rgb(220 38 38);
 }
 
 .order-recipe {

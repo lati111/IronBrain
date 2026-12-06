@@ -252,6 +252,7 @@ class GuestlistApi extends AbstractApi
             $guest->preset_uuid = $preset->uuid;
         }
         $guest->save();
+        $this->admitDuringService($restaurant);
 
         return $this->respond(Response::HTTP_CREATED, 'Guest added', ['uuid' => $guest->uuid] + $this->getState($restaurant, $request));
     }
@@ -418,6 +419,7 @@ class GuestlistApi extends AbstractApi
         }
 
         $this->fillService->fill($restaurant, $this->getDate($restaurant, $request), $entries);
+        $this->admitDuringService($restaurant);
 
         return $this->respond(Response::HTTP_CREATED, 'Day filled', $this->getState($restaurant, $request));
     }
@@ -522,6 +524,17 @@ class GuestlistApi extends AbstractApi
         $preset->delete();
 
         return $this->respond(Response::HTTP_OK, 'Preset deleted', $this->getState($restaurant, $request));
+    }
+
+    /**
+     * Schedules the guests that were added to the current day while its service is running, so they show up that day
+     * @param Restaurant $restaurant The restaurant
+     */
+    private function admitDuringService(Restaurant $restaurant): void
+    {
+        if (!$restaurant->isInService()) return;
+
+        $this->guestlistService->admitArrivals($restaurant);
     }
 
     /**

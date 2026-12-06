@@ -276,6 +276,8 @@ export interface PendingOption {
     forbidden_ingredients: string[];
     /** The recipes that can be picked for it */
     choices: {uuid: string, name: string, price: number}[];
+    /** Why nothing can be picked for it, when there are no choices */
+    reason: string | null;
 }
 
 /** How a round of an order is coming along */

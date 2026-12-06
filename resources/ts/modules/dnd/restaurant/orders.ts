@@ -307,7 +307,20 @@ function renderPendingOptions(): void {
  */
 function createPendingRow(option: PendingOption): HTMLElement {
     const row = document.createElement('li');
-    row.className = 'order-item';
+    row.className = 'order-item order-item-pending';
+
+    const refuse = document.createElement('button');
+    refuse.type = 'button';
+    refuse.className = 'cancel_interactive px-2 text-sm';
+    refuse.textContent = "Can't accept";
+    refuse.title = 'Takes it off the order, which costs a point of satisfaction';
+    refuse.addEventListener('click', () => settlePendingOption(option, null));
+
+    // With nothing to pick, only the reason is shown and the part can be taken off
+    if (option.reason !== null) {
+        row.append(createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate'), refuse, createSpan(option.reason, 'order-item-reason'));
+        return row;
+    }
 
     // A recipe set by name has nothing to choose from unless variants or substitutes are accepted
     const fixed = !option.recommendation && option.choices.length <= 1;
@@ -316,8 +329,8 @@ function createPendingRow(option: PendingOption): HTMLElement {
     const accept = document.createElement('button');
     if (fixed) {
         const recipe = option.choices[0];
-        choice = createSpan(recipe !== undefined ? formatMoney(recipe.price) : 'Unavailable', 'text-sm');
-        pick = () => recipe?.uuid ?? '';
+        choice = createSpan(formatMoney(recipe.price), 'text-sm');
+        pick = () => recipe.uuid;
     } else {
         const select = document.createElement('select');
         select.className = 'underlined text-sm w-40';
@@ -337,13 +350,6 @@ function createPendingRow(option: PendingOption): HTMLElement {
     accept.textContent = 'Order';
     accept.disabled = pick() === '';
     accept.addEventListener('click', () => settlePendingOption(option, pick()));
-
-    const refuse = document.createElement('button');
-    refuse.type = 'button';
-    refuse.className = 'cancel_interactive px-2 text-sm';
-    refuse.textContent = "Can't accept";
-    refuse.title = 'Takes it off the order, which costs a point of satisfaction';
-    refuse.addEventListener('click', () => settlePendingOption(option, null));
 
     row.append(createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate'), choice, accept, refuse);
     return row;

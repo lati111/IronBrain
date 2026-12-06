@@ -5,7 +5,7 @@ import {confirmGrouping, Guest, initGrouping, openGroupingModal, SeatedGuest} fr
 import {initKitchen} from "./kitchen";
 import {confirmLeaving, openLeavingModal, stayLeaving} from "./leaving";
 import {cloneTemplate, createTextElement, pluralize} from "./kitchen/elements";
-import {toggleMenu} from "./kitchen/menu";
+import {addMenuSeparator, toggleMenu} from "./kitchen/menu";
 import {initEvents, renderEventLog, renderNotifications} from "./kitchen/events";
 import {describeOrder, openBill, openOrderDetails} from "./kitchen/order-details";
 import {getCustomerTone} from "./kitchen/order-status";
@@ -256,8 +256,15 @@ function renderGuestlist(): void {
         strike.title = 'Remove from the guestlist, so they do not arrive';
         strike.addEventListener('click', () => strikeGuestGroup(group.uuid));
 
+        const arrival = document.createElement('input');
+        arrival.type = 'time';
+        arrival.className = 'interactive px-1 text-xs';
+        arrival.value = group.arrives_at ?? '';
+        arrival.title = 'The time they arrive at';
+        arrival.addEventListener('change', () => setGuestGroupArrival(group.uuid, arrival.value));
+
         const addButton = getAddButton(row);
-        addButton.after(strike);
+        addButton.after(arrival, strike);
         addButton.title = 'Send to the entrance now';
         addButton.addEventListener('click', () => addGuestGroup(group.uuid));
     });
@@ -428,13 +435,14 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
     const groups = [...new Set(floor.customers.filter((customer) => customer.table_uuid === table.uuid).map((customer) => customer.group ?? 1))]
         .sort((a, b) => a - b);
 
-    toggleMenu(anchor, waiter !== null ? `${status} · ${waiter.name}` : `${status} · no waiter`, (option) => {
+    toggleMenu(anchor, waiter !== null ? `${status} · ${waiter.name}` : `${status} · no waiter`, (option, options) => {
         // Orders are taken by the table's waiter, one at a time, and noted down once they have taken it: by the player
         // of the waiter, or by whoever runs the service. Players send their waiter to take one, and move their own
         // employees around
         // Each group at the table orders for itself, so its options say which group they are for
         // Players who don't wait the table only look at its orders
         for (const group of mayWait(table.uuid) ? groups : []) {
+            addMenuSeparator(options);
             const forGroup = orders.filter((order) => order.group === group);
             const suffix = groups.length > 1 ? ` (group ${group})` : '';
             const taken = forGroup.find((order) => order.status === 'taken');
@@ -459,14 +467,17 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
                 option(`Order again${suffix}`, () => postService(`/order/${latest.uuid}/reorder`));
             }
         }
-        if (waiter !== null && canControl(waiter)) {
-            option(`Remove ${waiter.name}`, () => assignWaiter(table, null));
-        }
 
-        for (const order of orders) {
+        addMenuSeparator(options);
+        for (const order of [...orders].sort((a, b) => a.group - b.group)) {
             const suffix = groups.length > 1 ? ` (group ${order.group})` : '';
             option(`Order of ${order.ordered_at}${suffix} — ${describeOrder(order)}`,
                 () => openOrderDetails(order, orderTable, getSeatedCustomers(table, order.group)));
+        }
+
+        addMenuSeparator(options);
+        if (waiter !== null && canControl(waiter)) {
+            option(`Remove ${waiter.name}`, () => assignWaiter(table, null));
         }
     });
 }
@@ -680,6 +691,21 @@ async function addGuestGroup(uuid: string): Promise<void> {
 
         response.announce();
         setFloor(response.data.floor);
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Sets the exact time a group from the guestlist arrives at */
+async function setGuestGroupArrival(uuid: string, time: string): Promise<void> {
+    if (time === '') return;
+
+    const formData = new FormData();
+    formData.append('arrives_at', time);
+
+    try {
+        const response = await postOnce(`${apiUrl}/guestgroup/${uuid}/arrival`, formData);
+        if (response?.ok) setFloor(response.data.floor);
     } catch {
         // The error has already been shown to the user
     }

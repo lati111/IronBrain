@@ -236,6 +236,16 @@ class GuestlistService
     }
 
     /**
+     * Has the groups of the restaurant's current day wait to arrive again, so a service run again on the same day gets
+     * its guests. Their arrival times are kept
+     * @param Restaurant $restaurant The restaurant
+     */
+    public function resetArrivals(Restaurant $restaurant): void
+    {
+        GuestGroup::where('restaurant_uuid', $restaurant->uuid)->whereDate('date', $restaurant->getNow()->format('Y-m-d'))->update(['added_at' => null]);
+    }
+
+    /**
      * Sends the groups that are due to the entrance. Guests that are not in a group are put in one first, and the
      * groups that have no arrival time yet are given one
      * @param Restaurant $restaurant The restaurant
@@ -288,7 +298,7 @@ class GuestlistService
     /**
      * Gives the groups of a day that have no arrival time one. The opening phase arrives at opening time, all at once.
      * The groups of every other phase arrive spread out over it, at random moments that are staggered rather than
-     * piled up. Nobody arrives later than the last arrival margin before closing
+     * piled up. Nobody arrives later than the last arrival margin before closing, or before the restaurant's current time
      * @param Restaurant $restaurant The restaurant
      * @param string $date The day, as Y-m-d
      */
@@ -297,6 +307,8 @@ class GuestlistService
         $unscheduled = GuestGroup::where('restaurant_uuid', $restaurant->uuid)->whereDate('date', $date)->whereNull('arrives_at')->get();
         foreach ($unscheduled->groupBy('phase') as $phase => $groups) {
             [$start, $end] = $this->getPhaseWindow($restaurant, $date, $phase);
+            $start = $start->max($restaurant->getNow());
+            $end = $end->max($start);
             $minutes = max(0, intdiv($end->getTimestamp() - $start->getTimestamp(), 60));
 
             $slot = 0;

@@ -261,6 +261,8 @@ Route::prefix('/dnd/restaurant')
 
             Route::post('/guestgroup/{group_uuid}/add', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'addGuestGroup'])
                 ->name('api.dnd.restaurant.floor.guestgroup.add');
+            Route::post('/guestgroup/{group_uuid}/arrival', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'setGuestGroupArrival'])
+                ->name('api.dnd.restaurant.floor.guestgroup.arrival');
             Route::post('/guestgroup/{group_uuid}/strike', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'strikeGuestGroup'])
                 ->name('api.dnd.restaurant.floor.guestgroup.strike');
             Route::post('/guestgroup/{group_uuid}/seat', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'seatParty'])

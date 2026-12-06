@@ -6,6 +6,16 @@ let menuAnchor: HTMLElement | null = null;
 /** Adds an option to the open menu, which closes the menu before performing its action */
 export type AddMenuOption = (label: string, action: () => void) => void;
 
+/** Draws a line between the options above and below it, which is left out when nothing is above it or it is already there */
+export function addMenuSeparator(options: HTMLElement): void {
+    const last = options.lastElementChild;
+    if (last === null || last.classList.contains('meal-menu-separator')) return;
+
+    const line = document.createElement('hr');
+    line.className = 'meal-menu-separator';
+    options.appendChild(line);
+}
+
 export function isMenuOpen(): boolean {
     return menuAnchor !== null;
 }
@@ -39,6 +49,8 @@ export function toggleMenu(anchor: HTMLElement, status: string, build: (option: 
         });
         options.appendChild(button);
     }, options);
+    // A separator with no option after it is left out
+    if (options.lastElementChild?.classList.contains('meal-menu-separator')) options.lastElementChild.remove();
 
     menuAnchor = anchor;
     menu.classList.remove('hidden');

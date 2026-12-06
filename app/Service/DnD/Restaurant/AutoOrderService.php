@@ -139,8 +139,8 @@ class AutoOrderService
      * Describes what is left to decide in the auto-orders of the customers in the group of an order
      * @param Order $order The order
      * @param Restaurant $restaurant The restaurant
-     * @return array[] The parts, each with the customer, its place in their auto-order, what they ask for and the
-     *                 recipes that can be picked for it
+     * @return array[] The parts, each with the customer, its place in their auto-order, what they ask for, the
+     *                 recipes that can be picked for it and, when there are none, the reason why
      */
     public function describePending(Order $order, Restaurant $restaurant): array
     {
@@ -155,6 +155,7 @@ class AutoOrderService
         $pending = [];
         foreach ($customers as $customer) {
             foreach ($customer->auto_order as $index => $option) {
+                $choices = $this->getChoices($customer, $option, $recipes, $sales);
                 $pending[] = [
                     'customer_uuid' => $customer->uuid,
                     'customer_name' => $customer->getShownName(),
@@ -168,14 +169,61 @@ class AutoOrderService
                     'forbidden_tags' => $option['forbidden_tags'] ?? [],
                     'ingredients' => $option['ingredients'] ?? [],
                     'forbidden_ingredients' => $option['forbidden_ingredients'] ?? [],
-                    'choices' => $this->getChoices($customer, $option, $recipes, $sales)
-                        ->map(fn (Recipe $recipe) => ['uuid' => $recipe->uuid, 'name' => $recipe->name, 'price' => $sales[$recipe->uuid] ?? $recipe->price])
+                    'choices' => $choices->map(fn (Recipe $recipe) => ['uuid' => $recipe->uuid, 'name' => $recipe->name, 'price' => $sales[$recipe->uuid] ?? $recipe->price])
                         ->values()->all(),
+                    'reason' => $choices->isEmpty() ? $this->getImpossibleReason($customer, $option, $recipes) : null,
                 ];
             }
         }
 
         return $pending;
+    }
+
+    /**
+     * Has a group that can't be given anything to order give up on it: what they asked for is taken off, which costs a
+     * point of satisfaction each, so the group asks for the bill and leaves unsatisfied. Only done when everyone in the
+     * group has an auto-order and none of its parts can be ordered
+     * @param Order $order The order that is being taken
+     * @param Restaurant $restaurant The restaurant
+     * @return bool Whether the group gave up
+     */
+    public function giveUp(Order $order, Restaurant $restaurant): bool
+    {
+        $customers = $order->getMembers()->get();
+        $pending = $this->describePending($order, $restaurant);
+        if ($pending === [] || $order->Items()->where('round', $order->round)->exists() || $customers->whereNull('auto_order')->isNotEmpty() || collect($pending)->contains(fn (array $part) => $part['reason'] === null)) {
+            return false;
+        }
+
+        $order->removals += count($pending);
+        foreach ($customers as $customer) {
+            $customer->auto_order = null;
+            $customer->save();
+        }
+
+        return true;
+    }
+
+    /**
+     * Explains why nothing can be picked for a part of an auto-order
+     * @param Customer $customer The customer
+     * @param array $option The part of their auto-order
+     * @param Collection<int, Recipe> $recipes The recipes of the restaurant
+     * @return string The reason
+     */
+    private function getImpossibleReason(Customer $customer, array $option, Collection $recipes): string
+    {
+        if (empty($option['recommendation'])) {
+            return $recipes->firstWhere('uuid', $option['recipe_uuid']) === null ? 'That recipe is no longer on the menu' : 'They refuse to eat that';
+        }
+
+        if ($recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $option))->isEmpty()) {
+            return 'Nothing on the menu fits what they ask for';
+        }
+
+        $budget = $option['budget'] ?? $customer->budget;
+
+        return $budget === null ? 'Nothing on the menu is within their means' : 'Nothing on the menu fits within their budget of ' . $budget;
     }
 
     /**

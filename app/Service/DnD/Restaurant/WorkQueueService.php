@@ -3,6 +3,7 @@
 namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\EquipmentStage;
+use App\Enum\DnD\Restaurant\VisitStage;
 use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Boost;
@@ -417,14 +418,42 @@ class WorkQueueService
         $order->order_wait = round($order->order_wait + max(0, ($at->getTimestamp() - $order->ordered_at->getTimestamp()) / 60 - $taking), 2);
         // Customers with an order set in advance place it themselves, after which the order stays taken so the waiter can
         // look it over, settle what was left to them and note down what the others at the table ordered
-        $auto = $this->autoOrderService->placeOrders($order, $order->getRestaurant(), $at);
-        $order->status = $order->Items()->where('round', $order->round)->exists() && $auto === null ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
+        $restaurant = $order->getRestaurant();
+        $auto = $this->autoOrderService->placeOrders($order, $restaurant, $at);
+        $ordered = $order->Items()->where('round', $order->round)->exists();
+        $gaveUp = $auto === false && $this->autoOrderService->giveUp($order, $restaurant);
+        $order->status = $ordered && $auto === null ? Order::STATUS_OPEN : Order::STATUS_TAKEN;
         // The table has ordered once the waiter has taken it, which is what its waiting is counted from
         $order->ordered_at = $at;
         $order->recalculate($at);
         $order->save();
 
-        $this->eventService->log($order->getRestaurant(), 'Order taken at ' . $order->Table?->name, Event::SUBJECT_ORDER, $order->uuid, $at);
+        $this->eventService->log($restaurant, 'Order taken at ' . $order->Table?->name, Event::SUBJECT_ORDER, $order->uuid, $at);
+        if ($gaveUp) {
+            $this->askForBillUnsatisfied($order, $at);
+        }
+    }
+
+    /**
+     * Has a group that couldn't be given anything to order ask for the bill, which the waiter then takes. Those on a
+     * visit wait for it to be settled before they leave
+     * @param Order $order The order
+     * @param Carbon $at When they gave up, in the restaurant's time
+     */
+    private function askForBillUnsatisfied(Order $order, Carbon $at): void
+    {
+        $order->bill_requested_at = $at;
+        $order->save();
+        $order->getMembers()->whereNotNull('visit')->get()->each(function (Customer $customer) {
+            $customer->visit = array_merge($customer->visit, ['stage' => VisitStage::BILL, 'at' => null]);
+            $customer->save();
+        });
+
+        $restaurant = $order->getRestaurant();
+        $this->eventService->log($restaurant, 'Nothing to order for ' . $order->Table?->name . ', they ask for the bill', Event::SUBJECT_ORDER, $order->uuid, $at);
+        if ($order->Table?->employee_uuid !== null) {
+            $this->createJob($restaurant, WorkStation::WAITING, $order->getMembers()->count() * OrderService::BILL_MINUTES_PER_CUSTOMER, table: $order->Table, order: $order, billing: true);
+        }
     }
 
     /**
