@@ -142,6 +142,7 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->assertEquals('done', $response->json('data.meals.0.status'));
         // Once done, it is fresh and expires after the recipe's 2 days
         $this->assertEquals(1, $response->json('data.meals.0.freshness'));
+        $this->assertEquals([30, 360, null], [$response->json('data.meals.0.fresh_minutes_left'), $response->json('data.meals.0.old_in_minutes'), $response->json('data.meals.0.heat_minutes_left')]);
         $this->assertEquals(2880, $response->json('data.meals.0.expires_in_minutes'));
     }
 
@@ -236,10 +237,13 @@ class MealLifecycleTest extends AbstractFeatureTester
         $this->advance(30);
         $stale = $this->getService()->json('data.meals.0');
         $this->assertEquals([0, false], [$stale['freshness'], $stale['old']]);
+        $this->assertEquals([null, 330], [$stale['fresh_minutes_left'], $stale['old_in_minutes']]);
 
         // Servable for the recipe's 6 hours
         $this->advance(330);
-        $this->assertTrue($this->getService()->json('data.meals.0.old'));
+        $old = $this->getService()->json('data.meals.0');
+        $this->assertTrue($old['old']);
+        $this->assertNull($old['old_in_minutes']);
     }
 
     public function test_meals_expire_once_their_timer_passes(): void

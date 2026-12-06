@@ -10,7 +10,7 @@ return new class extends Migration
     /**
      * Run the migrations. Equipment no longer has a speed multiplier, which only cookers have. Its size, cleaning time
      * and quality stats can be left empty, so a variant takes them from the equipment it is a variant of, and cooker
-     * modifiers get a conversion rate, which the meals cooked with one keep
+     * modifiers get a conversion rate, which the meals cooked with one keep. Meals also keep where their quality came from
      */
     public function up(): void
     {
@@ -27,6 +27,8 @@ return new class extends Migration
         Schema::table('dnd__restaurant_meal', function (Blueprint $table) {
             // The percentage of the quality kept by the cooker modifier it was cooked with, which is 100 without one
             $table->decimal('conversion_rate', 5, 2)->default(100)->after('cooker_slot');
+            // Who and what the quality came from, as the prepper, the equipment of each stage and the minutes each cook cooked
+            $table->json('quality_sources')->nullable();
         });
     }
 
@@ -37,7 +39,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('dnd__restaurant_meal', function (Blueprint $table) {
-            $table->dropColumn('conversion_rate');
+            $table->dropColumn(['conversion_rate', 'quality_sources']);
         });
 
         $defaults = ['size' => 1, 'cleaning_time' => 0, 'quality_bonus' => 0, 'quality_multiplier' => 0];

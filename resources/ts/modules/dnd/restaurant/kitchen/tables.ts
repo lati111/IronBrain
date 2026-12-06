@@ -1,6 +1,6 @@
-import {setField, setupDropTarget} from "../shared";
+import {formatMoney, setField, setupDropTarget} from "../shared";
 import {OrderTable} from "../orders";
-import {describeServiceStages, formatShare} from "./breakdown";
+import {formatShare} from "./breakdown";
 import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedPlate, PLATE_MIME} from "./drag";
 import {createSpan, formatMinutes} from "./elements";
 import {onRightClick} from "./menu";
@@ -9,6 +9,7 @@ import {getOrderStatus, getRoundOrders} from "./order-status";
 import {openPrioritizeMenu} from "./prioritize";
 import {createDraggableEmployeeIcon} from "./staff";
 import {canControl, getServiceState, isPlayer, mayWait, postParameters} from "./state";
+import {setTooltip, TooltipContent} from "./tooltip";
 import {Employee, Order} from "./types";
 
 /** What a table on the floor shows of the service: its waiter, the waiter's jobs, and how its orders are coming along */
@@ -114,7 +115,7 @@ function createOrderRow(order: Order): HTMLElement {
 
     const row = document.createElement('div');
     row.className = `service-table-order order-${status.tone}`;
-    row.title = describeOrderService(order);
+    setTooltip(row, describeGroupDetails(order));
 
     row.append(createSpan(`[${order.group}]`, 'service-table-order-group'));
     row.append(createSpan(status.label, 'service-table-order-status'));
@@ -130,8 +131,24 @@ function createOrderRow(order: Order): HTMLElement {
     return row;
 }
 
-/** Describes how far along an order is, with its service quality so far and what each step added to it */
-function describeOrderService(order: Order): string {
-    const stages = describeServiceStages(order.service_stages).map((line) => `  ${line}`);
-    return [describeOrder(order), `Service ${formatShare(order.service_quality)}`, ...stages].join('\n');
+/** Describes a group's round for its tooltip: how far along it is, what it waits on, what it spent so far and what the service adds to its satisfaction */
+function describeGroupDetails(order: Order): TooltipContent {
+    const rows: [string, string][] = [['Status', describeOrder(order)]];
+
+    const waiting = new Map<string, number>();
+    for (const item of order.items.filter((candidate) => !candidate.served)) {
+        waiting.set(item.name, (waiting.get(item.name) ?? 0) + 1);
+    }
+    if (waiting.size > 0) {
+        rows.push(['Waiting on', [...waiting].map(([name, amount]) => amount > 1 ? `${name} ×${amount}` : name).join(', ')]);
+    }
+
+    // The round only has its own items, while the group spent on every round
+    const spent = (getServiceState()?.orders.find((candidate) => candidate.uuid === order.uuid) ?? order).items
+        .filter((item) => item.served)
+        .reduce((total, item) => total + item.price, 0);
+    rows.push(['Spent so far', formatMoney(spent)]);
+    rows.push(['Satisfaction', `${formatShare(order.service_satisfaction)} from the service`]);
+
+    return {title: `Group ${order.group}`, rows, lines: []};
 }

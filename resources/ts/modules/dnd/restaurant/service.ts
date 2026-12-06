@@ -14,6 +14,7 @@ import {
     canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
 } from "./kitchen/state";
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
+import {setTooltip, TooltipContent} from "./kitchen/tooltip";
 import {LogEvent, Order} from "./kitchen/types";
 import {openOrderModal, SeatedCustomer} from "./orders";
 import {describePhase} from "./phases";
@@ -55,6 +56,8 @@ interface Customer {
     party_uuid: string | null;
     /** What they plan for their visit, only sent to whoever runs the restaurant. Null when they aren't on one */
     visit?: Visit | null;
+    /** Whether they leave within half an hour, which is all players get to know of their visit */
+    leaving_soon?: boolean;
 }
 
 /** What a customer plans to do during their visit, with times as H:i */
@@ -581,7 +584,7 @@ function createCustomerChip(customer: Customer): HTMLElement {
     chip.dataset.customer = customer.uuid;
 
     setField(chip, 'name', customer.name);
-    chip.title = customer.description ?? customer.name;
+    setTooltip(chip, describeCustomerDetails(customer));
     // A seated customer is ringed in the colour of the order they are a part of
     const tone = customer.table_uuid !== null ? getCustomerTone(customer.uuid, customer.table_uuid, customer.group) : null;
     if (tone !== null) chip.classList.add(`order-${tone}`);
@@ -590,10 +593,6 @@ function createCustomerChip(customer: Customer): HTMLElement {
     const badge = chip.querySelector('[data-group]') as HTMLElement;
     badge.textContent = String(customer.group ?? '');
     badge.classList.toggle('hidden', customer.group === null);
-
-    const plan = describeVisit(customer);
-    if (plan !== null) chip.title = `${chip.title}
-${plan}`;
 
     // Whoever runs the restaurant sees which customers the players don't know the name of yet
     if (!customer.revealed && !isPlayer()) {
@@ -889,6 +888,21 @@ function getPresentGuests(table: Table): SeatedGuest[] {
 
 function getCustomer(uuid: string): Customer | null {
     return floor.customers.find((customer) => customer.uuid === uuid) ?? null;
+}
+
+/** Describes a customer for their tooltip: who they are, and their visit, which players only get to know of when ending soon */
+function describeCustomerDetails(customer: Customer): TooltipContent {
+    const plan = isPlayer() ? (customer.leaving_soon ? 'Leaving soon' : null) : describeVisit(customer);
+
+    // Customers from the guestlist are temporary, so the rest were added by hand
+    const rows: [string, string][] = !isPlayer() && !customer.temporary ? [['Type', 'Manual customer']] : [];
+    if (plan !== null) rows.push(['Visit', plan]);
+
+    return {
+        title: customer.name,
+        rows,
+        lines: customer.description ? [{text: customer.description, detail: null}] : [],
+    };
 }
 
 /** Describes how long a customer plans to stay, and whether they stay on to order again and when */

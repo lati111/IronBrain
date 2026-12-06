@@ -35,6 +35,7 @@ class FloorService
         // Players only know customers by their hidden name until it is revealed, and don't know how they tip
         $user = Auth::user();
         $player = $user !== null && $restaurant->isPlayer($user);
+        $now = $restaurant->getNow();
         // Temporary customers are only known while they are at the restaurant
         $customers = Customer::where('restaurant_uuid', $restaurant->uuid)
             ->where(fn ($query) => $query->whereNull('guest_uuid')->orWhereNotNull('table_uuid')->orWhereNotNull('entered_at'))->get()
@@ -75,7 +76,9 @@ class FloorService
                 'seating' => isset($seating[$customer->uuid])
                     ? ['table_uuid' => $seating[$customer->uuid]->table_uuid, 'seat' => $seating[$customer->uuid]->seat, 'group' => $seating[$customer->uuid]->group]
                     : null,
-            ] + ($player ? [] : [
+            ] + ($player ? [
+                'leaving_soon' => $this->guestlistService->isLeavingSoon($customer, $now),
+            ] : [
                 // What players see until the name is revealed, and how the customer tips
                 'hidden_name' => $customer->hidden_name,
                 'tip_expectation' => $customer->tip_expectation,

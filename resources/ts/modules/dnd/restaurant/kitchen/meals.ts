@@ -1,12 +1,13 @@
 import {openModal, closeModal} from "../../../../components/modal";
 import {BoostTarget, setField, setupDropTarget} from "../shared";
 import {getDraggedMeal, MEAL_MIME, setupBoostTarget, setupMealDrag} from "./drag";
-import {describeQualityStages} from "./breakdown";
+import {describeMealStages} from "./breakdown";
 import {addAction, cloneTemplate, createProgressBar, describeJobTimer, formatMinutes} from "./elements";
 import {onRightClick, toggleMenu} from "./menu";
 import {openPrioritizeMenu} from "./prioritize";
 import {openQualityModal} from "./quality";
 import {getServiceState, isPlayer, mayWaitAny, mayWorkAt, post} from "./state";
+import {setTooltip, TooltipContent} from "./tooltip";
 import {Meal, MissingMeal} from "./types";
 
 /** The cards of the meals in the kitchen, and what can be done with a meal from its card and its menu */
@@ -33,7 +34,7 @@ export function createMealCard(meal: Meal): HTMLElement {
 
     setField(card, 'name', meal.name);
     setField(card, 'quality', meal.substandard ? 'Substandard' : meal.quality !== null ? `Q${meal.quality}` : '');
-    card.title = describeMealQuality(meal);
+    setTooltip(card, describeMealDetails(meal));
     setField(card, 'timer', describeTimer(meal));
     setField(card, 'needs', meal.missing_meals.map((missing) => `${missing.name} ×${missing.portions}`).join(', '));
     card.classList.toggle('spoiled', meal.spoiled);
@@ -108,22 +109,70 @@ function describeTimer(meal: Meal): string {
     return timer === '' ? `×${meal.speed}` : `${timer} ×${meal.speed}`;
 }
 
+/** The name of each status as shown in a meal's tooltip */
+const STATUS_LABELS: Record<Meal['status'], string> = {
+    planned: 'Waiting to be prepped',
+    prepped: 'Prepped, waiting for a cooker',
+    cooking: 'Cooking',
+    done:    'Done cooking',
+    serving: 'Being served',
+};
+
 /**
- * Describes what each stage added to a meal's quality so far, shown when hovering over its card. Before the cook
- * rolled for it, the difficulty is what its prep, cooking and roll have to reach
+ * Describes a meal for its tooltip: where it is in the kitchen, its quality and what each stage added to it, and how it
+ * ages
  */
-function describeMealQuality(meal: Meal): string {
+function describeMealDetails(meal: Meal): TooltipContent {
     const {difficulty, ...stages} = meal.quality_stages;
-    const lines = describeQualityStages(meal.quality !== null ? meal.quality_stages : stages);
-    if (meal.quality === null) {
-        lines.push(`Has to reach a difficulty of ${meal.difficulty}`);
-    } else if (meal.substandard) {
-        lines.push(`Short of its difficulty of ${meal.difficulty}, so it can't be served`);
-    } else {
-        lines.unshift(`Quality ${meal.quality}`);
+    const rows: [string, string][] = [['Status', STATUS_LABELS[meal.status]]];
+
+    if (meal.status === 'planned') {
+        rows.push(['Prep time', formatMinutes(meal.prep_time)]);
+    }
+    if (meal.status === 'cooking' && meal.cooking_minutes_left !== null) {
+        rows.push([meal.reheating ? 'Reheating' : 'Cooking', `${formatMinutes(meal.cooking_minutes_left)} left`]);
+    }
+    if (meal.speed !== null && meal.speed !== 1) {
+        rows.push(['Speed', `×${meal.speed}`]);
+    }
+    if (meal.quality !== null) {
+        rows.push(['Quality', meal.substandard ? `Q${meal.quality}, substandard so it can't be served` : `Q${meal.quality}`]);
+    }
+    if (meal.finished) {
+        rows.push(['Portions', String(meal.portions_left)]);
+        rows.push(...describeAgeRows(meal));
     }
 
-    return lines.join('\n');
+    return {title: meal.name, rows, lines: describeMealStages(meal.quality !== null ? meal.quality_stages : stages, meal.quality_sources)};
+}
+
+/**
+ * Describes how a finished meal or plate ages: how long it stays fresh, how long until it is old, how long it stays hot
+ * or cold, and when it expires
+ */
+export function describeAgeRows(food: Pick<Meal, 'freshness' | 'fresh_minutes_left' | 'old' | 'old_in_minutes' | 'temperature' | 'heat' | 'heat_minutes_left' | 'lukewarm' | 'spoiled' | 'expires_in_minutes'>): [string, string][] {
+    const rows: [string, string][] = [];
+
+    if (food.spoiled) {
+        rows.push(['Expired', "Can't be served any more"]);
+        return rows;
+    }
+
+    rows.push(['Freshness', food.fresh_minutes_left !== null ? `${Math.round(food.freshness * 100)}%, fresh for ${formatMinutes(food.fresh_minutes_left)} more` : 'Not fresh any more']);
+    if (food.temperature !== null) {
+        const label = food.temperature === 'hot' ? 'Hot' : 'Cold';
+        rows.push([label, food.lukewarm ? 'Lukewarm, which costs satisfaction' : `${Math.round((food.heat ?? 0) * 100)}%, ${food.temperature} for ${formatMinutes(food.heat_minutes_left ?? 0)} more`]);
+    }
+    if (food.old) {
+        rows.push(['Good for', 'Not any more, it is old and costs satisfaction']);
+    } else if (food.old_in_minutes !== null) {
+        rows.push(['Good for', `${formatMinutes(food.old_in_minutes)} more`]);
+    }
+    if (food.expires_in_minutes !== null) {
+        rows.push(['Expires in', formatMinutes(food.expires_in_minutes)]);
+    }
+
+    return rows;
 }
 
 function describeBaseTimer(meal: Meal): string {

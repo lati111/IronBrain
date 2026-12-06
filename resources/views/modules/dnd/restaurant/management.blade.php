@@ -366,7 +366,7 @@
     {{--| Create / edit recipe modal |--}}
     <x-modal id="recipe-modal">
         <h3 id="recipe-modal-title" class="title py-1">New Recipe</h3>
-        @php($recipeComponentTabs = ['ingredient' => 'Ingredients', 'meal' => 'Meals', 'equipment' => 'Equipment', 'byproduct' => 'Byproducts'])
+        @php($recipeComponentTabs = ['ingredient' => 'Ingredients', 'equipment' => 'Equipment', 'byproduct' => 'Byproducts'])
         <form id="recipe-form" class="flex flex-col gap-3 w-full" onsubmit="event.preventDefault(); saveRecipe()">
             <x-form.input-wrapper label_text="Name">
                 <input type="text" name="name" class="underlined" maxlength="64" placeholder="Name..." required/>
@@ -382,9 +382,10 @@
             {{--| Tabs |--}}
             <div class="flex border-b">
                 <button type="button" class="inventory-tab recipe-tab active flex-1 py-2" data-recipe-tab="details" onclick="switchRecipeTab('details')">Details</button>
+                <button type="button" class="inventory-tab recipe-tab flex-1 py-2" data-recipe-tab="times" onclick="switchRecipeTab('times')">Times</button>
                 @foreach($recipeComponentTabs as $componentType => $componentLabel)
                     <button type="button" class="inventory-tab recipe-tab flex-1 py-2" data-recipe-tab="{{$componentType}}" onclick="switchRecipeTab('{{$componentType}}')">
-                        {{$componentLabel}} <span data-recipe-count="{{$componentType}}" class="text-xs"></span>
+                        {{$componentLabel}} @if($componentType !== 'ingredient')<span data-recipe-count="{{$componentType}}" class="text-xs"></span>@endif
                     </button>
                 @endforeach
             </div>
@@ -419,6 +420,18 @@
                 <x-form.input-wrapper label_text="Description (optional)">
                     <textarea name="description" class="underlined" rows="2"></textarea>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Cooker type">
+                    <select name="cooker_type" class="underlined" title="The type of cooker it is cooked in. A cooker modifier lets another type cook it" dusk="recipe-cooker-type">
+                        <option value="">None</option>
+                        @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
+                            <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>
+                        @endforeach
+                    </select>
+                </x-form.input-wrapper>
+            </div>
+
+            {{--| Times |--}}
+            <div class="recipe-panel flex flex-col gap-3 hidden" data-recipe-panel="times">
                 <div class="flex gap-3">
                     <x-form.input-wrapper label_text="Prep time (min)" cls="flex-1">
                         <input type="number" name="prep_time" class="underlined" min="0" value="0" required/>
@@ -452,14 +465,6 @@
                     <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="hot" onchange="changeRecipeTemperature()" dusk="recipe-temperature-hot"/> Hot</label>
                     <label class="flex gap-1 items-center"><input type="radio" name="temperature" value="cold" onchange="changeRecipeTemperature()" dusk="recipe-temperature-cold"/> Cold</label>
                 </div>
-                <x-form.input-wrapper label_text="Cooker type">
-                    <select name="cooker_type" class="underlined" title="The type of cooker it is cooked in. A cooker modifier lets another type cook it" dusk="recipe-cooker-type">
-                        <option value="">None</option>
-                        @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
-                            <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>
-                        @endforeach
-                    </select>
-                </x-form.input-wrapper>
                 <div class="flex gap-3">
                     <x-form.input-wrapper label_text="Hot / cold for (min)" cls="flex-1">
                         <input type="number" name="temperature_for" class="underlined" min="0" value="0" title="How long the dish stays hot or cold once it leaves a cooker" required/>
@@ -473,14 +478,21 @@
                 </div>
             </div>
 
-            {{--| Ingredients, other meals and equipment the recipe requires, and the ingredients it produces as byproducts |--}}
+            {{--| Ingredients and the other meals the recipe requires, equipment, and the ingredients it produces as byproducts |--}}
             @foreach($recipeComponentTabs as $componentType => $componentLabel)
-                <div class="recipe-panel recipe-components hidden" data-recipe-panel="{{$componentType}}">
-                    <ul id="recipe-{{$componentType}}-list" class="recipe-component-list"></ul>
-                    <div class="flex gap-2 items-center">
-                        <select id="recipe-{{$componentType}}-select" class="underlined flex-1"></select>
-                        <button type="button" class="interactive px-2 text-sm" onclick="addRecipeComponent('{{$componentType}}')">+ Add</button>
-                    </div>
+                <div class="recipe-panel flex flex-col gap-3 hidden" data-recipe-panel="{{$componentType}}">
+                    @foreach($componentType === 'ingredient' ? ['ingredient' => 'Ingredients', 'meal' => 'Meals'] : [$componentType => $componentLabel] as $listKind => $listLabel)
+                        <div class="recipe-components">
+                            @if($componentType === 'ingredient')
+                                <span class="text-sm">{{$listLabel}} <span data-recipe-count="{{$listKind}}" class="text-xs"></span></span>
+                            @endif
+                            <ul id="recipe-{{$listKind}}-list" class="recipe-component-list"></ul>
+                            <div class="flex gap-2 items-center">
+                                <select id="recipe-{{$listKind}}-select" class="underlined flex-1"></select>
+                                <button type="button" class="interactive px-2 text-sm" onclick="addRecipeComponent('{{$listKind}}')">+ Add</button>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
             @endforeach
             <button type="submit" class="hidden"></button>

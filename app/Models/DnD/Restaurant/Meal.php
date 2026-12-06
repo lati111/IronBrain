@@ -43,6 +43,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *                                  age count from
  * @property Carbon|null cooled_at When the meal left its cooker, which its temperature counts from, or null while it is
  *                                 in one
+ * @property array|null quality_sources Who and what the quality came from: the prepper, the equipment of the prep and
+ *                                      cooking stages as name, bonus and multiplier, and the minutes each cook cooked
  * @property float|null reheat_minutes How many minutes of cooking a reheat needs while the meal is being reheated, or
  *                                     null the first time it cooks
  * @property float reheat_loss The true quality lost to being reheated, added up
@@ -109,6 +111,7 @@ class Meal extends RestaurantDataModel
         'reheat_loss'     => 'float',
         'expires_at'      => 'datetime',
         'consumed'        => 'array',
+        'quality_sources' => 'array',
         'equipment'       => 'array',
         'supplied'        => 'array',
         'carried_equipment' => 'array',
@@ -167,6 +170,21 @@ class Meal extends RestaurantDataModel
             'ingredients' => (float) $this->ingredient_quality,
             'difficulty' => (float) -$this->Recipe->difficulty,
         ];
+    }
+
+    /**
+     * Gets where the quality came from, to explain what each stage added
+     * @return array The prepper's name, the equipment of the prep and cooking stages, the share of the cooking time
+     *               each cook was there as a percentage keyed by name, and the percentage nobody was there
+     */
+    public function getQualitySources(): array
+    {
+        $sources = $this->quality_sources ?? [];
+        $minutes = $this->cooking_minutes;
+        $sources['cooks'] = $minutes > 0 ? array_map(fn (float $cooked) => round($cooked / $minutes * 100), $sources['cooks'] ?? []) : [];
+        $sources['absent'] = $minutes > 0 ? round($this->cooking_absent / $minutes * 100) : 0;
+
+        return $sources;
     }
 
     /**

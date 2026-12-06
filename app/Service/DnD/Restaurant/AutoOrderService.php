@@ -71,6 +71,10 @@ class AutoOrderService
             $customer->auto_order = array_values(array_filter($customer->auto_order, fn (array $option) => $this->wants($option)));
 
             [$chosen, $unfilled, $cooking] = $this->chooseRecipes($customer, $recipes, $sales, $prepared);
+            // A first try that leaves an option unfilled ran out of budget, so the second favours the cheaper recipes
+            if ($unfilled !== []) {
+                [$chosen, $unfilled, $cooking] = $this->chooseRecipes($customer, $recipes, $sales, $prepared, true);
+            }
             if ($cooking) {
                 $order->wait_offset = max($order->wait_offset, self::COOKING_WAIT_OFFSET);
             }
@@ -263,18 +267,19 @@ class AutoOrderService
     }
 
     /**
-     * Chooses the recipes a customer orders from criteria, going through their options in order. Each option keeps back
-     * what the cheapest of the options after it costs, so the customer gets as many of them as their budget allows. An
-     * option that nothing fits within its budget, or within what is left of the customer's own, is given back as a
-     * recommendation
+     * Chooses the recipes a customer orders from criteria, going through their options in order. When keeping a reserve,
+     * each option keeps back what the cheapest of the options after it costs, so the customer gets as many of them as
+     * their budget allows. An option that nothing fits within its budget, or within what is left of the customer's own,
+     * is given back as a recommendation
      * @param Customer $customer The customer
      * @param Collection<int, Recipe> $recipes The recipes of the restaurant
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
      * @param array<string, bool> $prepared The recipes that are already cooking or cooked, keyed by recipe uuid
+     * @param bool $keepReserve Whether each option keeps back what the options after it cost at least
      * @return array{0: Recipe[], 1: array[], 2: bool} The recipes to order, the options nothing fit, and whether a customer
      *                                                 who prefers the kitchen picked a recipe that isn't in it
      */
-    private function chooseRecipes(Customer $customer, Collection $recipes, array $sales, array $prepared): array
+    private function chooseRecipes(Customer $customer, Collection $recipes, array $sales, array $prepared, bool $keepReserve = false): array
     {
         $chosen = [];
         $unfilled = [];
@@ -285,7 +290,7 @@ class AutoOrderService
         $options = array_values(array_filter($customer->auto_order, fn (array $option) => !$this->isForOrderTaker($option)));
         foreach ($options as $index => $option) {
             $reserve = 0.0;
-            foreach (array_slice($options, $index + 1) as $later) {
+            foreach ($keepReserve ? array_slice($options, $index + 1) : [] as $later) {
                 $reserve += $this->getCheapestCost($customer, $later, $recipes, $sales) ?? 0.0;
             }
 
@@ -301,7 +306,8 @@ class AutoOrderService
 
             $candidates = $this->preferKitchen($customer, $candidates, $prepared);
             $candidates = $this->preferSales($customer, $candidates, $sales);
-            $recipe = $this->pickBetweenExtremes($candidates, $sales);
+            // Every recipe that fits is as likely as the next, whatever it costs
+            $recipe = $candidates->random();
             $cooking = $cooking || ($customer->kitchen_preference === KitchenPreference::PREFERS && !isset($prepared[$recipe->uuid]));
 
             $price = $sales[$recipe->uuid] ?? $recipe->price;
@@ -356,21 +362,6 @@ class AutoOrderService
         };
 
         return random_int(1, 100) <= $chance ? $onSale : $candidates;
-    }
-
-    /**
-     * Picks a recipe by settling on a random price between the cheapest and the most expensive of them, and taking the
-     * recipe that costs closest to it
-     * @param Collection<int, Recipe> $candidates The recipes that fit, of which there is at least one
-     * @param array<string, float> $sales The sale prices, keyed by recipe uuid
-     * @return Recipe The recipe
-     */
-    private function pickBetweenExtremes(Collection $candidates, array $sales): Recipe
-    {
-        $prices = $candidates->mapWithKeys(fn (Recipe $recipe) => [$recipe->uuid => $sales[$recipe->uuid] ?? $recipe->price]);
-        $target = $prices->min() + random_int(0, 1000000) / 1000000 * ($prices->max() - $prices->min());
-
-        return $candidates->shuffle()->sortBy(fn (Recipe $recipe) => abs($prices[$recipe->uuid] - $target))->first();
     }
 
     /**

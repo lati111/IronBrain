@@ -328,6 +328,7 @@ class ServiceStateService
             'quality' => $meal->getServedQuality(),
             'quality_roll' => $meal->quality,
             'quality_stages' => $meal->getQualityStages(),
+            'quality_sources' => $meal->getQualitySources(),
             // The difficulty its true quality has to meet, and whether it fell short so it can't be served
             'difficulty' => $meal->getDifficulty(),
             'substandard' => $meal->isSubstandard(),
@@ -349,16 +350,25 @@ class ServiceStateService
      * Describes how a meal or plated portion has aged at a moment
      * @param Meal|ServedMeal $food The meal or plated portion
      * @param Carbon $now The restaurant's current time
-     * @return array How fresh it still is as a share, whether it is old, whether it is hot or cold, how much of that is
-     *               left as a share, and whether it is lukewarm
+     * @return array How fresh it still is as a share and in minutes, whether it is old and in how many minutes it
+     *               becomes so, whether it is hot or cold, how much of that is left as a share and in minutes, and
+     *               whether it is lukewarm
      */
     private function describeAge(Meal|ServedMeal $food, Carbon $now): array
     {
+        $freshness = $food->getFreshness($now);
+        $heat = $food->getHeat($now);
+        $old = $food->isOldAt($now);
+        $servableUntil = $food->finished_at?->copy()->addHours($food->Recipe->servable_for);
+
         return [
-            'freshness' => $food->getFreshness($now),
-            'old' => $food->isOldAt($now),
+            'freshness' => $freshness,
+            'fresh_minutes_left' => $freshness > 0 ? Minutes::display($freshness * ($food->Recipe->fresh_for + $food->fresh_for_bonus)) : null,
+            'old' => $old,
+            'old_in_minutes' => !$old && $servableUntil !== null && $food->Recipe->servable_for > 0 ? $this->minutesUntil($now, $servableUntil) : null,
             'temperature' => $food->Recipe->temperature,
-            'heat' => $food->getHeat($now),
+            'heat' => $heat,
+            'heat_minutes_left' => $heat !== null && $heat > 0 ? Minutes::display($heat * $food->Recipe->temperature_for) : null,
             'lukewarm' => $food->isLukewarmAt($now),
         ];
     }

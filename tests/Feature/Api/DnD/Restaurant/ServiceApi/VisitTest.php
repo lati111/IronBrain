@@ -11,6 +11,7 @@ use App\Models\DnD\Restaurant\GuestPreset;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Models\DnD\Restaurant\RestaurantUser;
 use App\Models\DnD\Restaurant\Table;
 use App\Models\DnD\Restaurant\Work;
 use App\Service\DnD\Restaurant\GuestlistService;
@@ -332,6 +333,26 @@ class VisitTest extends AbstractFeatureTester
         $this->bilbo->save();
 
         $this->assertEquals(['stage' => 'ordering', 'ends_at' => '16:30', 'at' => '16:10', 'meal' => 'extended'], $floor());
+    }
+
+    public function test_players_only_see_that_a_customer_is_leaving_soon(): void
+    {
+        $this->startAt('15:00');
+        $this->visit('15:00', 60, 60);
+        $player = $this->getRandomUser(['dnd_restaurant.access']);
+        $this->grantRestaurantAccess($this->restaurant, $player, RestaurantUser::ROLE_PLAYER);
+
+        $customer = fn () => collect($this->withHeaders(['Accept' => 'application/json'])->actingAs($player)
+            ->get(route('api.dnd.restaurant.floor.get', ['restaurant_uuid' => $this->restaurant->uuid]))->json('data.customers'))
+            ->firstWhere('uuid', $this->bilbo->uuid);
+
+        $this->assertFalse($customer()['leaving_soon']);
+        $this->assertArrayNotHasKey('visit', $customer());
+
+        $this->advance(30);
+
+        $this->assertTrue($customer()['leaving_soon']);
+        $this->assertArrayNotHasKey('visit', $customer());
     }
 
     public function test_the_stay_is_only_extended_when_the_roll_succeeds(): void

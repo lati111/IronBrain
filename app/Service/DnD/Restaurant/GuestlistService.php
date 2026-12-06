@@ -41,6 +41,9 @@ class GuestlistService
     /** How long before closing nobody arrives anymore, in minutes */
     public const int LAST_ARRIVAL_MARGIN = 30;
 
+    /** How long before a customer leaves they count as leaving soon, in minutes */
+    public const int LEAVING_SOON_MINUTES = 30;
+
     /** The format the times of a customer's visit are kept in */
     public const string VISIT_FORMAT = 'Y-m-d H:i:s';
 
@@ -514,6 +517,18 @@ class GuestlistService
             // The meal they are on, which is a later one once they stayed on
             'meal' => $visit['meal'],
         ];
+    }
+
+    /**
+     * Checks whether a customer leaves within LEAVING_SOON_MINUTES, which is all players get to know of their visit
+     * @param Customer $customer The customer
+     * @param Carbon $now The restaurant's current time
+     * @return bool Whether they are on a visit and plan to leave soon
+     */
+    public function isLeavingSoon(Customer $customer, Carbon $now): bool
+    {
+        $visit = $customer->visit;
+        return $visit !== null && Carbon::parse($visit['ends_at'])->lte($now->copy()->addMinutes(self::LEAVING_SOON_MINUTES));
     }
 
     /**

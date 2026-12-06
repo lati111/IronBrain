@@ -235,7 +235,7 @@ export type RecipeComponentKind = ItemType | 'byproduct';
 export type RecipeListKind = RecipeComponentKind | 'meal';
 
 /** The tabs of the recipe modal */
-export type RecipeTab = 'details' | RecipeListKind;
+export type RecipeTab = 'details' | 'times' | RecipeListKind;
 
 /** The key each recipe component kind is listed under, both in the inventory state and when saving a recipe */
 export const RECIPE_COMPONENT_KEYS: Record<RecipeComponentKind, 'ingredients' | 'equipment' | 'byproducts'> = {

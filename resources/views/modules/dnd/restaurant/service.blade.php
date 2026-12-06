@@ -126,7 +126,7 @@
                     </section>
 
                     {{--| The cookers only cook while someone works in the cooking area |--}}
-                    <section id="kitchen-cooking-area" class="kitchen-area" title="Drop an employee who works in preparation here to have them work both, preparing at half speed">
+                    <section id="kitchen-cooking-area" class="kitchen-area">
                         <div class="flex justify-between items-center gap-2">
                             <h4 class="kitchen-area-title">Cooking</h4>
                             <div class="kitchen-area-staff" data-station-staff="cooking"></div>

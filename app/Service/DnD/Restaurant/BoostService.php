@@ -190,20 +190,22 @@ class BoostService
      * Gets how well the cookers are looked after right now. Without a cook nobody is there. Otherwise the cook adding
      * the most counts, where a cook busy prepping adds only part of their cooking quality
      * @param Restaurant $restaurant The restaurant
-     * @return array{absent: bool, skill: float} Whether no cook is there, and the cooking quality they add
+     * @return array{absent: bool, skill: float, cook: string|null} Whether no cook is there, the cooking quality they add
+     *                                                                and the name of the cook adding it
      */
     public function getAttendance(Restaurant $restaurant): array
     {
         $cooks = Employee::where('restaurant_uuid', $restaurant->uuid)->whereJsonContains('stations', WorkStation::COOKING->value)->get();
         if ($cooks->isEmpty()) {
-            return ['absent' => true, 'skill' => 0.0];
+            return ['absent' => true, 'skill' => 0.0, 'cook' => null];
         }
 
         $prepping = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::PREP->value)
             ->whereColumn('progress', '<', 'work')->exists();
-        $skill = $cooks->max(fn (Employee $cook) => $cook->cooking_quality * ($prepping && $cook->worksAt(WorkStation::PREP) ? self::BUSY_COOK_QUALITY : 1));
+        $skill = fn (Employee $cook) => $cook->cooking_quality * ($prepping && $cook->worksAt(WorkStation::PREP) ? self::BUSY_COOK_QUALITY : 1);
+        $best = $cooks->sortByDesc($skill)->first();
 
-        return ['absent' => false, 'skill' => (float) $skill];
+        return ['absent' => false, 'skill' => (float) $skill($best), 'cook' => $best->name];
     }
 
     /**
@@ -296,7 +298,7 @@ class BoostService
     /**
      * Cooks a meal over a stretch of time, through the stretches between boosts running out, keeping track of how well
      * the cookers were looked after for the quality of the meal
-     * @param array{absent: bool, skill: float} $attendance How well the cookers are looked after
+     * @param array{absent: bool, skill: float, cook: string|null} $attendance How well the cookers are looked after
      * @return Carbon|null When it got done, or null when it is still cooking at the end
      */
     private function cook(Meal $meal, Carbon $from, Carbon $to, Collection $boosts, array $attendance): ?Carbon
@@ -327,7 +329,7 @@ class BoostService
 
     /**
      * Notes down how well the cookers were looked after over some minutes of a meal's cooking
-     * @param array{absent: bool, skill: float} $attendance How well the cookers were looked after
+     * @param array{absent: bool, skill: float, cook: string|null} $attendance How well the cookers were looked after
      */
     private function trackAttendance(Meal $meal, float $minutes, array $attendance): void
     {
@@ -337,6 +339,12 @@ class BoostService
         $meal->cooking_minutes = round($meal->cooking_minutes + $minutes, 4);
         $meal->cooking_absent = round($meal->cooking_absent + ($attendance['absent'] ? $minutes : 0), 4);
         $meal->cooking_skill = round($meal->cooking_skill + $minutes * $attendance['skill'], 4);
+
+        if ($attendance['absent']) return;
+
+        $sources = $meal->quality_sources ?? [];
+        $sources['cooks'][$attendance['cook']] = round(($sources['cooks'][$attendance['cook']] ?? 0) + $minutes, 4);
+        $meal->quality_sources = $sources;
     }
 
     /**

@@ -167,8 +167,14 @@ class KitchenService
         DB::transaction(function () use ($restaurant, $meal, $at) {
             $this->equipmentService->releaseEquipment($restaurant, $this->equipmentService->filterEquipment($meal, EquipmentStage::PREP, container: false), dirty: true);
 
-            $meal->prep_quality = (int) Employee::where('restaurant_uuid', $restaurant->uuid)
-                ->whereJsonContains('stations', WorkStation::PREP->value)->max('prep_quality');
+            $prepper = Employee::where('restaurant_uuid', $restaurant->uuid)
+                ->whereJsonContains('stations', WorkStation::PREP->value)->orderByDesc('prep_quality')->first();
+            $meal->prep_quality = (int) $prepper?->prep_quality;
+            $meal->quality_sources = [
+                ...($meal->quality_sources ?? []),
+                'prepper' => $prepper?->name,
+                'prep_equipment' => $this->describeEquipment($meal, EquipmentStage::PREP),
+            ];
             $meal->prep_equipment_bonus = $this->getEquipmentBonus($meal, EquipmentStage::PREP);
             $meal->prep_multiplier = round($meal->prep_quality * $this->getEquipmentMultiplier($meal, EquipmentStage::PREP), 2);
             $meal->status = Meal::STATUS_PREPPED;
@@ -280,6 +286,7 @@ class KitchenService
         $stages = $meal->getQualityStages();
         $quality = $stages['prep'] + $stages['prep_equipment'] + $stages['prep_multiplier'];
 
+        $meal->quality_sources = [...($meal->quality_sources ?? []), 'cooking_equipment' => $this->describeEquipment($meal, EquipmentStage::COOKING)];
         $meal->equipment_bonus = $this->getEquipmentBonus($meal, EquipmentStage::COOKING);
         $meal->cooking_multiplier = round($quality * $this->getEquipmentMultiplier($meal, EquipmentStage::COOKING), 2);
     }
@@ -295,6 +302,23 @@ class KitchenService
     {
         $uuids = $this->boostService->getStageEquipment($meal, $stage);
         return Equipment::whereIn('uuid', $uuids)->get()->sum(fn (Equipment $piece) => $piece->getQualityBonus()) + (int) Cooker::whereIn('uuid', $uuids)->sum('quality_bonus');
+    }
+
+    /**
+     * Lists the equipment a meal uses in a stage that adds to its quality, to explain where the quality came from
+     * @param Meal $meal The meal, with its cooker if it is cooking
+     * @param EquipmentStage $stage The stage
+     * @return array<int, array{name: string, bonus: int, multiplier: float}> What each piece adds
+     */
+    private function describeEquipment(Meal $meal, EquipmentStage $stage): array
+    {
+        $uuids = $this->boostService->getStageEquipment($meal, $stage);
+        $pieces = Equipment::whereIn('uuid', $uuids)->get()
+            ->map(fn (Equipment $piece) => ['name' => $piece->name, 'bonus' => $piece->getQualityBonus(), 'multiplier' => $piece->getQualityMultiplier()]);
+        $cookers = Cooker::whereIn('uuid', $uuids)->get()
+            ->map(fn (Cooker $cooker) => ['name' => $cooker->name, 'bonus' => $cooker->quality_bonus, 'multiplier' => $cooker->quality_multiplier]);
+
+        return $pieces->concat($cookers)->filter(fn (array $piece) => $piece['bonus'] != 0 || $piece['multiplier'] != 0)->values()->all();
     }
 
     /**

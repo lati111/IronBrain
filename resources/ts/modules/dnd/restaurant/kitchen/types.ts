@@ -131,12 +131,18 @@ export interface Meal {
     spoiled: boolean;
     /** How much of its fresh time is left, from 0 to 1 */
     freshness: number;
+    /** Minutes of its fresh time left, or null when it is no longer fresh */
+    fresh_minutes_left: number | null;
     /** Whether it has been servable for as long as its recipe says, which costs satisfaction */
     old: boolean;
+    /** Minutes until it becomes old, or null when it is old already or never gets old */
+    old_in_minutes: number | null;
     /** Whether the dish is served hot or cold, or null for any temperature */
     temperature: 'hot' | 'cold' | null;
     /** How much of its temperature is left, from 0 to 1, or null when it is neither hot nor cold */
     heat: number | null;
+    /** Minutes until it is lukewarm, or null when it is neither hot nor cold or already lukewarm */
+    heat_minutes_left: number | null;
     /** Whether it lost its temperature altogether, which costs satisfaction */
     lukewarm: boolean;
     /** Whether it is waiting to be served and can be put back on a cooker to get hot or cold again */
@@ -149,6 +155,7 @@ export interface Meal {
     /** How well it turned out, as rolled by the cook, before anything is added */
     quality_roll: number | null;
     quality_stages: QualityStages;
+    quality_sources: QualitySources;
     /** The difficulty its true quality has to meet: the recipe's, with what its ingredients add */
     difficulty: number;
     /** Whether its true quality fell short of its difficulty, so it can't be served */
@@ -167,6 +174,25 @@ export interface Meal {
  * quality
  */
 export type QualityStages = Record<string, number>;
+
+/** A piece of equipment that added to a meal's quality, by a flat bonus and by a share of the quality it had */
+export interface QualityEquipment {
+    name: string;
+    bonus: number;
+    multiplier: number;
+}
+
+/** Who and what the quality of a meal came from, which explains what each stage added */
+export interface QualitySources {
+    /** The employee at prep with the best prep quality, once prepped */
+    prepper?: string | null;
+    prep_equipment?: QualityEquipment[];
+    cooking_equipment?: QualityEquipment[];
+    /** The percentage of the cooking time each cook was there, by name */
+    cooks: Record<string, number>;
+    /** The percentage of the cooking time nobody was there */
+    absent: number;
+}
 
 /** What each step of an order added to its service quality */
 export type ServiceStages = Record<string, number>;
@@ -192,12 +218,18 @@ export interface Plate {
     spoiled: boolean;
     /** How much of its fresh time is left, from 0 to 1 */
     freshness: number;
+    /** Minutes of its fresh time left, or null when it is no longer fresh */
+    fresh_minutes_left: number | null;
     /** Whether it has been servable for as long as its recipe says, which costs satisfaction */
     old: boolean;
+    /** Minutes until it becomes old, or null when it is old already or never gets old */
+    old_in_minutes: number | null;
     /** Whether the dish is served hot or cold, or null for any temperature */
     temperature: 'hot' | 'cold' | null;
     /** How much of its temperature is left, from 0 to 1, or null when it is neither hot nor cold */
     heat: number | null;
+    /** Minutes until it is lukewarm, or null when it is neither hot nor cold or already lukewarm */
+    heat_minutes_left: number | null;
     /** Whether it lost its temperature altogether, which costs satisfaction */
     lukewarm: boolean;
 }

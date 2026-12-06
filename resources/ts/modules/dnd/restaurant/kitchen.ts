@@ -6,11 +6,12 @@ import {
 } from "./kitchen/elements";
 import {renderEquipment} from "./kitchen/equipment";
 import {chooseCookingEquipment, reheatMeal} from "./kitchen/meal-planning";
-import {createMealCard, describeAge} from "./kitchen/meals";
+import {createMealCard, describeAge, describeAgeRows} from "./kitchen/meals";
 import {closeMealMenu, onRightClick, setupMealMenuClosing, toggleMenu} from "./kitchen/menu";
 import {openPrioritizeMenu} from "./kitchen/prioritize";
 import {askForQuality} from "./kitchen/quality";
 import {renderStaff, setupStaffDropTargets} from "./kitchen/staff";
+import {setTooltip, setupTooltips} from "./kitchen/tooltip";
 import {
     getServiceState, isPlayer, loadServiceState, mayWaitAny, mayWorkAt, onServiceState, post, postParameters, startRefreshing,
 } from "./kitchen/state";
@@ -24,6 +25,7 @@ export async function initKitchen(url: string): Promise<void> {
     // Added before anything else listens, so the kitchen is shown first whenever the state changes
     onServiceState(renderKitchen);
     setupMealMenuClosing();
+    setupTooltips();
     setupSkipMenuClosing();
 
     // Done meals can be taken out of their cooker by dropping them in the serving area, by the cooks
@@ -290,7 +292,11 @@ function createPlateChip(plate: Plate): HTMLElement {
     chip.classList.toggle('spoiled', plate.spoiled);
     chip.classList.toggle('old', plate.old);
     chip.textContent = describePlate(plate);
-    chip.title = describeQualityStages(plate.quality_stages ?? {}).join('\n');
+    setTooltip(chip, {
+        title: `${plate.name}, plated`,
+        rows: [['Quality', plate.quality !== null ? `Q${plate.quality}` : 'Not rolled'], ...describeAgeRows(plate)],
+        lines: describeQualityStages(plate.quality_stages ?? {}).map((text) => ({text, detail: null})),
+    });
 
     // Plates are brought to tables by their waiters, so players bring them to the tables their employees wait
     if (mayWaitAny()) {
