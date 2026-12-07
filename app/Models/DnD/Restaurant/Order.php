@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property float discount What is taken off the price, in bits
  * @property integer wait_offset How many minutes the table may wait for its food before the service suffers
  * @property integer entrance_wait How many minutes the table waited at the entrance before being seated
+ * @property float clean_bonus How much the clean table they were seated at adds to the satisfaction of the group
  * @property float order_wait How many minutes the table waited for the waiter to come take the order
  * @property integer substitutions How many recipes of the table's auto-orders were swapped for another when taking it
  * @property integer removals How many parts of the table's auto-orders couldn't be accepted and were taken off
@@ -76,6 +77,7 @@ class Order extends RestaurantDataModel
         'rounds'      => 'array',
         'wait_offset'  => 'integer',
         'entrance_wait' => 'integer',
+        'clean_bonus'  => 'float',
         'order_wait'   => 'float',
         'substitutions' => 'integer',
         'removals'     => 'integer',

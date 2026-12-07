@@ -33,6 +33,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.floor.get',
         // Moving their own employees
         'api.dnd.restaurant.service.employee.assign',
+        'api.dnd.restaurant.service.table.clean',
         'api.dnd.restaurant.service.table.waiter',
         // Moving ingredients and equipment between storage spaces, and converting ingredients
         'api.dnd.restaurant.inventory.get',

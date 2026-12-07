@@ -33,7 +33,7 @@ class WorkStateService
         $waiting = $this->describeWaiting($restaurant, $employees);
 
         $stations = [];
-        $tasks = [];
+        $tasks = [WorkStation::TABLE_CLEANING->value => WorkStation::TABLE_CLEANING->label() . ' (idle)'];
         $employeeTasks = $waiting['tasks'];
         foreach (WorkStation::areas() as $station) {
             $speed = $this->workQueueService->getSpeed($employees, $station);
@@ -90,6 +90,10 @@ class WorkStateService
             ];
         }
 
+        // Employees with tables to clean are busy with those, while the others clean equipment as scheduled above
+        $tables = $this->describeTableCleaning($employees);
+        $employeeTasks = array_merge($employeeTasks, $tables['tasks']);
+
         return [
             'employees' => $employees->map(fn (Employee $employee) => [
                 'uuid' => $employee->uuid,
@@ -107,6 +111,7 @@ class WorkStateService
             ])->values()->all(),
             'stations' => $stations,
             'waiting' => $waiting['jobs'],
+            'table_cleaning' => $tables['jobs'],
         ];
     }
 
@@ -128,6 +133,14 @@ class WorkStateService
             foreach ($this->workQueueService->getQueue($restaurant, WorkStation::PREP, lock: false) as $job) {
                 $before += $job->getRemaining() / $this->workQueueService->getJobSpeed($job, $now, $boosts);
                 $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before / $speed * 60))];
+            }
+        }
+
+        foreach ($employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING) && $employee->cleaning_skill > 0) as $cleaner) {
+            $before = 0.0;
+            foreach ($this->workQueueService->getTableQueue($cleaner, lock: false) as $job) {
+                $before += $job->getRemaining() / $cleaner->cleaning_skill;
+                $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before * 60))];
             }
         }
 
@@ -157,12 +170,47 @@ class WorkStateService
         return match (true) {
             $job->output_uuid !== null => sprintf('%s converted', $job->Input?->name ?? 'Ingredients'),
             $job->station === WorkStation::PREP => ($job->Meal?->Recipe?->name ?? 'A meal') . ' finishes prepping',
+            $job->station === WorkStation::TABLE_CLEANING => $table . ' cleaned',
             $job->clearing => sprintf('%s taken away from %s', $this->describePlates($job), $table),
             $job->billing => 'Bill taken at ' . $table,
             $job->order_uuid !== null => 'Order taken at ' . $table,
             $job->customer_uuid !== null => sprintf('%s seated at %s', $job->Customer?->getShownName() ?? 'A customer', $table),
             default => sprintf('%s served at %s', $this->describePlates($job), $table),
         };
+    }
+
+    /**
+     * Describes the tables queued for cleaning: each with how far along it is, and how many minutes are left until it is
+     * clean, counting the tables before it for the same employee
+     * @param Collection<Employee> $employees The restaurant's employees
+     * @return array The jobs, and the job each employee cleaning tables is on, keyed by their uuid
+     */
+    private function describeTableCleaning(Collection $employees): array
+    {
+        $jobs = [];
+        $tasks = [];
+
+        foreach ($employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING) && $employee->cleaning_skill > 0) as $cleaner) {
+            $before = 0.0;
+            $queue = $this->workQueueService->getTableQueue($cleaner, lock: false);
+            foreach ($queue as $job) {
+                $before += $job->getRemaining() / $cleaner->cleaning_skill;
+                $jobs[] = [
+                    'uuid' => $job->uuid,
+                    'table_uuid' => $job->table_uuid,
+                    'employee_uuid' => $cleaner->uuid,
+                    'task' => $this->describeTask($job),
+                    'progress' => $this->getProgress($job),
+                    'minutes_left' => Minutes::display($before),
+                ];
+            }
+
+            if ($queue->isNotEmpty()) {
+                $tasks[$cleaner->uuid] = $this->describeTask($queue->first());
+            }
+        }
+
+        return ['jobs' => $jobs, 'tasks' => $tasks];
     }
 
     /**
@@ -265,7 +313,7 @@ class WorkStateService
     }
 
     /**
-     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Taking an order at Booth", "Taking the bill at Booth", "Seating Bilbo at Booth"
+     * Describes a job, such as "Prepping Stew", "Cleaning 3 Plate", "Cleaning Booth", "Taking an order at Booth", "Taking the bill at Booth", "Seating Bilbo at Booth"
      * or "Bringing Stew to Booth"
      * @param Work $job The job
      * @return string The description
@@ -277,6 +325,7 @@ class WorkStateService
                 ? sprintf('Converting %s %s', $job->input_amount + 0, $job->Input?->name ?? 'ingredients')
                 : 'Prepping ' . ($job->Meal?->Recipe?->name ?? 'a meal'),
             WorkStation::CLEANING => sprintf('Cleaning %d %s', $job->amount, $job->Equipment?->name ?? 'equipment'),
+            WorkStation::TABLE_CLEANING => 'Cleaning ' . ($job->Table?->name ?? 'a table'),
             WorkStation::WAITING => match (true) {
                 $job->clearing => sprintf('Clearing %s from %s', $this->describePlates($job), $job->Table?->name ?? 'a table'),
                 $job->billing => 'Taking the bill at ' . ($job->Table?->name ?? 'a table'),

@@ -145,9 +145,15 @@
                         <div id="kitchen-preparation" class="kitchen-meal-list"></div>
                     </section>
 
+                    {{--| Employees cleaning tables, whose duplicate icons are dragged onto an empty table to clean it |--}}
+                    <section id="kitchen-table-cleaning-area" class="kitchen-area">
+                        <h4 class="kitchen-area-title">Cleaning</h4>
+                        <div class="kitchen-area-staff" data-station-staff="table_cleaning" dusk="table-cleaning-staff"></div>
+                    </section>
+
                     <section id="kitchen-cleaning-area" class="kitchen-area kitchen-work-area">
                         <div class="flex justify-between items-center gap-2">
-                            <h4 class="kitchen-area-title">Equipment</h4>
+                            <h4 class="kitchen-area-title">Dishwashing</h4>
                             <div class="kitchen-area-staff" data-station-staff="cleaning"></div>
                             {{--| Shown to players while one of their employees cleans |--}}
                             <button id="kitchen-clean-all" class="interactive text-xs disabled:opacity-40" onclick="cleanAllEquipment()" dusk="clean-all">Clean all</button>
@@ -211,6 +217,8 @@
             <div class="flex items-center gap-2">
                 <span data-field="name" class="font-semibold truncate flex-1"></span>
                 <span data-field="occupancy" class="text-sm text-gray-500"></span>
+                {{--| Shown while the table is clean, until a group is seated |--}}
+                <span data-clean class="service-table-clean hidden" dusk="table-clean">Clean</span>
                 {{--| The employee waiting the table, dropped on it from the staff |--}}
                 <span class="service-table-waiter" data-waiter></span>
             </div>
@@ -220,6 +228,11 @@
             <div data-waiter-job class="service-table-job hidden">
                 <span data-field="job" class="truncate"></span>
                 <div class="service-table-job-bar"><div data-waiter-job-fill></div></div>
+            </div>
+            {{--| The employee cleaning the table, and how long until they are done |--}}
+            <div data-clean-job class="service-table-job service-table-cleaning hidden">
+                <span data-field="job" class="truncate"></span>
+                <div class="service-table-job-bar"><div data-clean-job-fill></div></div>
             </div>
             <div class="service-seats" data-seats></div>
         </div>

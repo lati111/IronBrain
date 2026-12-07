@@ -231,6 +231,7 @@ class OrderService
             $order->total_price = 0;
             $order->wait_offset = $waitOffset ?? Order::DEFAULT_WAIT_OFFSET;
             $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table, $group);
+            $order->clean_bonus = $this->satisfactionService->takeCleanBonus($table, $group);
             $order->save();
 
             foreach ($items as ['recipe' => $recipe, 'customer' => $customer]) {

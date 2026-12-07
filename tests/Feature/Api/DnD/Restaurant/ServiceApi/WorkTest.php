@@ -135,7 +135,7 @@ class WorkTest extends AbstractFeatureTester
 
     public function test_each_area_uses_its_own_speed(): void
     {
-        $this->createTestEmployee($this->restaurant, WorkStation::CLEANING, 'Sam', prepSpeed: 4, cleaningSpeed: 0.5);
+        $this->createTestEmployee($this->restaurant, WorkStation::CLEANING, 'Sam', prepSpeed: 4, cleaningSkill: 0.5);
         $cup = $this->createTestEquipment($this->restaurant, 1, 'Cup', false);
         $this->ownEquipment($this->restaurant, $cup, 4);
         $cup->amount_dirty = 2;
@@ -203,7 +203,7 @@ class WorkTest extends AbstractFeatureTester
 
     public function test_each_cleaner_works_at_their_own_speed(): void
     {
-        $this->createTestEmployee($this->restaurant, WorkStation::CLEANING, 'Sam', cleaningSpeed: 5);
+        $this->createTestEmployee($this->restaurant, WorkStation::CLEANING, 'Sam', cleaningSkill: 5);
         $this->createTestEmployee($this->restaurant, WorkStation::CLEANING, 'Rosie');
         $cup = $this->createDirtyCups(4);
 
@@ -410,7 +410,7 @@ class WorkTest extends AbstractFeatureTester
         $employees = collect($response->json('data.employees'))->keyBy('name');
         $this->assertEquals('prep', $employees['Sam']['station']);
         $this->assertEquals('Prepping Stew', $employees['Sam']['task']);
-        $this->assertEquals('Cleaning (idle)', $employees['Rosie']['task']);
+        $this->assertEquals('Dishwashing (idle)', $employees['Rosie']['task']);
 
         $response = $this->assign($sam, null);
         $this->assertEquals('Idle', collect($response->json('data.employees'))->firstWhere('name', 'Sam')['task']);

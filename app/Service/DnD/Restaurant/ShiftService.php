@@ -145,8 +145,9 @@ class ShiftService
             // Everything is washed up after closing, which takes no time off the clock as the service is over
             Equipment::where('restaurant_uuid', $restaurant->uuid)->update(['amount_dirty' => 0]);
             Work::where('restaurant_uuid', $restaurant->uuid)
-                ->whereIn('station', [WorkStation::CLEANING->value, WorkStation::WAITING->value])
+                ->whereIn('station', [WorkStation::CLEANING->value, WorkStation::TABLE_CLEANING->value, WorkStation::WAITING->value])
                 ->delete();
+            Table::where('restaurant_uuid', $restaurant->uuid)->update(['clean_bonus' => null]);
 
             // Boosts last for the service they were activated in
             ActiveBoost::where('restaurant_uuid', $restaurant->uuid)->delete();

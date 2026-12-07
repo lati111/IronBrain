@@ -30,6 +30,8 @@ interface Table {
     name: string;
     capacity: number;
     room_uuid: string | null;
+    /** The cleaning skill of whoever cleaned the table, until a group is seated, or null while it isn't clean */
+    clean_bonus: number | null;
 }
 
 interface Customer {
@@ -422,7 +424,7 @@ function createTableElement(table: Table): HTMLElement {
         openGroupingModal(table.name, members.map(toGuest), getPresentGuests(table), (groups) => seatParty(uuid, table.uuid, groups));
     }, () => mayWait(table.uuid));
 
-    renderTableService(element, table);
+    renderTableService(element, table, seatedHere.length > 0);
     return element;
 }
 

@@ -50,13 +50,14 @@ class WorkQueueService
      * @param Restaurant $restaurant The restaurant
      * @param WorkStation $station The work area, or waiting for the jobs of a waiter
      * @param float $minutes How much work the job is, in minutes at normal speed
+     * @param Employee|null $employee The employee cleaning the table, for a job of cleaning tables
      * @return Work The job
      */
     public function createJob(
         Restaurant $restaurant, WorkStation $station, float $minutes, ?Meal $meal = null, ?Equipment $equipment = null,
         int $amount = 1, ?Table $table = null, ?Order $order = null, ?ServedMeal $plate = null, ?Customer $customer = null,
         ?int $seat = null, ?Work $carrier = null, bool $clearing = false, ?int $group = null,
-        bool $billing = false,
+        bool $billing = false, ?Employee $employee = null,
     ): Work
     {
         $job = new Work();
@@ -65,6 +66,7 @@ class WorkQueueService
         $job->meal_uuid = $meal?->uuid;
         $job->equipment_uuid = $equipment?->uuid;
         $job->table_uuid = $table?->uuid;
+        $job->employee_uuid = $employee?->uuid;
         $job->order_uuid = $order?->uuid;
         $job->served_meal_uuid = $plate?->uuid;
         $job->customer_uuid = $customer?->uuid;
@@ -151,17 +153,38 @@ class WorkQueueService
     }
 
     /**
-     * Gets the employees cleaning, with their speed, fastest first
+     * Gets the employees cleaning equipment, with their speed, fastest first. Those cleaning tables do so too when they
+     * have no table to clean
      * @param Collection<Employee> $employees The restaurant's employees
      * @return array<string, float> The speed of each cleaner, keyed by their uuid
      */
     public function getCleaners(Collection $employees): array
     {
+        $busy = Work::where('station', WorkStation::TABLE_CLEANING->value)->whereColumn('progress', '<', 'work')->pluck('employee_uuid')->all();
+
         return $employees
-            ->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::CLEANING) && $employee->cleaning_speed > 0)
-            ->sortBy([['cleaning_speed', 'desc'], ['name', 'asc']])
-            ->mapWithKeys(fn (Employee $employee) => [$employee->uuid => $employee->cleaning_speed])
+            ->filter(fn (Employee $employee) => $employee->cleaning_skill > 0 && ($employee->worksAt(WorkStation::CLEANING)
+                || ($employee->worksAt(WorkStation::TABLE_CLEANING) && !in_array($employee->uuid, $busy, true))))
+            ->sortBy([['cleaning_skill', 'desc'], ['name', 'asc']])
+            ->mapWithKeys(fn (Employee $employee) => [$employee->uuid => $employee->cleaning_skill])
             ->all();
+    }
+
+    /**
+     * Gets the queue of an employee cleaning tables, in the order the tables were given
+     * @param Employee $employee The employee
+     * @param bool $lock Whether to lock the jobs, as when they are about to be worked on
+     * @return Collection<Work> The jobs
+     */
+    public function getTableQueue(Employee $employee, bool $lock = true): Collection
+    {
+        $query = Work::where('station', WorkStation::TABLE_CLEANING->value)
+            ->where('employee_uuid', $employee->uuid)
+            ->with('Table')
+            ->orderBy('order')
+            ->orderBy('created_at');
+
+        return $lock ? $query->lockForUpdate()->get() : $query->get();
     }
 
     /**
@@ -276,6 +299,23 @@ class WorkQueueService
         if ($jobs->isNotEmpty()) {
             $this->clearIfDone($restaurant, $station);
         }
+    }
+
+    /**
+     * Finishes cleaning a table, which is clean for half the cleaning skill of the employee until a group is seated there
+     * @param Restaurant $restaurant The restaurant
+     * @param Work $job The job
+     * @param Employee $cleaner The employee who cleaned it
+     * @param Carbon $at When it finished, in the restaurant's time
+     */
+    public function finishTableCleaning(Restaurant $restaurant, Work $job, Employee $cleaner, Carbon $at): void
+    {
+        $table = $job->Table;
+        $table->clean_bonus = $cleaner->cleaning_skill * SatisfactionService::CLEANING_SHARE;
+        $table->save();
+        $job->delete();
+
+        $this->eventService->log($restaurant, $table->name . ' cleaned', at: $at);
     }
 
     /**
@@ -395,6 +435,7 @@ class WorkQueueService
             $order->total_price = 0;
             $order->wait_offset = Order::DEFAULT_WAIT_OFFSET;
             $order->entrance_wait = $this->satisfactionService->takeEntranceWait($table, $group);
+            $order->clean_bonus = $this->satisfactionService->takeCleanBonus($table, $group);
             $order->save();
         }
 

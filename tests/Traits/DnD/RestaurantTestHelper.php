@@ -85,13 +85,13 @@ trait RestaurantTestHelper
         return $customer;
     }
 
-    protected function createTestEmployee(Restaurant $restaurant, ?WorkStation $station = null, string $name = 'Test Employee', float $prepSpeed = 1, float $cleaningSpeed = 1): Employee
+    protected function createTestEmployee(Restaurant $restaurant, ?WorkStation $station = null, string $name = 'Test Employee', float $prepSpeed = 1, float $cleaningSkill = 1): Employee
     {
         $employee = new Employee();
         $employee->restaurant_uuid = $restaurant->uuid;
         $employee->name = $name;
         $employee->prep_speed = $prepSpeed;
-        $employee->cleaning_speed = $cleaningSpeed;
+        $employee->cleaning_skill = $cleaningSkill;
         $employee->station = $station;
         $employee->save();
         return $employee;

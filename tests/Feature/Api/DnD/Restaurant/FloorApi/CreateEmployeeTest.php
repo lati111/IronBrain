@@ -40,7 +40,7 @@ class CreateEmployeeTest extends AbstractApiFeatureTester implements PostOperati
         return array_merge([
             'name'           => 'Samwise',
             'prep_speed'     => 1.5,
-            'cleaning_speed' => 0.75,
+            'cleaning_skill' => 0.75,
         ], $overwrites);
     }
 
@@ -54,7 +54,7 @@ class CreateEmployeeTest extends AbstractApiFeatureTester implements PostOperati
 
     public function test_speeds_cannot_be_negative(): void
     {
-        foreach (['prep_speed', 'cleaning_speed'] as $field) {
+        foreach (['prep_speed', 'cleaning_skill'] as $field) {
             $this->getHttpClient($this->getOperationUser())
                 ->post($this->getRoute(), $this->getPostParameters([$field => -1]))
                 ->assertBadRequest();
@@ -71,7 +71,7 @@ class CreateEmployeeTest extends AbstractApiFeatureTester implements PostOperati
         $response->assertCreated();
         $employee = Employee::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals(1.5, $employee->prep_speed);
-        $this->assertEquals(0.75, $employee->cleaning_speed);
+        $this->assertEquals(0.75, $employee->cleaning_skill);
         $this->assertNull($employee->station);
         $this->assertStringStartsWith('modules/dnd/restaurant/employee/', $employee->icon);
         FileStorage::assertExists($employee->icon);
@@ -86,7 +86,7 @@ class CreateEmployeeTest extends AbstractApiFeatureTester implements PostOperati
         $response->assertCreated();
         $employee = Employee::where('uuid', $response->json('data.uuid'))->first();
         $this->assertEquals(1.0, $employee->prep_speed);
-        $this->assertEquals(1.0, $employee->cleaning_speed);
+        $this->assertEquals(1.0, $employee->cleaning_skill);
         $this->assertEquals(0, $employee->prep_quality);
     }
 

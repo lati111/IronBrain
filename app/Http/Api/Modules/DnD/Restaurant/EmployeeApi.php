@@ -30,7 +30,7 @@ class EmployeeApi extends AbstractFloorApi
         $invalid = $this->validateRequest($request, [
             'name'           => 'required|string|max:64',
             'icon'           => 'nullable|image|max:2048',
-            'cleaning_speed' => 'nullable|numeric|min:0|max:100',
+            'cleaning_skill' => 'nullable|numeric|min:0|max:100',
             'prep_speed'     => 'nullable|numeric|min:0|max:100',
             'prep_quality'   => 'nullable|integer|min:0|max:9999',
             'capacity'       => 'nullable|integer|min:1|max:100',
@@ -56,7 +56,7 @@ class EmployeeApi extends AbstractFloorApi
         $employee->player_uuid     = $request->filled('player_uuid') ? $request->get('player_uuid') : null;
         $employee->restaurant_uuid = $restaurant->uuid;
         $employee->name            = $request->get('name');
-        $employee->cleaning_speed  = round((float) ($request->get('cleaning_speed') ?? 1), 2);
+        $employee->cleaning_skill  = round((float) ($request->get('cleaning_skill') ?? 1), 2);
         $employee->prep_speed      = round((float) ($request->get('prep_speed') ?? 1), 2);
         $employee->prep_quality    = (int) ($request->get('prep_quality') ?? 0);
         $employee->capacity        = (int) ($request->get('capacity') ?? Employee::DEFAULT_CAPACITY);
@@ -85,7 +85,7 @@ class EmployeeApi extends AbstractFloorApi
         $invalid = $this->validateRequest($request, [
             'name'           => 'nullable|string|max:64',
             'icon'           => 'nullable|image|max:2048',
-            'cleaning_speed' => 'nullable|numeric|min:0|max:100',
+            'cleaning_skill' => 'nullable|numeric|min:0|max:100',
             'prep_speed'     => 'nullable|numeric|min:0|max:100',
             'prep_quality'   => 'nullable|integer|min:0|max:9999',
             'capacity'       => 'nullable|integer|min:1|max:100',
@@ -118,8 +118,8 @@ class EmployeeApi extends AbstractFloorApi
         }
 
         $employee->name = $request->get('name') ?? $employee->name;
-        if ($request->filled('cleaning_speed')) {
-            $employee->cleaning_speed = round((float) $request->get('cleaning_speed'), 2);
+        if ($request->filled('cleaning_skill')) {
+            $employee->cleaning_skill = round((float) $request->get('cleaning_skill'), 2);
         }
         if ($request->filled('prep_speed')) {
             $employee->prep_speed = round((float) $request->get('prep_speed'), 2);

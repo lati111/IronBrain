@@ -364,9 +364,9 @@ export interface BillItem {
 /** The work areas employees can work in */
 export type WorkStationCode = 'prep' | 'cleaning';
 
-/** The areas of the kitchen employees work in: those with a queue of work, and the cooking area looking after the
- * cookers, which only cook while someone works there */
-export type StaffArea = WorkStationCode | 'cooking';
+/** The areas of the kitchen employees work in: those with a queue of work, the cooking area looking after the
+ * cookers, which only cook while someone works there, and the cleaning of tables, which is all those there do */
+export type StaffArea = WorkStationCode | 'cooking' | 'table_cleaning';
 
 export interface Employee {
     uuid: string;
@@ -464,6 +464,19 @@ interface WorkStationState {
     jobs: WorkJob[];
 }
 
+/** A table queued to be cleaned by an employee, who works through their queue in order */
+export interface TableCleaningJob {
+    uuid: string;
+    table_uuid: string;
+    employee_uuid: string;
+    /** Such as "Cleaning Booth" */
+    task: string;
+    /** How far along the job is, from 0 to 1 */
+    progress: number;
+    /** Minutes until the table is clean, counting the tables the employee cleans before it */
+    minutes_left: number | null;
+}
+
 export interface ServiceState {
     clock: Clock;
     ingredients: ServiceIngredient[];
@@ -480,6 +493,8 @@ export interface ServiceState {
     stations: Record<WorkStationCode, WorkStationState>;
     /** The jobs of the waiters: taking orders and bringing plates */
     waiting: WaitingJob[];
+    /** The tables queued to be cleaned, in the order each employee cleans them */
+    table_cleaning: TableCleaningJob[];
     orders: Order[];
     /** What happens next, closest first, besides cleaning */
     events: ServiceEvent[];

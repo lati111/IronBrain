@@ -42,7 +42,7 @@ class EditEmployeeTest extends AbstractApiFeatureTester implements PostOperation
         return array_merge([
             'name'           => 'Samwise Gamgee',
             'prep_speed'     => 2,
-            'cleaning_speed' => 0.5,
+            'cleaning_skill' => 0.5,
         ], $overwrites);
     }
 
@@ -66,7 +66,7 @@ class EditEmployeeTest extends AbstractApiFeatureTester implements PostOperation
         $this->assertEquals(WorkStation::PREP, $employee->station);
         $this->assertEquals(3.0, $employee->prep_speed);
         $this->assertEquals('Sam', $employee->name);
-        $this->assertEquals(1.0, $employee->cleaning_speed);
+        $this->assertEquals(1.0, $employee->cleaning_skill);
     }
 
     public function test_the_capacity_can_be_changed_but_not_below_one(): void

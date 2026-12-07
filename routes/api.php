@@ -190,6 +190,9 @@ Route::prefix('/dnd/restaurant')
             Route::post('/table/{table_uuid}/waiter', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'assignWaiter'])
                 ->name('api.dnd.restaurant.service.table.waiter')
                 ->withoutMiddleware('dnd.restaurant.manager');
+            Route::post('/table/{table_uuid}/clean', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'cleanTable'])
+                ->name('api.dnd.restaurant.service.table.clean')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/employee/{employee_uuid}/assign', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'assignEmployee'])
                 ->name('api.dnd.restaurant.service.employee.assign')
                 ->withoutMiddleware('dnd.restaurant.manager');

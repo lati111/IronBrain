@@ -14,7 +14,9 @@ const CRITICAL_CLEAN_SHARE = 0.05;
 export function renderEquipment(): void {
     const list = document.getElementById('kitchen-equipment') as HTMLElement;
     const equipment = getServiceState()!.equipment;
-    list.replaceChildren(...equipment.map(createEquipmentRow));
+    // The pieces with the lowest share of clean ones come first
+    const ordered = [...equipment].sort((a, b) => getCleanShare(a) - getCleanShare(b));
+    list.replaceChildren(...ordered.map(createEquipmentRow));
 
     if (equipment.length === 0) {
         list.appendChild(createNote('No other equipment'));
@@ -23,6 +25,11 @@ export function renderEquipment(): void {
     const anyToClean = equipment.some((piece) => getUnqueuedDirty(piece) > 0);
     const cleanAll = document.getElementById('kitchen-clean-all') as HTMLButtonElement | null;
     if (cleanAll !== null) cleanAll.disabled = !anyToClean;
+}
+
+/** The share of the pieces that are clean, which is 1 for equipment without any */
+function getCleanShare(piece: KitchenEquipment): number {
+    return piece.amount > 0 ? piece.clean / piece.amount : 1;
 }
 
 function createEquipmentRow(piece: KitchenEquipment): HTMLElement {
@@ -50,9 +57,9 @@ function createEquipmentRow(piece: KitchenEquipment): HTMLElement {
     const counts = document.createElement('span');
     counts.className = 'kitchen-equipment-counts';
     counts.append(
+        createCount(piece.dirty, 'dirty', true),
+        createCount(piece.in_use, 'in use', true),
         createCount(piece.clean, 'clean'),
-        createCount(piece.in_use, 'in use'),
-        createCount(piece.dirty, 'dirty'),
     );
 
     row.append(createSpan(piece.name, 'truncate'), cleaning, counts);
@@ -91,9 +98,12 @@ function getUnqueuedDirty(piece: KitchenEquipment): number {
     return Math.max(0, piece.dirty - queued);
 }
 
-function createCount(amount: number, label: string): HTMLElement {
+/** Builds a count, which stays an empty cell when it is hidden at zero so the columns keep lining up */
+function createCount(amount: number, label: string, hideZero = false): HTMLElement {
     const count = document.createElement('span');
     count.dataset.count = label;
+    if (hideZero && amount === 0) return count;
+
     count.textContent = String(amount);
     count.title = `${amount} ${label}`;
     return count;

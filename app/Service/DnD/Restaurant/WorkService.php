@@ -23,6 +23,8 @@ use InvalidArgumentException;
  * - Prep is worked through one meal or conversion at a time, by everyone at prep together at their combined speed
  * - Cleaning is done a piece at a time, each piece by a single cleaner at their own speed, so several cleaners clean
  *   several pieces side by side
+ * - Employees cleaning tables work through their own queue of tables one at a time, and clean equipment like the
+ *   cleaners while they have none queued
  * - Waiters work through the jobs of the tables they wait one at a time: taking orders and bringing plated portions
  * An area without employees gets nothing done
  */
@@ -30,6 +32,9 @@ class WorkService
 {
     /** @var int How long seating a customer takes their waiter, in minutes, before they take the table's order */
     public const int SEATING_MINUTES = 1;
+
+    /** @var int How long cleaning a table takes for every seat at it, in minutes at normal speed */
+    public const int CLEANING_MINUTES_PER_SEAT = 2;
 
     public function __construct(
         private readonly WorkQueueService $workQueueService,
@@ -49,7 +54,8 @@ class WorkService
     /**
      * Puts an employee to work in a work area, which takes them off the tables they wait, or stops them working
      * altogether when no area is given. Prep and cooking can be worked together, which has them prep at half speed.
-     * Work done so far is kept, as work is only done when the clock moves
+     * Work done so far is kept, as work is only done when the clock moves. Tables queued for them to clean are dropped
+     * once they stop cleaning tables
      * @param Employee $employee The employee
      * @param WorkStation|null $station The work area, or null to stop working
      * @param bool $combine Whether to add the area to the one they work in, instead of moving them there
@@ -75,6 +81,7 @@ class WorkService
                 $employee->setStations($combine ? [...$employee->getStations(), $station] : [$station]);
             }
             $employee->save();
+            $this->dropTableCleaning($employee);
         });
     }
 
@@ -90,11 +97,23 @@ class WorkService
             if ($employee !== null) {
                 $employee->setStations([]);
                 $employee->save();
+                $this->dropTableCleaning($employee);
             }
 
             $table->employee_uuid = $employee?->uuid;
             $table->save();
         });
+    }
+
+    /**
+     * Drops the tables queued for an employee to clean when they no longer clean tables
+     * @param Employee $employee The employee
+     */
+    private function dropTableCleaning(Employee $employee): void
+    {
+        if (!$employee->worksAt(WorkStation::TABLE_CLEANING)) {
+            Work::where('station', WorkStation::TABLE_CLEANING->value)->where('employee_uuid', $employee->uuid)->delete();
+        }
     }
 
     //| Prep
@@ -329,6 +348,37 @@ class WorkService
         return max(0, $equipment->amount_dirty - $queued);
     }
 
+    //| Tables
+
+    /**
+     * Queues a table to be cleaned by an employee, after the tables they have queued already. Cleaning takes a while for
+     * every seat at the table, at the cleaning skill of the employee, after which the table is clean until a group is
+     * seated there
+     * @param Restaurant $restaurant The restaurant
+     * @param Table $table The table
+     * @param Employee $employee The employee, who cleans tables
+     * @throws InvalidArgumentException Thrown when the employee doesn't clean tables, customers are seated at the table
+     *                                  or on their way there, or the table is queued for cleaning already
+     */
+    public function queueTableCleaning(Restaurant $restaurant, Table $table, Employee $employee): void
+    {
+        if (!$employee->worksAt(WorkStation::TABLE_CLEANING) || $employee->cleaning_skill <= 0) {
+            throw new InvalidArgumentException($employee->name . ' doesn\'t clean tables');
+        }
+
+        DB::transaction(function () use ($restaurant, $table, $employee) {
+            if (Customer::where('table_uuid', $table->uuid)->exists() || Work::where('table_uuid', $table->uuid)->whereNotNull('customer_uuid')->exists()) {
+                throw new InvalidArgumentException($table->name . ' has customers');
+            }
+
+            if (Work::where('station', WorkStation::TABLE_CLEANING->value)->where('table_uuid', $table->uuid)->exists()) {
+                throw new InvalidArgumentException($table->name . ' is already queued for cleaning');
+            }
+
+            $this->workQueueService->createJob($restaurant, WorkStation::TABLE_CLEANING, self::CLEANING_MINUTES_PER_SEAT * $table->capacity, table: $table, employee: $employee);
+        });
+    }
+
     //| Waiting
 
     /**
@@ -377,6 +427,7 @@ class WorkService
         DB::transaction(function () use ($restaurant, $customer, $table, $seat, $group) {
             $this->floorService->assertSeatFree($customer, $table, $seat);
             Work::where('customer_uuid', $customer->uuid)->delete();
+            $this->floorService->cancelCleaning($table);
 
             $group ??= $customer->table_uuid === $table->uuid ? $customer->table_group : $this->floorService->getFirstGroup($table);
             $this->workQueueService->createJob($restaurant, WorkStation::WAITING, self::SEATING_MINUTES, table: $table, customer: $customer, seat: $seat, group: $group);
@@ -535,6 +586,9 @@ class WorkService
             $this->workQueueService->clearIfDone($restaurant, $station);
         }
 
+        // After the cleaning of equipment, which counts those without a table to clean as cleaners
+        $this->doTableCleaning($restaurant, $employees, $minutes, $start);
+
         foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
             $this->doWaiting($waiter, $minutes, $start);
         }
@@ -606,6 +660,36 @@ class WorkService
         }
 
         $this->workQueueService->clearIfDone($restaurant, WorkStation::CLEANING);
+    }
+
+    /**
+     * Has each employee cleaning tables work through their queue one table at a time, at their cleaning skill, over a
+     * stretch of time
+     * @param Restaurant $restaurant The restaurant
+     * @param Collection<Employee> $employees The restaurant's employees
+     * @param float $minutes How many minutes pass
+     * @param Carbon $start When the stretch of time started, in the restaurant's time
+     */
+    private function doTableCleaning(Restaurant $restaurant, Collection $employees, float $minutes, Carbon $start): void
+    {
+        foreach ($employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING) && $employee->cleaning_skill > 0) as $cleaner) {
+            // The work they get done, which goes faster than the minutes with a high cleaning skill
+            $budget = $minutes * $cleaner->cleaning_skill;
+            $done = 0.0;
+
+            while ($budget > 0 && ($job = $this->workQueueService->getTableQueue($cleaner)->first()) !== null) {
+                $remaining = $job->getRemaining();
+                if ($budget < $remaining) {
+                    $job->progress = round($job->progress + $budget, 2);
+                    $job->save();
+                    break;
+                }
+
+                $budget = round($budget - $remaining, 4);
+                $done += $remaining / $cleaner->cleaning_skill;
+                $this->workQueueService->finishTableCleaning($restaurant, $job, $cleaner, $start->copy()->addSeconds((int) round($done * 60)));
+            }
+        }
     }
 
     /**

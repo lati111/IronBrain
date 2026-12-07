@@ -143,6 +143,48 @@ class WorkApi extends AbstractServiceApi
     }
 
     /**
+     * Queues a table to be cleaned by an employee, after the tables they have queued already
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $table_uuid The uuid of the table
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function cleanTable(Request $request, string $restaurant_uuid, string $table_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'employee_uuid' => 'required|string|max:255',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $table = $this->findInRestaurant(Table::class, $restaurant, $table_uuid);
+        if ($table === null) {
+            return $this->notFound('Table');
+        }
+
+        $employee = $this->findInRestaurant(Employee::class, $restaurant, $request->get('employee_uuid'));
+        if ($employee === null) {
+            return $this->notFound('Employee');
+        }
+
+        if ($restaurant->isPlayer(Auth::user())) {
+            $denied = $this->denyPlayer($employee);
+            if ($denied !== null) {
+                return $denied;
+            }
+        }
+
+        return $this->attempt($restaurant, sprintf('%s will clean %s', $employee->name, $table->name),
+            fn () => $this->workService->queueTableCleaning($restaurant, $table, $employee));
+    }
+
+    /**
      * Turns a player away from an employee that isn't assigned to them
      * @param Employee|null $employee The employee, or null when there is none
      * @return JsonResponse|null An error response when the employee belongs to someone else, or null when the player

@@ -26,6 +26,7 @@ export function setupStaffDropTargets(): void {
         ['kitchen-prep-area', 'prep'],
         ['kitchen-cooking-area', 'cooking'],
         ['kitchen-cleaning-area', 'cleaning'],
+        ['kitchen-table-cleaning-area', 'table_cleaning'],
     ];
     for (const [id, station] of areas) {
         setupDropTarget(document.getElementById(id) as HTMLElement, EMPLOYEE_MIME, (uuid) => assignEmployee(uuid, station), () => {

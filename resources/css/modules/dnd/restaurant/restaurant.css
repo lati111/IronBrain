@@ -1286,6 +1286,10 @@
     border-color: rgb(20 184 166);
 }
 
+.kitchen-employee-icon[data-station="table_cleaning"] {
+    border-color: rgb(14 165 233);
+}
+
 .kitchen-employee-icon[data-station="cooking"] {
     border-color: rgb(239 68 68);
 }
@@ -1497,6 +1501,27 @@
     height: 100%;
     background-color: rgb(245 158 11);
     transition: width 0.3s ease;
+}
+
+/* The marker of a clean table, which a group seated there takes along as a bonus */
+.service-table-clean {
+    padding: 0 0.375rem;
+    border-radius: 9999px;
+    background-color: rgb(224 242 254);
+    font-size: 0.7rem;
+    color: rgb(3 105 161);
+}
+
+.service-table-clean.hidden {
+    display: none;
+}
+
+.service-table-cleaning {
+    color: rgb(3 105 161);
+}
+
+.service-table-cleaning .service-table-job-bar > div {
+    background-color: rgb(14 165 233);
 }
 
 /*| Finances */

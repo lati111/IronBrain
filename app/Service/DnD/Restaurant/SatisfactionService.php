@@ -44,6 +44,8 @@ class SatisfactionService
     private const int SERVED_IN_TIME = 1;
     /** @var float The share of the waiters' hospitality that counts towards the service */
     public const float HOSPITALITY_SHARE = 0.5;
+    /** @var float The share of the cleaning skill of whoever cleaned a table that counts as satisfaction */
+    public const float CLEANING_SHARE = 0.5;
     /** @var float The share of the service lost for each table a waiter waits beside this one, within their capacity */
     public const float EXTRA_TABLE_PENALTY = 0.1;
     /** @var float The share of the service lost for each table a waiter waits beyond their capacity */
@@ -96,6 +98,7 @@ class SatisfactionService
      * - substitutions: a point for every recipe of an auto-order that was swapped for another
      * - removals: a point of satisfaction, so two of quality, for every part of an auto-order that was taken off
      * - waiter: the hospitality of the waiters, by the share of the time they waited the table
+     * - clean: half the cleaning skill of whoever cleaned the table the group was seated at, as satisfaction
      * - serving: a point for every 5 minutes the food took past the wait offset, or up to 2 for coming in time
      * - bill: a point for every 5 minutes it waited for the bill once it asked for it
      * - crowding: a point of satisfaction, so two of quality, for every other group that shared the table, by the share
@@ -113,6 +116,7 @@ class SatisfactionService
             'substitutions' => (float) -$order->substitutions,
             'removals' => (float) -$order->removals * self::SERVICE_QUALITY_PER_SATISFACTION,
             'waiter' => round($this->getWaiterBonus($order) * self::HOSPITALITY_SHARE, 2),
+            'clean' => round($order->clean_bonus * self::SERVICE_QUALITY_PER_SATISFACTION, 2),
             'serving' => (float) $this->rateServing($order, $now),
             'bill' => $order->bill_requested_at !== null
                 ? (float) -floor($this->minutesBetween($order->bill_requested_at, $now) / self::WAIT_MINUTES_PER_POINT)
@@ -219,6 +223,22 @@ class SatisfactionService
         $members->update(['entrance_wait' => 0]);
 
         return $wait;
+    }
+
+    /**
+     * Moves the clean bonus the customers of a group were seated with onto a new order of theirs. The group has the
+     * bonus of the one with the most
+     * @param Table $table The table
+     * @param int $group The group of the table
+     * @return float The bonus, in satisfaction
+     */
+    public function takeCleanBonus(Table $table, int $group): float
+    {
+        $members = Customer::where('table_uuid', $table->uuid)->where('table_group', $group);
+        $bonus = (float) (clone $members)->max('clean_bonus');
+        $members->update(['clean_bonus' => 0]);
+
+        return $bonus;
     }
 
     /**

@@ -107,7 +107,7 @@ export function openEmployeeModal(uuid: string | null): void {
             name:           employee.name,
             prep_speed:     String(employee.prep_speed),
             prep_quality:   String(employee.prep_quality),
-            cleaning_speed: String(employee.cleaning_speed),
+            cleaning_skill: String(employee.cleaning_skill),
             capacity:       String(employee.capacity),
             cooking_quality: String(employee.cooking_quality),
             hospitality:    String(employee.hospitality),

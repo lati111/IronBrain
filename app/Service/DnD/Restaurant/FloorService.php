@@ -3,6 +3,7 @@
 namespace App\Service\DnD\Restaurant;
 
 use Carbon\Carbon;
+use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\Auth\User;
 use App\Models\DnD\Restaurant\Boost;
 use App\Models\DnD\Restaurant\Customer;
@@ -57,6 +58,8 @@ class FloorService
                 'capacity' => $table->capacity,
                 'room_uuid' => $table->room_uuid,
                 'seated' => (int) $table->customers_count,
+                // The satisfaction from the cleaning skill of whoever cleaned it, until a group is seated there, or null while it is dirty
+                'clean_bonus' => $table->clean_bonus,
             ])->values()->all(),
             'customers' => $customers->map(fn (Customer $customer) => [
                 'uuid' => $customer->uuid,
@@ -91,7 +94,7 @@ class FloorService
                 'uuid' => $employee->uuid,
                 'name' => $employee->name,
                 'icon' => $employee->icon !== null ? asset('img/' . $employee->icon) : null,
-                'cleaning_speed' => $employee->cleaning_speed,
+                'cleaning_skill' => $employee->cleaning_skill,
                 'prep_speed' => $employee->prep_speed,
                 'prep_quality' => $employee->prep_quality,
                 'capacity' => $employee->capacity,
@@ -195,6 +198,8 @@ class FloorService
 
             // A customer seated straight away isn't on their way anymore, nor waiting at the entrance
             Work::where('customer_uuid', $customer->uuid)->delete();
+            $this->cancelCleaning($table);
+            $customer->clean_bonus = $customer->table_uuid === $table->uuid ? $customer->clean_bonus : $this->takeClean($table, $group);
 
             if ($customer->entered_at !== null && $pickedUp !== null) {
                 $customer->entrance_wait = max(0, intdiv($pickedUp->getTimestamp() - $customer->entered_at->getTimestamp(), 60));
@@ -206,6 +211,36 @@ class FloorService
             $customer->entered_at = null;
             $customer->save();
         });
+    }
+
+    /**
+     * Calls off the cleaning of a table that is queued or being cleaned, as a customer is seated there
+     * @param Table $table The table
+     */
+    public function cancelCleaning(Table $table): void
+    {
+        Work::where('station', WorkStation::TABLE_CLEANING->value)->where('table_uuid', $table->uuid)->delete();
+    }
+
+    /**
+     * Takes the clean status of a table for a group being seated there, leaving the table dirty. The group keeps the
+     * bonus, so those seated after the first of them have it as well
+     * @param Table $table The table
+     * @param int $group The group of the table
+     * @return float The clean bonus, or 0 when the table wasn't clean and nobody in the group has one
+     */
+    private function takeClean(Table $table, int $group): float
+    {
+        $table = Table::where('uuid', $table->uuid)->lockForUpdate()->first();
+        if ($table->clean_bonus === null) {
+            return (float) Customer::where('table_uuid', $table->uuid)->where('table_group', $group)->max('clean_bonus');
+        }
+
+        $bonus = $table->clean_bonus;
+        $table->clean_bonus = null;
+        $table->save();
+
+        return $bonus;
     }
 
     /**
@@ -283,6 +318,7 @@ class FloorService
             $customer->table_uuid = null;
             $customer->seat = null;
             $customer->table_group = null;
+            $customer->clean_bonus = 0;
             $customer->entered_at = $toEntrance;
             $customer->save();
         });

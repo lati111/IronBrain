@@ -18,6 +18,8 @@ use Illuminate\Support\Facades\Auth;
  *                                         they wait there to be seated
  * @property integer entrance_wait How many minutes the customer waited at the entrance, until it counts against the
  *                                 service of the next order at their table
+ * @property float clean_bonus The clean bonus of the table they were seated at, until it counts for the next order at
+ *                             their table
  * @property string name The real name of the customer
  * @property string|null hidden_name What players know the customer as until their name is revealed
  * @property bool revealed Whether players know the customer's real name
@@ -62,6 +64,7 @@ class Customer extends RestaurantDataModel
         'seat' => 'integer',
         'table_group' => 'integer',
         'entrance_wait' => 'integer',
+        'clean_bonus' => 'float',
         'revealed' => 'boolean',
         'tip_expectation' => 'integer',
         'tip_rate' => 'float',

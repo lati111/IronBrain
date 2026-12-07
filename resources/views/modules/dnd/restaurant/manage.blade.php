@@ -201,18 +201,15 @@
     <x-modal id="employee-modal">
         <h3 id="employee-modal-title" class="title py-1">New Employee</h3>
         <form id="employee-form" class="flex flex-col gap-3 w-full" style="min-width:34em" onsubmit="event.preventDefault(); saveEmployee()">
-            <x-form.input-wrapper label_text="Name">
-                <input type="text" name="name" class="underlined" maxlength="64" placeholder="Name..." required/>
-            </x-form.input-wrapper>
             <div class="grid grid-cols-2 gap-3">
+                <x-form.input-wrapper label_text="Name">
+                    <input type="text" name="name" class="underlined" maxlength="64" placeholder="Name..." required/>
+                </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Controlled by">
+                    <select name="player_uuid" class="underlined"></select>
+                </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Prep speed">
                     <input type="number" name="prep_speed" class="underlined" min="0" max="100" step="0.01" value="1" title="How fast they prep ingredients, where 1 is the normal speed and 2 twice as fast" required/>
-                </x-form.input-wrapper>
-                <x-form.input-wrapper label_text="Cleaning speed">
-                    <input type="number" name="cleaning_speed" class="underlined" min="0" max="100" step="0.01" value="1" title="How fast they clean up, where 1 is the normal speed and 2 twice as fast" required/>
-                </x-form.input-wrapper>
-                <x-form.input-wrapper label_text="Serving capacity">
-                    <input type="number" name="capacity" class="underlined" min="1" max="100" step="1" value="2" title="How many plates they carry to a table at once" required/>
                 </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Prep quality">
                     <input type="number" name="prep_quality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to the meals they prep, which counts towards the meal's difficulty" required/>
@@ -220,16 +217,19 @@
                 <x-form.input-wrapper label_text="Quality bonus">
                     <input type="number" name="cooking_quality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to meals while they look after the cookers, spread over the whole cooking time" required/>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Cleaning skill">
+                    <input type="number" name="cleaning_skill" class="underlined" min="0" max="100" step="0.01" value="1" title="How fast they clean up, where 1 is the normal speed and 2 twice as fast" required/>
+                </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Hospitality">
                     <input type="number" name="hospitality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to the whole service" required/>
                 </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Waiting capacity">
                     <input type="number" name="waiting_capacity" class="underlined" min="1" max="100" step="1" value="1" title="How many tables they can wait at once" required/>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Serving capacity">
+                    <input type="number" name="capacity" class="underlined" min="1" max="100" step="1" value="2" title="How many plates they carry to a table at once" required/>
+                </x-form.input-wrapper>
             </div>
-            <x-form.input-wrapper label_text="Controlled by">
-                <select name="player_uuid" class="underlined"></select>
-            </x-form.input-wrapper>
             <x-form.input-wrapper label_text="Icon (optional)">
                 <x-form.input.file_uploader name="icon" accepts="image/*"/>
             </x-form.input-wrapper>

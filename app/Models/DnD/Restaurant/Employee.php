@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string|null player_uuid The uuid of the player controlling the employee during service, if any
  * @property string name The name of the employee
  * @property string|null icon The path of the employee's icon
- * @property float cleaning_speed How much faster than normal the employee cleans, so 2 cleans twice as fast
+ * @property float cleaning_skill How much faster than normal the employee cleans, so 2 cleans twice as fast
  * @property float prep_speed How much faster than normal the employee preps, so 2 preps twice as fast
  * @property integer prep_quality How much true quality the employee adds to the meals they prep
  * @property integer cooking_quality How much quality the employee adds to the meals they cook over their whole cooking time
@@ -42,7 +42,7 @@ class Employee extends RestaurantDataModel
 
     /** @inheritdoc */
     protected $casts = [
-        'cleaning_speed' => 'float',
+        'cleaning_skill' => 'float',
         'prep_speed'     => 'float',
         'prep_quality'   => 'integer',
         'capacity'       => 'integer',
@@ -114,7 +114,7 @@ class Employee extends RestaurantDataModel
         return match ($station) {
             // Looking after the cookers as well takes up half of their time
             WorkStation::PREP     => $this->prep_speed * ($this->worksAt(WorkStation::COOKING) ? self::PREP_WHILE_COOKING : 1),
-            WorkStation::CLEANING => $this->cleaning_speed,
+            WorkStation::CLEANING, WorkStation::TABLE_CLEANING => $this->cleaning_skill,
             // Cooking goes at the cookers' speed, as long as someone looks after them
             WorkStation::COOKING  => 1.0,
             // Waiters walk at the same pace

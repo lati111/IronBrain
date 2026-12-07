@@ -1,7 +1,7 @@
 import {formatMoney, setField, setupDropTarget} from "../shared";
 import {OrderTable} from "../orders";
 import {formatShare} from "./breakdown";
-import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedPlate, PLATE_MIME} from "./drag";
+import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedFrom, getDraggedPlate, PLATE_MIME} from "./drag";
 import {createSpan, formatMinutes} from "./elements";
 import {onRightClick} from "./menu";
 import {describeOrder} from "./order-details";
@@ -15,15 +15,17 @@ import {Employee, Order} from "./types";
 /** What a table on the floor shows of the service: its waiter, the waiter's jobs, and how its orders are coming along */
 
 /**
- * Fills a table's element with its waiter and orders, and lets it take plates and waiters dropped on it
+ * Fills a table's element with its waiter, orders and cleaning, and lets it take plates, waiters and cleaners dropped on it
  * @param element The table's element
  * @param table The table
+ * @param occupied Whether customers are seated at the table
  */
-export function renderTableService(element: HTMLElement, table: OrderTable): void {
+export function renderTableService(element: HTMLElement, table: OrderTable & {clean_bonus: number | null}, occupied: boolean): void {
     const orders = getTableOrders(table);
     renderOrders(element, orders);
     renderWaiter(element, table);
     renderWaiterJob(element, table);
+    renderCleaning(element, table);
 
     // A plated portion can be brought to the table when it is still waiting for one of that recipe
     setupDropTarget(element, PLATE_MIME, (uuid) => {
@@ -40,8 +42,34 @@ export function renderTableService(element: HTMLElement, table: OrderTable): voi
     setupDropTarget(element, EMPLOYEE_MIME, (uuid) => assignWaiter(table, uuid), () => {
         const employee = getDraggedEmployee();
         const waiter = getWaiter(table);
-        return employee !== null && !employee.tables.includes(table.uuid) && (waiter === null || canControl(waiter));
+        return employee !== null && getDraggedFrom() !== 'table_cleaning' && !employee.tables.includes(table.uuid)
+            && (waiter === null || canControl(waiter));
     });
+
+    // The duplicate icon of an employee cleaning tables, dropped on a table without customers, queues it to be cleaned
+    setupDropTarget(element, EMPLOYEE_MIME, (uuid) => {
+        postParameters(`/table/${table.uuid}/clean`, {employee_uuid: uuid}, false);
+    }, () => getDraggedFrom() === 'table_cleaning' && !occupied && getDraggedEmployee() !== null);
+}
+
+//| Cleaning
+
+/** Shows whether the table is clean, or who is cleaning it and how long until they are done */
+function renderCleaning(element: HTMLElement, table: OrderTable & {clean_bonus: number | null}): void {
+    const badge = element.querySelector('[data-clean]') as HTMLElement;
+    badge.classList.toggle('hidden', table.clean_bonus === null);
+    if (table.clean_bonus !== null) badge.title = `Clean: adds ${formatShare(table.clean_bonus)} satisfaction to the next group seated`;
+
+    const container = element.querySelector('[data-clean-job]') as HTMLElement;
+    const jobs = (getServiceState()?.table_cleaning ?? []).filter((job) => job.table_uuid === table.uuid);
+    container.classList.toggle('hidden', jobs.length === 0);
+    if (jobs.length === 0) return;
+
+    const job = jobs[0];
+    const cleaner = getServiceState()!.employees.find((employee) => employee.uuid === job.employee_uuid);
+    const time = job.minutes_left !== null ? formatMinutes(job.minutes_left) : 'no cleaner';
+    setField(container, 'job', `${cleaner?.name ?? 'Cleaning'} cleans · ${time}`);
+    (container.querySelector('[data-clean-job-fill]') as HTMLElement).style.width = `${Math.round(job.progress * 100)}%`;
 }
 
 //| Waiters

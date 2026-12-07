@@ -5,19 +5,22 @@ namespace App\Enum\DnD\Restaurant;
 /**
  * Where employees work and work is queued. The prep and cleaning areas of the kitchen each have a queue worked through
  * by the employees there, while waiting has a queue for every table, worked through by its waiter. The cooking area
- * has no queue, as meals cook in the cookers, but only while someone works there. The case values are the internal
- * codes stored in the database, while the labels are what is displayed to the user
+ * has no queue, as meals cook in the cookers, but only while someone works there. Cleaning the tables of the floor has
+ * a queue for every employee working there. The case values are the internal codes stored in the database, while the
+ * labels are what is displayed to the user
  */
 enum WorkStation: string
 {
     /** Prepping planned meals, at the employees' prep speed */
-    case PREP     = 'prep';
-    /** Cleaning dirty equipment, at the employees' cleaning speed */
-    case CLEANING = 'cleaning';
+    case PREP           = 'prep';
+    /** Cleaning dirty equipment, at the employees' cleaning skill */
+    case CLEANING       = 'cleaning';
+    /** Cleaning the tables of the floor, which only those working here do and nothing else, at their cleaning skill */
+    case TABLE_CLEANING = 'table_cleaning';
     /** Looking after the cookers, which only cook while someone does */
-    case COOKING  = 'cooking';
+    case COOKING        = 'cooking';
     /** Taking orders and bringing plated portions, by the waiter of the table, at normal speed */
-    case WAITING  = 'waiting';
+    case WAITING        = 'waiting';
 
     /**
      * Gets the display name of the work area
@@ -26,10 +29,11 @@ enum WorkStation: string
     public function label(): string
     {
         return match ($this) {
-            self::PREP     => 'Prep',
-            self::CLEANING => 'Cleaning',
-            self::COOKING  => 'Cooking',
-            self::WAITING  => 'Waiting',
+            self::PREP           => 'Prep',
+            self::CLEANING       => 'Dishwashing',
+            self::TABLE_CLEANING => 'Cleaning',
+            self::COOKING        => 'Cooking',
+            self::WAITING        => 'Waiting',
         };
     }
 
@@ -48,7 +52,7 @@ enum WorkStation: string
      */
     public static function assignable(): array
     {
-        return [self::PREP, self::COOKING, self::CLEANING];
+        return [self::PREP, self::COOKING, self::CLEANING, self::TABLE_CLEANING];
     }
 
     /**

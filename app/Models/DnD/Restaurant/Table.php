@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name of the table
  * @property integer capacity How many customers can be seated at the table
  * @property string|null employee_uuid The uuid of the employee waiting the table, who takes its orders
+ * @property float|null clean_bonus The satisfaction from the cleaning skill of whoever cleaned the table, until a group is seated there, or
+ *                                  null while the table is not clean
  */
 class Table extends RestaurantDataModel
 {
@@ -24,6 +26,7 @@ class Table extends RestaurantDataModel
     /** @inheritdoc */
     protected $casts = [
         'capacity' => 'integer',
+        'clean_bonus' => 'float',
     ];
 
     //| Relationships
