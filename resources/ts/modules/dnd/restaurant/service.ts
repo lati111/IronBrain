@@ -11,11 +11,11 @@ import {describeOrder, openBill, openOrderDetails} from "./kitchen/order-details
 import {getCustomerTone} from "./kitchen/order-status";
 import {getAddButton, initSidebar, KitchenTab, renderKitchenTab, renderSidebarList} from "./kitchen/sidebar";
 import {
-    canControl, getServiceState, isIdle, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
+    canControl, getServiceState, isOnline, isPlayer, mayWait, mayWaitAny, onServiceState, post as postService, postParameters, refreshServiceState,
 } from "./kitchen/state";
 import {assignWaiter, getTableOrders, getWaiter, renderTableService} from "./kitchen/tables";
 import {setTooltip, TooltipContent} from "./kitchen/tooltip";
-import {LogEvent, Order} from "./kitchen/types";
+import {LogEvent, Order, ServiceState} from "./kitchen/types";
 import {openOrderModal, SeatedCustomer} from "./orders";
 import {describePhase} from "./phases";
 import "./shift";
@@ -90,8 +90,6 @@ interface Floor {
     customers: Customer[];
     /** The guestlist's groups, which only whoever runs the restaurant gets */
     guest_groups?: GuestGroup[];
-    /** How many changes the restaurant had seen, when fetched by itself rather than returned by a change */
-    version?: number;
 }
 
 /** Where a dragged customer comes from: the entrance, or the seat they are seated on */
@@ -112,6 +110,8 @@ let activeTab: SidebarTab = 'events';
 let apiUrl = '';
 let serviceUrl = '';
 let floor: Floor = {rooms: [], tables: [], customers: []};
+/** The floor last taken from the service state, so showing that state again doesn't undo a change made since */
+let fetchedFloor: Floor | null = null;
 
 /** The customers waiting at the entrance, in order of arrival */
 function getEntrance(): Customer[] {
@@ -134,9 +134,15 @@ async function init(): Promise<void> {
 
     initEvents(openEvent, showEvents, () => activeTab === 'events' && !document.getElementById('inventory-sidebar')!.classList.contains('collapsed'));
     // Tables show their orders, and the sidebar the ingredients, which come with the kitchen's state
-    onServiceState(() => {
-        renderFloor();
-        if (activeTab !== 'customer') renderSidebar();
+    onServiceState((state: ServiceState & {floor?: Floor}) => {
+        // The floor comes along when the service is fetched in full, so one refresh keeps both up to date
+        if (state.floor !== undefined && state.floor !== fetchedFloor) {
+            fetchedFloor = floor = state.floor;
+            render();
+        } else {
+            renderFloor();
+            if (activeTab !== 'customer') renderSidebar();
+        }
         renderNotifications();
         offerOrder();
         offerLeaving();
@@ -165,30 +171,7 @@ async function init(): Promise<void> {
     showWhileDragging(edge, CUSTOMER_MIME);
     showWhileDragging(document.getElementById('service-entrance') as HTMLElement, CUSTOMER_MIME);
 
-    const response = await getData(apiUrl);
-    setFloor(response.data);
     await kitchen;
-
-    // Customers are seated by others as well, so the floor is refreshed along with the kitchen
-    setInterval(refreshFloor, FLOOR_REFRESH_INTERVAL);
-}
-
-/** How often the floor is refreshed, in milliseconds */
-const FLOOR_REFRESH_INTERVAL = 5000;
-
-async function refreshFloor(): Promise<void> {
-    if (!isIdle()) return;
-
-    // Nothing comes back but that it is unchanged, while nothing changed since the floor was last fetched
-    const query = new FormData();
-    if (floor.version !== undefined) query.append('version', String(floor.version));
-
-    try {
-        const response = await getData(apiUrl, query);
-        if (isIdle() && !response.data.unchanged) setFloor(response.data);
-    } catch {
-        // Tried again on the next refresh
-    }
 }
 
 function setFloor(data: Floor): void {

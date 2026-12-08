@@ -6,6 +6,7 @@ use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Service\DnD\Restaurant\EventService;
+use App\Service\DnD\Restaurant\FloorService;
 use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\InventoryService;
 use App\Service\DnD\Restaurant\OrderService;
@@ -37,14 +38,16 @@ class ServiceApi extends AbstractServiceApi
         private readonly VisitService $visitService,
         private readonly InventoryService $inventoryService,
         private readonly GuestlistService $guestlistService,
+        private readonly FloorService $floorService,
     )
     {
         parent::__construct($serviceStateService);
     }
 
     /**
-     * Gets the state of the restaurant's service: its clock and its kitchen. A refresh that gives the version it last
-     * saw only gets told nothing changed, when that is the case
+     * Gets the state of the restaurant's service: its clock and its kitchen, along with its floor so one refresh keeps
+     * the whole page up to date. A refresh that gives the version it last saw only gets told nothing changed, when that
+     * is the case
      * @param Request $request The request parameters as given by Laravel
      * @param string $restaurant_uuid The uuid of the restaurant
      * @return JsonResponse The service state in JSON format
@@ -66,7 +69,7 @@ class ServiceApi extends AbstractServiceApi
             ]);
         }
 
-        return $this->respond(Response::HTTP_OK, 'Service retrieved', $this->getState($restaurant));
+        return $this->respond(Response::HTTP_OK, 'Service retrieved', $this->getState($restaurant) + ['floor' => $this->floorService->getFloor($restaurant)]);
     }
 
     /**

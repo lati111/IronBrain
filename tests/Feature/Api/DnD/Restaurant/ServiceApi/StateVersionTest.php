@@ -53,6 +53,15 @@ class StateVersionTest extends AbstractFeatureTester
         $this->assertTrue($this->fetch('api.dnd.restaurant.service.get', $changed)->json('data.unchanged'));
     }
 
+    public function test_the_service_comes_with_the_floor(): void
+    {
+        $service = $this->fetch('api.dnd.restaurant.service.get');
+        $floor = $this->fetch('api.dnd.restaurant.floor.get');
+
+        $this->assertEquals($floor->json('data.tables'), $service->json('data.floor.tables'));
+        $this->assertEquals($floor->json('data.customers'), $service->json('data.floor.customers'));
+    }
+
     public function test_the_floor_is_unchanged_until_something_changes(): void
     {
         $version = $this->fetch('api.dnd.restaurant.floor.get')->json('data.version');

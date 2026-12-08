@@ -14,7 +14,7 @@ let online: string[] = [];
 const stateListeners: ((state: ServiceState) => void)[] = [];
 
 /** How often the service is refreshed, in milliseconds, so changes made by others show up */
-const REFRESH_INTERVAL = 5000;
+const REFRESH_INTERVAL = 2000;
 /** Counts the changes posted, so a refresh that started before one doesn't overwrite what it returned */
 let changeCount = 0;
 let dragging = false;
