@@ -198,6 +198,54 @@ class AutoOrderTest extends AbstractFeatureTester
         $this->assertTrue($customer->fresh()->auto_order[0]['recommendation']);
     }
 
+    public function test_substitutes_are_left_to_the_order_taker_as_a_suggestion(): void
+    {
+        $cola = $this->createRecipe('Cola', 3, 'drink', 'soda');
+        $this->createRecipe('Steak', 12, 'dish');
+        $customer = $this->seatCustomer([['type' => 'drink', 'categories' => ['wine'], 'accepts_substitutes' => true]]);
+
+        [$items, $complete] = $this->placeOrders();
+        $this->assertCount(0, $items);
+        $this->assertFalse($complete);
+
+        $pending = $this->service->describePending($this->order, $this->restaurant)[0];
+        $this->assertEquals([], $pending['choices']);
+        $this->assertEquals([$cola->uuid], array_column($pending['substitutes'], 'uuid'));
+
+        $this->order->status = Order::STATUS_TAKEN;
+        $this->service->resolveOption($this->order, $this->restaurant, $customer->fresh(), 0, $cola);
+        $this->assertEquals(1, $this->order->substitutions);
+        $this->assertEquals(['Cola'], $this->order->Items()->pluck('name')->all());
+    }
+
+    public function test_substitutes_are_not_suggested_without_accepting_them(): void
+    {
+        $cola = $this->createRecipe('Cola', 3, 'drink', 'soda');
+        $customer = $this->seatCustomer([['type' => 'drink', 'categories' => ['wine']]]);
+
+        $this->placeOrders();
+
+        $this->assertEquals([], $this->service->describePending($this->order, $this->restaurant)[0]['substitutes']);
+        $this->order->status = Order::STATUS_TAKEN;
+        $this->expectException(\InvalidArgumentException::class);
+        $this->service->resolveOption($this->order, $this->restaurant, $customer->fresh(), 0, $cola);
+    }
+
+    public function test_substitutes_avoid_what_is_refused_and_flag_what_is_over_budget(): void
+    {
+        $this->createRecipe('Cola', 3, 'drink', 'soda');
+        $wine = $this->createRecipe('Fine wine', 20, 'drink', 'wine');
+        $customer = $this->seatCustomer([['type' => 'drink', 'categories' => ['beer'], 'forbidden_categories' => ['soda'], 'budget' => 5, 'accepts_substitutes' => true]]);
+        $this->takeOrder();
+
+        $substitutes = $this->service->describePending($this->order, $this->restaurant)[0]['substitutes'];
+        $this->assertEquals([$wine->uuid], array_column($substitutes, 'uuid'));
+        $this->assertEquals([true], array_column($substitutes, 'over_budget'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $wine);
+    }
+
     public function test_order_with_an_auto_order_stays_taken_for_the_waiter(): void
     {
         $this->createRecipe('Soup', 5);
@@ -422,7 +470,7 @@ class AutoOrderTest extends AbstractFeatureTester
         $this->assertEquals(0, $this->order->fresh()->substitutions);
     }
 
-    public function test_accepted_variant_costs_a_point_of_quality(): void
+    public function test_accepted_variant_costs_nothing(): void
     {
         $soup = $this->createRecipe('Soup', 5);
         $variant = $this->createRecipe('Spicy soup', 6);
@@ -431,11 +479,40 @@ class AutoOrderTest extends AbstractFeatureTester
         $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_variants' => true]]);
         $this->takeOrder();
 
+        $pending = $this->service->describePending($this->order, $this->restaurant)[0];
+        $this->assertEquals([false, false], array_column($pending['choices'], 'penalty'));
+
         $this->settle($customer, $variant);
 
-        $order = $this->order->fresh();
-        $this->assertEquals(1, $order->substitutions);
-        $this->assertEquals(-1, app(SatisfactionService::class)->getServiceStages($order, $this->restaurant->getNow())['substitutions']);
+        $this->assertEquals(0, $this->order->fresh()->substitutions);
+    }
+
+    public function test_variants_are_not_offered_without_accepting_them(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $variant = $this->createRecipe('Spicy soup', 6);
+        $variant->parent_uuid = $soup->uuid;
+        $variant->save();
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $variant);
+    }
+
+    public function test_criteria_can_be_filled_by_a_variant(): void
+    {
+        $juice = $this->createRecipe('Apple juice', 4, 'drink');
+        $variant = $this->createRecipe('Sapphire apple juice', 6, 'drink');
+        $variant->parent_uuid = $juice->uuid;
+        $variant->save();
+        $this->addIngredient($variant, 'Sapphire apple');
+        $this->seatCustomer([['type' => 'drink', 'ingredients' => ['sapphire apple']]]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertEquals([$variant->uuid], $items->pluck('recipe_uuid')->all());
+        $this->assertEquals(0, $this->order->fresh()->substitutions);
     }
 
     public function test_substitute_is_only_taken_when_accepted(): void

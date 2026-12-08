@@ -101,7 +101,8 @@ class AutoOrderService
      * @param Customer $customer The customer the part is of
      * @param int $index The place of the part in their auto-order
      * @param Recipe|null $recipe The recipe they picked, or null to take it off
-     * @throws InvalidArgumentException Thrown when the part is no longer waiting, or the recipe isn't one they accept
+     * @throws InvalidArgumentException Thrown when the part is no longer waiting, or the recipe isn't one they accept,
+     *                                  which includes substitutes for a part that doesn't allow them
      */
     public function resolveOption(Order $order, Restaurant $restaurant, Customer $customer, int $index, ?Recipe $recipe): void
     {
@@ -116,12 +117,16 @@ class AutoOrderService
         if ($recipe === null) {
             $order->removals++;
         } else {
-            if (!$this->getChoices($customer, $option, $recipes, $sales)->contains('uuid', $recipe->uuid)) {
+            $substitute = $this->getSubstitutes($customer, $option, $recipes, $sales)->contains('uuid', $recipe->uuid);
+            if (!$substitute && !$this->getChoices($customer, $option, $recipes, $sales)->contains('uuid', $recipe->uuid)) {
                 throw new InvalidArgumentException($recipe->name . ' is not something ' . $customer->name . ' accepts');
+            }
+            if ($substitute && !$this->affordable($customer, $recipe, $option, $sales, 0, 0)) {
+                throw new InvalidArgumentException($recipe->name . ' is over the budget of ' . $customer->name);
             }
 
             $this->addItem($order, $customer, $recipe, $sales);
-            if (!empty($option['recipe_uuid']) && $option['recipe_uuid'] !== $recipe->uuid) {
+            if ($substitute || $this->costsQuality($option, $recipe)) {
                 $order->substitutions++;
             }
         }
@@ -140,7 +145,8 @@ class AutoOrderService
      * @param Order $order The order
      * @param Restaurant $restaurant The restaurant
      * @return array[] The parts, each with the customer, its place in their auto-order, what they ask for, the
-     *                 recipes that can be picked for it and, when there are none, the reason why
+     *                 recipes that can be picked for it and, when there are none, the reason why and the substitutes
+     *                 that can be suggested instead
      */
     public function describePending(Order $order, Restaurant $restaurant): array
     {
@@ -169,9 +175,13 @@ class AutoOrderService
                     'forbidden_tags' => $option['forbidden_tags'] ?? [],
                     'ingredients' => $option['ingredients'] ?? [],
                     'forbidden_ingredients' => $option['forbidden_ingredients'] ?? [],
-                    'choices' => $choices->map(fn (Recipe $recipe) => ['uuid' => $recipe->uuid, 'name' => $recipe->name, 'price' => $sales[$recipe->uuid] ?? $recipe->price])
+                    'choices' => $choices->map(fn (Recipe $recipe) => ['uuid' => $recipe->uuid, 'name' => $recipe->name, 'price' => $sales[$recipe->uuid] ?? $recipe->price, 'penalty' => $this->costsQuality($option, $recipe)])
                         ->values()->all(),
-                    'reason' => $choices->isEmpty() ? $this->getImpossibleReason($customer, $option, $recipes) : null,
+                    'substitutes' => $this->getSubstitutes($customer, $option, $recipes, $sales)
+                        ->map(fn (Recipe $recipe) => ['uuid' => $recipe->uuid, 'name' => $recipe->name, 'price' => $sales[$recipe->uuid] ?? $recipe->price,
+                            'over_budget' => !$this->affordable($customer, $recipe, $option, $sales, 0, 0)])
+                        ->values()->all(),
+                'reason' => $choices->isEmpty() ? $this->getImpossibleReason($customer, $option, $recipes) : null,
                 ];
             }
         }
@@ -182,7 +192,7 @@ class AutoOrderService
     /**
      * Has a group that can't be given anything to order give up on it: what they asked for is taken off, which costs a
      * point of satisfaction each, so the group asks for the bill and leaves unsatisfied. Only done when everyone in the
-     * group has an auto-order and none of its parts can be ordered
+     * group has an auto-order and none of its parts can be ordered, not even as a substitute
      * @param Order $order The order that is being taken
      * @param Restaurant $restaurant The restaurant
      * @return bool Whether the group gave up
@@ -191,7 +201,7 @@ class AutoOrderService
     {
         $customers = $order->getMembers()->get();
         $pending = $this->describePending($order, $restaurant);
-        if ($pending === [] || $order->Items()->where('round', $order->round)->exists() || $customers->whereNull('auto_order')->isNotEmpty() || collect($pending)->contains(fn (array $part) => $part['reason'] === null)) {
+        if ($pending === [] || $order->Items()->where('round', $order->round)->exists() || $customers->whereNull('auto_order')->isNotEmpty() || collect($pending)->contains(fn (array $part) => $part['reason'] === null || in_array(false, array_column($part['substitutes'], 'over_budget'), true))) {
             return false;
         }
 
@@ -250,6 +260,23 @@ class AutoOrderService
         return $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && ($recipe->uuid === $asked->uuid
             || (!empty($option['accepts_variants']) && $recipe->parent_uuid === $asked->uuid)
             || (!empty($option['accepts_substitutes']) && !empty($asked->category) && $recipe->category === $asked->category)));
+    }
+
+    /**
+     * Checks whether ordering a recipe for a part of an auto-order costs the service a point of quality. A variant of
+     * the recipe asked for is an option on the menu in its own right, so it costs nothing
+     * @param array $option The part of the auto-order
+     * @param Recipe $recipe The recipe that is ordered for it
+     * @return bool Whether it is another recipe than the one asked for, and not a variant of it
+     */
+    private function costsQuality(array $option, Recipe $recipe): bool
+    {
+        $asked = $option['recipe_uuid'] ?? null;
+        if (empty($asked) || $asked === $recipe->uuid) {
+            return false;
+        }
+
+        return empty($option['accepts_variants']) || $recipe->parent_uuid !== $asked;
     }
 
     /**
@@ -365,6 +392,39 @@ class AutoOrderService
         }
 
         return [$chosen, $unfilled, $cooking];
+    }
+
+    /**
+     * Gets the recipes that can be suggested for a part of an auto-order nothing fits, when it accepts substitutes. They
+     * are of the same type, without anything the customer refuses, but not necessarily of the
+     * categories, tags and ingredients they wanted
+     * @param Customer $customer The customer
+     * @param array $option The part of their auto-order
+     * @param Collection<int, Recipe> $recipes The recipes of the restaurant
+     * @param array<string, float> $sales The sale prices, keyed by recipe uuid
+     * @return Collection<int, Recipe> The recipes, over budget ones included, none unless a recommendation of criteria
+     *                                  accepts substitutes and nothing fits it
+     */
+    private function getSubstitutes(Customer $customer, array $option, Collection $recipes, array $sales): Collection
+    {
+        if (empty($option['accepts_substitutes']) || empty($option['recommendation']) || $this->getChoices($customer, $option, $recipes, $sales)->isNotEmpty()) {
+            return collect();
+        }
+
+        $criteria = $this->getSubstituteCriteria($option);
+
+        return $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $criteria));
+    }
+
+    /**
+     * Gets what a recipe has to meet to substitute for a part of an auto-order nothing fits: the same type, without
+     * anything they refuse, but not the categories, tags and ingredients they wanted
+     * @param array $option The part of the auto-order
+     * @return array The criteria
+     */
+    private function getSubstituteCriteria(array $option): array
+    {
+        return array_merge($option, ['categories' => [], 'tags' => [], 'ingredients' => []]);
     }
 
     /**

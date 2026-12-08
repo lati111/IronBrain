@@ -693,7 +693,7 @@ class GuestlistApi extends AbstractApi
         $order = [];
         foreach ($request->get('auto_order') ?? [] as $entry) {
             $recipeUuid = $this->normalizeText($entry['recipe_uuid'] ?? null);
-            // A set recipe has no criteria, and criteria have no use for substitutes
+            // A set recipe has no criteria, and criteria only use substitutes for when nothing fits them
             $chance = (int) ($entry['chance'] ?? AutoOrderService::DEFAULT_CHANCE);
             $meal = $entry['meal'] ?? OrderMeal::MAIN;
             $option = $recipeUuid !== null ? [
@@ -707,6 +707,7 @@ class GuestlistApi extends AbstractApi
                 'meal' => $meal,
                 'chance' => $chance,
                 'recommendation' => (bool) ($entry['recommendation'] ?? false),
+                'accepts_substitutes' => (bool) ($entry['accepts_substitutes'] ?? false),
                 'type' => $this->normalizeText($entry['type'] ?? null),
                 'categories' => Recipe::splitTags(implode(',', $entry['categories'] ?? [])),
                 'forbidden_categories' => Recipe::splitTags(implode(',', $entry['forbidden_categories'] ?? [])),

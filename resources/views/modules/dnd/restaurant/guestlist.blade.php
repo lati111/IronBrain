@@ -150,12 +150,12 @@
                     <input type="text" data-option="forbidden_ingredients" class="underlined" maxlength="255" placeholder="None of these ingredients..."/>
                 </x-form.input-wrapper>
             </div>
-            {{--| What the order taker may do to what is ordered, which costs the service a point of quality, or whether they ask for a recipe that fits |--}}
+            {{--| What the order taker may swap what is ordered for, where only substitutes cost the service a point of quality |--}}
             <div class="grid grid-cols-3 gap-3">
-                <label class="flex items-center justify-center gap-2" title="The order taker may suggest a variant of the recipe">
+                <label class="flex items-center justify-center gap-2" data-field="recipe" title="The order taker may pick a variant of the recipe instead, at no penalty">
                     <input type="checkbox" data-option="accepts_variants" class="w-4 h-4"/> Accepts variants
                 </label>
-                <label class="flex items-center justify-center gap-2" title="The order taker may suggest any recipe of the same category">
+                <label class="flex items-center justify-center gap-2" title="The order taker may suggest any recipe of the same category. Without a set recipe, a recipe of the same type that avoids what they refuse is ordered when nothing fits the criteria">
                     <input type="checkbox" data-option="accepts_substitutes" class="w-4 h-4"/> Accepts substitutes
                 </label>
                 <label class="flex items-center justify-center gap-2" data-field="criteria" title="They ask for a recipe that fits, which the order taker chooses">

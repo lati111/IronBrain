@@ -26,7 +26,8 @@ export function describeOption(option: OrderOption): string {
         ...option.ingredients.map((ingredient) => `with ${ingredient}`),
         ...option.forbidden_ingredients.map((ingredient) => `without ${ingredient}`),
     ].filter((part) => part !== null);
-    return `${chance}${option.recommendation ? 'recommended' : 'any'} ${criteria.join(' ')}`;
+    const substitutes = option.accepts_substitutes && !option.recommendation ? ' (accepts substitutes)' : '';
+    return `${chance}${option.recommendation ? 'recommended' : 'any'} ${criteria.join(' ')}${substitutes}`;
 }
 
 /** Describes what a guest orders by themselves */
@@ -100,7 +101,7 @@ export function addOrderOption(meal: OrderMeal, option: OrderOption | null = nul
     recipe.append(new Option('Any recipe that fits the criteria', ''));
     recipe.append(...state.guestlist.recipes.map((recipe) => new Option(recipe.name, recipe.uuid)));
     recipe.value = option?.recipe_uuid ?? '';
-    // A set recipe has no use for criteria, and criteria have no use for what may replace a set recipe
+    // A set recipe has no use for criteria, and variants only exist for a set recipe
     const showFields = () => {
         row.querySelectorAll('[data-field="criteria"]').forEach((field) => field.classList.toggle('hidden', recipe.value !== ''));
         row.querySelectorAll('[data-field="recipe"]').forEach((field) => field.classList.toggle('hidden', recipe.value === ''));

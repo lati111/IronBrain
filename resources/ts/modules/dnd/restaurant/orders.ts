@@ -303,7 +303,7 @@ function renderPendingOptions(): void {
 /**
  * Creates the row of a part of an auto-order, where a recipe is picked for it or it is taken off. A recipe the customer
  * asked for by name is ordered as it is while it can be made, and otherwise another can be picked, which costs the
- * service a point of quality. Taking it off costs a point of satisfaction
+ * service a point of quality unless it is a variant of it. Taking it off costs a point of satisfaction
  */
 function createPendingRow(option: PendingOption): HTMLElement {
     const row = document.createElement('li');
@@ -316,9 +316,22 @@ function createPendingRow(option: PendingOption): HTMLElement {
     refuse.title = 'Takes it off the order, which costs a point of satisfaction';
     refuse.addEventListener('click', () => settlePendingOption(option, null));
 
-    // With nothing to pick, only the reason is shown and the part can be taken off
+    // With nothing to pick, only the reason is shown and the part can be taken off, or an alternative suggested
     if (option.reason !== null) {
-        row.append(createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate'), refuse, createSpan(option.reason, 'order-item-reason'));
+        const request = createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate');
+        const reason = createSpan(option.reason, 'order-item-reason');
+        if (option.substitutes.length === 0) {
+            row.append(request, refuse, reason);
+            return row;
+        }
+
+        const suggest = document.createElement('button');
+        suggest.type = 'button';
+        suggest.className = 'interactive px-2 text-sm';
+        suggest.textContent = 'Suggest alternative';
+        suggest.title = 'Offers something else, which costs the service a point of quality';
+        suggest.addEventListener('click', () => row.replaceChildren(request, ...createSubstitutePicker(option), refuse));
+        row.append(request, suggest, refuse, reason);
         return row;
     }
 
@@ -336,8 +349,7 @@ function createPendingRow(option: PendingOption): HTMLElement {
         select.className = 'underlined text-sm w-40';
         if (option.recommendation) select.appendChild(new Option('Pick a recipe', ''));
         for (const recipe of option.choices) {
-            const swapped = !option.recommendation && recipe.uuid !== option.recipe_uuid;
-            select.appendChild(new Option(`${recipe.name}${swapped ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
+            select.appendChild(new Option(`${recipe.name}${recipe.penalty ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
         }
         select.value = option.recipe_uuid ?? '';
         select.addEventListener('change', () => accept.disabled = select.value === '');
@@ -353,6 +365,25 @@ function createPendingRow(option: PendingOption): HTMLElement {
 
     row.append(createSpan(`${option.customer_name}: ${describeRequest(option)}`, 'flex-1 truncate'), choice, accept, refuse);
     return row;
+}
+
+/** Creates the list of substitutes for a part of an auto-order and the button to order the one picked from it */
+function createSubstitutePicker(option: PendingOption): HTMLElement[] {
+    const select = document.createElement('select');
+    select.className = 'underlined text-sm w-40';
+    for (const recipe of option.substitutes) {
+        const entry = new Option(`${recipe.name} (-1 quality) · ${formatMoney(recipe.price)}${recipe.over_budget ? ' · over budget' : ''}`, recipe.uuid);
+        entry.disabled = recipe.over_budget;
+        select.appendChild(entry);
+    }
+    select.selectedIndex = option.substitutes.findIndex((recipe) => !recipe.over_budget);
+
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'interactive px-2 text-sm';
+    accept.textContent = 'Order';
+    accept.addEventListener('click', () => settlePendingOption(option, select.value));
+    return [select, accept];
 }
 
 /** Orders the recipe picked for a part of an auto-order, or takes it off the order when none is given */

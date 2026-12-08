@@ -275,7 +275,9 @@ export interface PendingOption {
     ingredients: string[];
     forbidden_ingredients: string[];
     /** The recipes that can be picked for it */
-    choices: {uuid: string, name: string, price: number}[];
+    choices: {uuid: string, name: string, price: number, penalty: boolean}[];
+    /** The recipes that can be suggested instead when nothing can be picked for it and it accepts substitutes */
+    substitutes: {uuid: string, name: string, price: number, over_budget: boolean}[];
     /** Why nothing can be picked for it, when there are no choices */
     reason: string | null;
 }
