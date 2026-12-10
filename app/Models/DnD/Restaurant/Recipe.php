@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The display name of the recipe
  * @property string type What kind of recipe it is, such as a meal
  * @property string|null category The category of the recipe, which other recipes can require any meal of
- * @property CookerType|null cooker_type The type of cooker the dish is cooked in, or null for any
+ * @property CookerType|null cooker_type The type of cooker the dish is cooked in, or null for none, which skips cooking
  * @property string|null tags The tags of the recipe, comma separated, such as vegetarian
  * @property string|null description The description of the recipe
  * @property float price The price the recipe sells for

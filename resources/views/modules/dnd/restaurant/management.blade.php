@@ -421,7 +421,7 @@
                     <textarea name="description" class="underlined" rows="2"></textarea>
                 </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Cooker type">
-                    <select name="cooker_type" class="underlined" title="The type of cooker it is cooked in. A cooker modifier lets another type cook it" dusk="recipe-cooker-type">
+                    <select name="cooker_type" class="underlined" title="The type of cooker it is cooked in. A cooker modifier lets another type cook it. With none, it is ready to serve once prepped" dusk="recipe-cooker-type">
                         <option value="">None</option>
                         @foreach(\App\Enum\DnD\Restaurant\CookerType::cases() as $cookerType)
                             <option value="{{$cookerType->value}}">{{$cookerType->label()}}</option>

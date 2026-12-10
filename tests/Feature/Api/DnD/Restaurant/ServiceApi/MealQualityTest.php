@@ -90,6 +90,21 @@ class MealQualityTest extends AbstractFeatureTester
         $this->assertTrue($this->describe($response, $meal)['finished']);
     }
 
+    public function test_meals_without_a_cooker_type_are_ready_to_serve_once_prepped(): void
+    {
+        $this->recipe->cooker_type = null;
+        $this->recipe->save();
+        $meal = $this->createTestMeal($this->restaurant, $this->recipe);
+
+        $this->mealAction('prepare', $meal)->assertOk();
+        $response = $this->advance(10);
+
+        $meal->refresh();
+        $this->assertEquals(Meal::STATUS_SERVING, $meal->status);
+        $this->assertNotNull($meal->finished_at);
+        $this->assertTrue($this->describe($response, $meal)['finished']);
+    }
+
     public function test_their_prep_containers_are_emptied(): void
     {
         $this->recipe->cooking_time = 0;

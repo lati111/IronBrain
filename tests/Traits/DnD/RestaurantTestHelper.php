@@ -152,6 +152,7 @@ trait RestaurantTestHelper
         $recipe->difficulty = 0;
         $recipe->prep_time = 10;
         $recipe->cooking_time = 20;
+        $recipe->cooker_type = CookerType::STOVE;
         $recipe->fresh_for = 30;
         $recipe->servable_for = 6;
         $recipe->expires_in = 2;

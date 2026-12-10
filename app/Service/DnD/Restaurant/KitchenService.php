@@ -151,8 +151,8 @@ class KitchenService
     /**
      * Finishes prepping a planned meal, once the prep area has worked through it. It gains the prep quality of the
      * best employee at prep, and the bonus quality and multiplier of its prep equipment. The prep equipment becomes dirty, except
-     * containers, which hold the prepped meal until it cooks. A recipe without cooking time skips the cooker,
-     * and is ready to serve straight away, unless it is still waiting on other meals to be put in
+     * containers, which hold the prepped meal until it cooks. A recipe without cooking time or without a cooker type
+     * skips the cooker, and is ready to serve straight away, unless it is still waiting on other meals to be put in
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @param Carbon|null $at When the prep finished, in the restaurant's time, or null for now
@@ -185,14 +185,16 @@ class KitchenService
     }
 
     /**
-     * Makes a prepped meal that needs no cooking ready to serve, once every other meal it takes has been put in
+     * Makes a prepped meal that needs no cooking, as it has no cooking time or no cooker type, ready to serve once
+     * every other meal it takes has been put in
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @param Carbon $now The restaurant's current time
      */
     private function skipCookingIfReady(Restaurant $restaurant, Meal $meal, Carbon $now): void
     {
-        if ($meal->status === Meal::STATUS_PREPPED && $meal->getRecipe()->cooking_time <= 0 && $this->getMissingMeals($meal) === []) {
+        $recipe = $meal->getRecipe();
+        if ($meal->status === Meal::STATUS_PREPPED && ($recipe->cooking_time <= 0 || $recipe->cooker_type === null) && $this->getMissingMeals($meal) === []) {
             $this->skipCooking($restaurant, $meal, $now);
         }
     }
