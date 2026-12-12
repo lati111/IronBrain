@@ -1,5 +1,33 @@
 [
     {
+        "version": "2.3.0",
+        "date": "2026-12-12",
+        "modules": {
+            "DnD": {
+                "Restaurant Simulator": {
+                    "permission": "dnd_restaurant.access",
+                    "changes": [
+                        "Customers now ask for the bill and leave once their stay is over, and the owner sends them off",
+                        "Customers no longer pay for portions that never reached their table when they leave",
+                        "The bill settled notification and event now show the money earned and the tips given",
+                        "Added hot and cold meals, so food cools down while it waits to be served",
+                        "Reworked the equipment types and how cookers are attended",
+                        "Fixed meals that nobody attends burning, and cookers of type none not working properly",
+                        "Added an event log to the service page, with notifications for what happens while it is out of view",
+                        "Tables are now cleaned during service, by the staff",
+                        "Improved the guestlist behaviour and the tooltips on the service page",
+                        "Auto-orders never go over a customer's budget, neither the budget per item nor that of the whole order, including variants, recommendations and substitutes",
+                        "Over-budget options are now greyed out when settling an auto-order",
+                        "Substitutes can now be offered for a set recipe as well as a recommendation, at -1 service for the same type and category and -2 service for the same type only",
+                        "Players can now move an arriving group, and moving it skips ahead until the waiter has taken the order",
+                        "Cancelling an order now only cancels its current round",
+                        "The service page now refreshes faster"
+                    ]
+                }
+            }
+        }
+    },
+    {
         "version": "2.2.0",
         "date": "2026-11-28",
         "modules": {
