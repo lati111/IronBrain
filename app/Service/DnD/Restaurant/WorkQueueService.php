@@ -12,6 +12,7 @@ use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Meal;
 use App\Models\DnD\Restaurant\Order;
+use App\Models\DnD\Restaurant\Recipe;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
 use App\Models\DnD\Restaurant\Table;
@@ -472,6 +473,27 @@ class WorkQueueService
         $this->eventService->log($restaurant, 'Order taken at ' . $order->Table?->name, Event::SUBJECT_ORDER, $order->uuid, $at);
         if ($gaveUp) {
             $this->askForBillUnsatisfied($order, $at);
+        }
+    }
+
+    /**
+     * Settles a part of a customer's auto-order that was left to the one taking the order. When taking it off leaves the
+     * group with nothing to order, they ask for the bill and leave unsatisfied, as when nothing could be offered
+     * @param Order $order The order that is being taken
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer The customer the part is of
+     * @param int $index The place of the part in their auto-order
+     * @param Recipe|null $recipe The recipe they picked, or null to take it off
+     * @throws InvalidArgumentException Thrown when the part can't be settled that way
+     */
+    public function settleAutoOrder(Order $order, Restaurant $restaurant, Customer $customer, int $index, ?Recipe $recipe): void
+    {
+        $this->autoOrderService->resolveOption($order, $restaurant, $customer, $index, $recipe);
+
+        $nothing = $recipe === null && !$order->Items()->where('round', $order->round)->exists()
+            && $order->getMembers()->whereNotNull('auto_order')->doesntExist();
+        if ($nothing) {
+            $this->askForBillUnsatisfied($order, $restaurant->getNow());
         }
     }
 

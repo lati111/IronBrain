@@ -70,7 +70,7 @@ class WaiterTest extends AbstractFeatureTester
         $response->assertOk();
         $employee = collect($response->json('data.employees'))->firstWhere('name', 'Sam');
         $this->assertEqualsCanonicalizing([$this->booth->uuid, $this->corner->uuid], $employee['tables']);
-        $this->assertEquals('Waiting Booth, Corner', $employee['task']);
+        $this->assertEquals('Waiting 2/' . Employee::DEFAULT_WAITING_CAPACITY, $employee['task']);
     }
 
     public function test_a_table_has_a_single_waiter(): void

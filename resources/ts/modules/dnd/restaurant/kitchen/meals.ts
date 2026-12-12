@@ -101,12 +101,17 @@ export function createMealCard(meal: Meal): HTMLElement {
     return card;
 }
 
+/** Describes a speed as a whole percentage, such as "122%" */
+function describeSpeed(speed: number): string {
+    return `${Math.round(speed * 100)}%`;
+}
+
 function describeTimer(meal: Meal): string {
     const timer = describeBaseTimer(meal);
     if (meal.speed === null || meal.speed === 1) return timer;
 
     // Equipment and boosts make it go faster or slower than normal
-    return timer === '' ? `×${meal.speed}` : `${timer} ×${meal.speed}`;
+    return timer === '' ? describeSpeed(meal.speed) : `${timer} ${describeSpeed(meal.speed)}`;
 }
 
 /** The name of each status as shown in a meal's tooltip */
@@ -133,7 +138,7 @@ function describeMealDetails(meal: Meal): TooltipContent {
         rows.push([meal.reheating ? 'Reheating' : 'Cooking', `${formatMinutes(meal.cooking_minutes_left)} left`]);
     }
     if (meal.speed !== null && meal.speed !== 1) {
-        rows.push(['Speed', `×${meal.speed}`]);
+        rows.push(['Speed', describeSpeed(meal.speed)]);
     }
     if (meal.quality !== null) {
         rows.push(['Quality', meal.substandard ? `Q${meal.quality}, substandard so it can't be served` : `Q${meal.quality}`]);

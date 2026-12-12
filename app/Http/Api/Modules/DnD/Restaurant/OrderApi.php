@@ -12,6 +12,7 @@ use App\Service\DnD\Restaurant\AutoOrderService;
 use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\ServiceStateService;
 use App\Service\DnD\Restaurant\VisitService;
+use App\Service\DnD\Restaurant\WorkQueueService;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class OrderApi extends AbstractServiceApi
         private readonly OrderService $orderService,
         private readonly AutoOrderService $autoOrderService,
         private readonly VisitService $visitService,
+        private readonly WorkQueueService $workQueueService,
     ) {
         parent::__construct($serviceStateService);
     }
@@ -162,7 +164,7 @@ class OrderApi extends AbstractServiceApi
             }
 
             $message = $recipe !== null ? $recipe->name . ' ordered' : 'Taken off the order';
-            return $this->attempt($restaurant, $message, fn () => $this->autoOrderService->resolveOption($order, $restaurant, $customer, (int) $request->get('index'), $recipe));
+            return $this->attempt($restaurant, $message, fn () => $this->workQueueService->settleAutoOrder($order, $restaurant, $customer, (int) $request->get('index'), $recipe));
         });
     }
 

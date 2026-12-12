@@ -503,18 +503,24 @@ class OrderService
      * what they pay goes into the shift total, and the waiter takes the plates still on the table back to the kitchen
      * @param Restaurant $restaurant The restaurant
      * @param Order $order The order
+     * @param bool $waiveUnserved Whether portions that never reached the table are not paid for, as when the customers
+     *                            ask for the bill and leave
      * @return float What the customers tipped as they paid, in bits
      * @throws InvalidArgumentException Thrown when the order is already done
      */
-    public function finishOrder(Restaurant $restaurant, Order $order): float
+    public function finishOrder(Restaurant $restaurant, Order $order, bool $waiveUnserved = false): float
     {
         $this->assertActive($order);
 
-        return DB::transaction(function () use ($restaurant, $order) {
+        return DB::transaction(function () use ($restaurant, $order, $waiveUnserved) {
             // The plates on their way go back at once, while the waiter takes the ones on the table away
             $this->clearPlates($restaurant, $order->Items()->whereNull('served_at')->pluck('uuid')->all());
             Work::where('order_uuid', $order->uuid)->delete();
             $this->consumptionService->takeAway($restaurant, $order);
+
+            if ($waiveUnserved) {
+                $this->waiveUnserved($restaurant, $order);
+            }
             $this->satisfactionService->rateOrder($order, $restaurant->getNow());
 
             // Orders placed before they were paid on finishing are already in the shift total. The customers tip as
@@ -530,7 +536,7 @@ class OrderService
 
             $order->status = Order::STATUS_FINISHED;
             $order->save();
-            $this->eventService->log($restaurant, 'Bill settled at ' . $order->Table?->name, Event::SUBJECT_BILL, $order->uuid);
+            $this->eventService->log($restaurant, 'Bill settled at ' . $order->Table?->name . ', earning ' . Restaurant::formatMoney($order->getPayable()) . ' with ' . Restaurant::formatMoney($order->tip) . ' in tips', Event::SUBJECT_BILL, $order->uuid);
 
             return $tips;
         });
@@ -656,6 +662,21 @@ class OrderService
         $item->save();
 
         return $item;
+    }
+
+    /**
+     * Makes the portions of an order that never reached the table free, so they are not paid for. What they were worth
+     * leaves the shift total again when the order was already counted in it
+     */
+    private function waiveUnserved(Restaurant $restaurant, Order $order): void
+    {
+        $payable = $order->getPayable();
+        $order->Items()->whereNull('served_at')->update(['price' => 0]);
+        $order->total_price = round((float) $order->Items()->sum('price'), 2);
+        if ($order->paid_at === null) return;
+
+        $restaurant->shift_total = round($restaurant->shift_total - $payable + $order->getPayable(), 2);
+        $restaurant->save();
     }
 
     /**

@@ -214,8 +214,24 @@ class AutoOrderTest extends AbstractFeatureTester
 
         $this->order->status = Order::STATUS_TAKEN;
         $this->service->resolveOption($this->order, $this->restaurant, $customer->fresh(), 0, $cola);
-        $this->assertEquals(1, $this->order->substitutions);
+        $this->assertEquals(2, $this->order->substitutions);
         $this->assertEquals(['Cola'], $this->order->Items()->pluck('name')->all());
+    }
+
+    public function test_substitutes_of_the_same_category_come_first_at_a_lower_penalty(): void
+    {
+        $cola = $this->createRecipe('Cola', 3, 'drink', 'soda');
+        $lemonade = $this->createRecipe('Lemonade', 3, 'drink', 'soda');
+        $customer = $this->seatCustomer([['type' => 'drink', 'categories' => ['soda'], 'tags' => ['spicy'], 'accepts_substitutes' => true]]);
+        $this->createRecipe('Water', 1, 'drink', 'water');
+        $this->takeOrder();
+
+        $substitutes = $this->service->describePending($this->order, $this->restaurant)[0]['substitutes'];
+        $this->assertEquals([1, 1, 2], array_column($substitutes, 'penalty'));
+        $this->assertEquals('Water', $substitutes[2]['name']);
+
+        $this->settle($customer, Recipe::where('name', 'Water')->first());
+        $this->assertEquals(2, $this->order->fresh()->substitutions);
     }
 
     public function test_substitutes_are_not_suggested_without_accepting_them(): void
@@ -567,9 +583,89 @@ class AutoOrderTest extends AbstractFeatureTester
 
         $pending = $this->service->describePending($this->order, $this->restaurant);
 
-        $this->assertSame([], $pending[0]['choices']);
-        $this->assertEquals('Nothing on the menu fits within their budget of 5', $pending[0]['reason']);
+        $this->assertSame([true], array_column($pending[0]['choices'], 'over_budget'));
+        $this->assertEquals('Nothing on the menu fits within their budget', $pending[0]['reason']);
         $this->assertEquals('Nothing on the menu fits what they ask for', $pending[1]['reason']);
+    }
+
+    public function test_recommendation_marks_what_is_over_the_item_budget(): void
+    {
+        $tea = $this->createRecipe('Tea', 3, 'drink', 'tea');
+        $wine = $this->createRecipe('Wine', 30, 'drink', 'wine');
+        $customer = $this->seatCustomer([['recommendation' => true, 'type' => 'drink', 'budget' => 5]]);
+        $this->takeOrder();
+
+        $choices = $this->service->describePending($this->order, $this->restaurant)[0]['choices'];
+
+        $this->assertEquals([false, true], [
+            collect($choices)->firstWhere('uuid', $tea->uuid)['over_budget'],
+            collect($choices)->firstWhere('uuid', $wine->uuid)['over_budget'],
+        ]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $wine);
+    }
+
+    public function test_what_was_already_ordered_counts_against_the_order_budget(): void
+    {
+        $steak = $this->createRecipe('Steak', 12, 'dish', 'grill');
+        $tea = $this->createRecipe('Tea', 5, 'drink', 'tea');
+        $customer = $this->seatCustomer([['recipe_uuid' => $steak->uuid], ['recommendation' => true, 'type' => 'drink']], 15);
+        $this->takeOrder();
+
+        $this->settle($customer, $steak);
+
+        $choices = $this->service->describePending($this->order, $this->restaurant)[0]['choices'];
+        $this->assertEquals([true], array_column($choices, 'over_budget'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $tea, 1);
+    }
+
+    public function test_variant_over_the_budget_is_refused(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $variant = $this->createRecipe('Golden soup', 50);
+        $variant->parent_uuid = $soup->uuid;
+        $variant->save();
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid, 'accepts_variants' => true, 'budget' => 10]]);
+        $this->takeOrder();
+
+        $choices = $this->service->describePending($this->order, $this->restaurant)[0]['choices'];
+        $this->assertEquals([false, true], array_column($choices, 'over_budget'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $variant);
+    }
+
+    public function test_set_recipe_out_of_budget_offers_its_type_as_a_double_cost_substitute(): void
+    {
+        $skewer = $this->createRecipe('Fish skewer', 30, 'dish', 'grill');
+        $bread = $this->createRecipe('Rien bread', 18, 'dish', 'bakery');
+        $this->createRecipe('Tea', 2, 'drink', 'tea');
+        $customer = $this->seatCustomer([['recipe_uuid' => $skewer->uuid, 'accepts_substitutes' => true, 'budget' => 20]]);
+        $this->takeOrder();
+
+        $pending = $this->service->describePending($this->order, $this->restaurant)[0];
+        $this->assertEquals('Nothing on the menu fits within their budget', $pending['reason']);
+        $this->assertEquals([$skewer->uuid, $bread->uuid], array_column($pending['substitutes'], 'uuid'));
+        $this->assertEquals([1, 2], array_column($pending['substitutes'], 'penalty'));
+        $this->assertEquals([true, false], array_column($pending['substitutes'], 'over_budget'));
+
+        $this->settle($customer, $bread);
+
+        $this->assertEquals(2, $this->order->fresh()->substitutions);
+    }
+
+    public function test_substitute_over_the_budget_is_refused(): void
+    {
+        $soup = $this->createRecipe('Soup', 50, 'dish', 'soup');
+        $broth = $this->createRecipe('Broth', 40, 'dish', 'soup');
+        $customer = $this->seatCustomer([['recommendation' => true, 'type' => 'dish', 'category' => 'soup', 'accepts_substitutes' => true, 'budget' => 10]]);
+        $this->takeOrder();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->settle($customer, $broth);
     }
 
     public function test_group_with_nothing_to_order_gives_up(): void
@@ -628,6 +724,28 @@ class AutoOrderTest extends AbstractFeatureTester
         $stages = app(SatisfactionService::class)->getServiceStages($order, $this->restaurant->getNow());
         $this->assertEquals(-SatisfactionService::SERVICE_QUALITY_PER_SATISFACTION, $stages['removals']);
         $this->assertNull($customer->fresh()->auto_order);
+    }
+
+    public function test_taking_off_everything_a_group_ordered_has_them_ask_for_the_bill(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+
+        app(WorkQueueService::class)->settleAutoOrder($this->order, $this->restaurant, $customer, 0, null);
+
+        $this->assertNotNull($this->order->fresh()->bill_requested_at);
+    }
+
+    public function test_taking_a_part_off_keeps_the_order_going_when_something_is_left(): void
+    {
+        $soup = $this->createRecipe('Soup', 5);
+        $customer = $this->seatCustomer([['recipe_uuid' => $soup->uuid], ['recipe_uuid' => $soup->uuid]]);
+        $this->takeOrder();
+
+        app(WorkQueueService::class)->settleAutoOrder($this->order, $this->restaurant, $customer, 0, null);
+
+        $this->assertNull($this->order->fresh()->bill_requested_at);
     }
 
     public function test_order_is_not_placed_before_the_auto_orders_are_settled(): void

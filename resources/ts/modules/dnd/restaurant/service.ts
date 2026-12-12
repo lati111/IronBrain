@@ -71,6 +71,8 @@ interface Visit {
     at: string | null;
     /** The meal they are on, or the one they stay on for */
     meal: 'main' | 'lunch' | 'extended';
+    /** Whether they were brought something of their latest round */
+    served: boolean;
 }
 
 /** A group of guests from the guestlist, which can be sent to the entrance */
@@ -604,9 +606,10 @@ function createCustomerChip(customer: Customer): HTMLElement {
     }
 
     // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait, where a
-    // party is dragged as a whole
+    // party is dragged as a whole. The attribute is removed rather than set to false, as false would also stop the party
+    // box around the chip from being dragged by it
     if (isPlayer() && !(customer.at_entrance && customer.party_uuid === null && mayWaitAny())) {
-        chip.draggable = false;
+        chip.removeAttribute('draggable');
         return chip;
     }
 
@@ -923,7 +926,7 @@ function describeVisit(customer: Customer): string | null {
 
     switch (visit.stage) {
         case 'eating':
-            return 'Waiting for meal';
+            return visit.served ? `Eating, stays until ${visit.ends_at} and decides on re-ordering` : `Waiting for meal, stays until ${visit.ends_at}`;
         case 'ordering':
             return visit.meal === 'lunch' ? `Extended for lunch at ${visit.at} until ${visit.ends_at}` : `Re-orders at ${visit.at}, stays until ${visit.ends_at}`;
         case 'bill':

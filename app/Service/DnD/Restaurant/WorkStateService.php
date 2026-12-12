@@ -306,7 +306,7 @@ class WorkStateService
         }
 
         if ($employee->Tables->isNotEmpty()) {
-            return 'Waiting ' . $employee->Tables->pluck('name')->sort()->join(', ');
+            return sprintf('Waiting %d/%d', $employee->Tables->count(), $employee->waiting_capacity);
         }
 
         return 'Idle';

@@ -32,6 +32,12 @@ class VisitService
     /** The most minutes that pass by themselves while customers are being seated */
     public const int MAX_SEATING_MINUTES = 30;
 
+    /** The orders customers placed again while time passed, which the waiters are still taking */
+    private array $reordered = [];
+
+    /** Whether the time is moving until the orders placed again are taken */
+    private bool $taking = false;
+
     public function __construct(
         private readonly WorkService $workService,
         private readonly OrderService $orderService,
@@ -69,12 +75,35 @@ class VisitService
             $this->workService->advanceTime($restaurant, $step);
             $this->process($restaurant);
         }
+
+        $this->advanceUntilTaken($restaurant);
+    }
+
+    /**
+     * Moves the time forward a minute at a time until the waiters are done taking the orders customers placed again while
+     * time passed, so skipping to a customer ordering again lands on the order being taken. Tables nobody waits have no
+     * order being taken, so nothing is waited for there
+     * @param Restaurant $restaurant The restaurant
+     */
+    private function advanceUntilTaken(Restaurant $restaurant): void
+    {
+        if ($this->taking || $this->reordered === []) return;
+
+        $this->taking = true;
+        $orders = $this->reordered;
+        $this->reordered = [];
+        for ($minutes = 0; $minutes < self::MAX_SEATING_MINUTES; $minutes++) {
+            if (!Work::whereIn('order_uuid', $orders)->where('billing', false)->whereNull('served_meal_uuid')->exists()) break;
+
+            $this->advance($restaurant, 1);
+        }
+        $this->taking = false;
     }
 
     /**
      * Moves the time forward a minute at a time until everyone who was sent to a seat has sat down and the waiter has
-     * taken the order of their table, so players seating customers don't have to wait it out. It stops when someone is
-     * left at the entrance who hasn't been sent to a seat yet
+     * taken the order of their table, so players seating customers don't have to wait it out. Customers still waiting at
+     * the entrance are not waited for
      * @param Restaurant $restaurant The restaurant
      * @param string $tableUuid The uuid of the table they were seated at, whose order is waited for
      */
@@ -84,10 +113,6 @@ class VisitService
         for ($minutes = 0; $minutes < self::MAX_SEATING_MINUTES; $minutes++) {
             $seating = Work::where('restaurant_uuid', $restaurant->uuid)->whereNotNull('customer_uuid')->get();
             $tables = array_unique([...$tables, ...$seating->pluck('table_uuid')->all()]);
-
-            $waiting = Customer::where('restaurant_uuid', $restaurant->uuid)->whereNull('table_uuid')->whereNotNull('entered_at')
-                ->whereNotIn('uuid', $seating->pluck('customer_uuid'))->exists();
-            if ($waiting) return;
 
             $taking = Work::where('restaurant_uuid', $restaurant->uuid)->whereIn('table_uuid', $tables)
                 ->whereNotNull('order_uuid')->where('billing', false)->whereNull('served_meal_uuid')->exists();
@@ -423,6 +448,8 @@ class VisitService
         $customer->save();
 
         $this->workQueueService->startOrderTaking($customer->Table, $now, $customer->table_group, again: true);
+        $taking = Order::where('table_uuid', $customer->table_uuid)->where('group', $customer->table_group)->beingTaken()->first();
+        if ($taking !== null) $this->reordered[] = $taking->uuid;
         $this->eventService->log($customer->Table->getRestaurant(), EventService::CUSTOMER_TAG . ' orders again', Event::SUBJECT_CUSTOMER, $customer->uuid, $now);
 
         $visit['stage'] = VisitStage::EATING;
@@ -512,7 +539,8 @@ class VisitService
     }
 
     /**
-     * Has a customer pay and leave. Once nobody is left in their group, the waiter settles its orders
+     * Has a customer pay and leave. Once nobody is left in their group, the waiter settles its orders, without
+     * charging for the portions that never reached them
      * @param Restaurant $restaurant The restaurant
      * @param Customer $customer The customer
      */
@@ -526,7 +554,7 @@ class VisitService
         if ($table === null || Customer::where('table_uuid', $table->uuid)->where('table_group', $group)->exists()) return;
 
         foreach (Order::where('table_uuid', $table->uuid)->where('group', $group)->whereIn('status', Order::ACTIVE_STATUSES)->get() as $order) {
-            $this->orderService->finishOrder($restaurant, $order);
+            $this->orderService->finishOrder($restaurant, $order, true);
         }
     }
 

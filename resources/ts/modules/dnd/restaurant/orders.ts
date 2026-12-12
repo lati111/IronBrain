@@ -303,7 +303,7 @@ function renderPendingOptions(): void {
 /**
  * Creates the row of a part of an auto-order, where a recipe is picked for it or it is taken off. A recipe the customer
  * asked for by name is ordered as it is while it can be made, and otherwise another can be picked, which costs the
- * service a point of quality unless it is a variant of it. Taking it off costs a point of satisfaction
+ * a point of service unless it is a variant of it. Taking it off costs a point of satisfaction
  */
 function createPendingRow(option: PendingOption): HTMLElement {
     const row = document.createElement('li');
@@ -329,7 +329,7 @@ function createPendingRow(option: PendingOption): HTMLElement {
         suggest.type = 'button';
         suggest.className = 'interactive px-2 text-sm';
         suggest.textContent = 'Suggest alternative';
-        suggest.title = 'Offers something else, which costs the service a point of quality';
+        suggest.title = 'Offers something else, which costs a point of service or two';
         suggest.addEventListener('click', () => row.replaceChildren(request, ...createSubstitutePicker(option), refuse));
         row.append(request, suggest, refuse, reason);
         return row;
@@ -349,9 +349,13 @@ function createPendingRow(option: PendingOption): HTMLElement {
         select.className = 'underlined text-sm w-40';
         if (option.recommendation) select.appendChild(new Option('Pick a recipe', ''));
         for (const recipe of option.choices) {
-            select.appendChild(new Option(`${recipe.name}${recipe.penalty ? ' (-1 quality)' : ''} · ${formatMoney(recipe.price)}`, recipe.uuid));
+            const entry = new Option(`${recipe.name}${recipe.penalty ? ' (-1 service)' : ''} · ${formatMoney(recipe.price)}${recipe.over_budget ? ' · over budget' : ''}`, recipe.uuid);
+            entry.disabled = recipe.over_budget;
+            select.appendChild(entry);
         }
-        select.value = option.recipe_uuid ?? '';
+        const preset = option.choices.find((recipe) => recipe.uuid === option.recipe_uuid && !recipe.over_budget);
+        select.value = preset?.uuid ?? '';
+        if (select.value === '') select.selectedIndex = option.recommendation ? 0 : option.choices.findIndex((recipe) => !recipe.over_budget);
         select.addEventListener('change', () => accept.disabled = select.value === '');
         choice = select;
         pick = () => select.value;
@@ -372,7 +376,7 @@ function createSubstitutePicker(option: PendingOption): HTMLElement[] {
     const select = document.createElement('select');
     select.className = 'underlined text-sm w-40';
     for (const recipe of option.substitutes) {
-        const entry = new Option(`${recipe.name} (-1 quality) · ${formatMoney(recipe.price)}${recipe.over_budget ? ' · over budget' : ''}`, recipe.uuid);
+        const entry = new Option(`${recipe.name} (-${recipe.penalty} service) · ${formatMoney(recipe.price)}${recipe.over_budget ? ' · over budget' : ''}`, recipe.uuid);
         entry.disabled = recipe.over_budget;
         select.appendChild(entry);
     }

@@ -155,7 +155,7 @@ class EventLogTest extends AbstractFeatureTester
         $order = $this->placeServedOrder();
         $this->callService('order.finish', [], ['order_uuid' => $order->uuid])->assertOk();
 
-        $entry = collect($this->getLog($this->player))->firstWhere('label', 'Bill settled at Booth');
+        $entry = collect($this->getLog($this->player))->firstWhere('label', 'Bill settled at Booth, earning 5b with 0b in tips');
         $this->assertEquals(Event::SUBJECT_BILL, $entry['subject_type']);
         $this->assertEquals($order->uuid, $entry['subject_uuid']);
 

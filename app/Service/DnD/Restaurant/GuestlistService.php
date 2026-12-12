@@ -11,6 +11,7 @@ use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\GuestPreset;
 use App\Models\DnD\Restaurant\Recipe;
+use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -528,6 +529,9 @@ class GuestlistService
             'at' => $visit['at'] === null ? null : Carbon::parse($visit['at'])->format('H:i'),
             // The meal they are on, which is a later one once they stayed on
             'meal' => $visit['meal'],
+            // Whether anything of their latest round was brought to them, after which they decide on staying on
+            'served' => OrderItem::where('customer_uuid', $customer->uuid)->whereNotNull('served_at')
+                ->where('served_at', '>=', $visit['since'])->exists(),
         ];
     }
 
@@ -557,9 +561,12 @@ class GuestlistService
         $hardEnd = $arrived->copy()->addMinutes($order->max_stay)->min($closing);
         $options = $this->describeOrder($order)['auto_order'];
 
+        // A meal without options of its own is ordered from the options of the main meal, unless the guest orders at the table
+        $main = array_values(array_filter($options, fn (array $option) => $option['meal'] === OrderMeal::MAIN));
         $meals = [];
         foreach ($this->describeMeals($order) as $meal => $settings) {
-            $settings['auto_order'] = array_values(array_filter($options, fn (array $option) => $option['meal'] === $meal));
+            $own = array_values(array_filter($options, fn (array $option) => $option['meal'] === $meal));
+            $settings['auto_order'] = $order->manual_order ? [] : ($own ?: $main);
             $meals[$meal] = $settings;
         }
 

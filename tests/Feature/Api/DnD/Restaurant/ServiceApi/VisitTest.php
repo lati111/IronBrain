@@ -262,6 +262,24 @@ class VisitTest extends AbstractFeatureTester
         $this->assertEquals(Order::STATUS_FINISHED, Order::where('table_uuid', $this->table->uuid)->first()->status);
     }
 
+    public function test_customers_leaving_do_not_pay_for_portions_they_never_received(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        $order->Items()->update(['served_at' => null]);
+        $price = $order->Items()->sum('price');
+
+        $this->advance(121);
+        $this->sendOff([$this->bilbo])->assertOk();
+
+        $order = $order->fresh();
+        $this->assertGreaterThan(0, $price);
+        $this->assertEquals(0.0, $order->total_price);
+        $this->assertEquals(0.0, $order->Items()->sum('price'));
+        $this->assertEquals(0.0, $this->restaurant->fresh()->shift_total);
+    }
+
     public function test_the_order_stays_open_while_someone_else_is_still_seated(): void
     {
         $this->startAt('09:00');
@@ -299,6 +317,30 @@ class VisitTest extends AbstractFeatureTester
         $this->assertEquals(2, Order::where('table_uuid', $this->table->uuid)->value('round'));
     }
 
+    public function test_skipping_to_a_customer_ordering_again_waits_for_the_order_to_be_taken(): void
+    {
+        $this->startAt('15:00');
+        $this->visit('15:00', 60, 90);
+
+        $this->advance(61);
+
+        $order = Order::where('table_uuid', $this->table->uuid)->first();
+        $this->assertFalse(Work::where('order_uuid', $order->uuid)->exists());
+        $this->assertGreaterThan('16:01', $this->restaurant->fresh()->getNow()->format('H:i'));
+    }
+
+    public function test_skipping_to_a_customer_ordering_again_does_not_wait_without_a_waiter(): void
+    {
+        $this->startAt('15:00');
+        $this->table->employee_uuid = null;
+        $this->table->save();
+        $this->visit('15:00', 60, 90);
+
+        $this->advance(61);
+
+        $this->assertEquals('16:01', $this->restaurant->fresh()->getNow()->format('H:i'));
+    }
+
     public function test_the_decision_to_stay_is_made_when_the_order_is_served(): void
     {
         $this->startAt('15:00');
@@ -322,7 +364,7 @@ class VisitTest extends AbstractFeatureTester
             ->get(route('api.dnd.restaurant.floor.get', ['restaurant_uuid' => $this->restaurant->uuid]))->json('data.customers'))
             ->firstWhere('uuid', $this->bilbo->uuid)['visit'];
 
-        $this->assertEquals(['stage' => 'eating', 'ends_at' => '16:00', 'at' => null, 'meal' => 'main'], $floor());
+        $this->assertEquals(['stage' => 'eating', 'ends_at' => '16:00', 'at' => null, 'meal' => 'main', 'served' => true], $floor());
 
         $visit = $this->bilbo->visit;
         $visit['stage'] = VisitStage::ORDERING;
@@ -332,7 +374,7 @@ class VisitTest extends AbstractFeatureTester
         $this->bilbo->visit = $visit;
         $this->bilbo->save();
 
-        $this->assertEquals(['stage' => 'ordering', 'ends_at' => '16:30', 'at' => '16:10', 'meal' => 'extended'], $floor());
+        $this->assertEquals(['stage' => 'ordering', 'ends_at' => '16:30', 'at' => '16:10', 'meal' => 'extended', 'served' => true], $floor());
     }
 
     public function test_players_only_see_that_a_customer_is_leaving_soon(): void
@@ -500,5 +542,50 @@ class VisitTest extends AbstractFeatureTester
         $this->assertEquals(12, $visit['meals'][OrderMeal::LUNCH]['budget']);
         $this->assertCount(1, $visit['meals'][OrderMeal::LUNCH]['auto_order']);
         $this->assertEquals(1, $customer->eating_speed);
+    }
+
+    /** Adds a guest from a preset with an option for the main meal only to the guestlist, and gets their customer */
+    private function addPresetGuest(bool $manual): Customer
+    {
+        $preset = new GuestPreset();
+        $preset->restaurant_uuid = $this->restaurant->uuid;
+        $preset->name = 'Stranger';
+        $preset->manual_order = $manual;
+        $preset->auto_order = [['type' => 'meal', 'meal' => OrderMeal::MAIN]];
+        $preset->save();
+
+        $group = new GuestGroup();
+        $group->restaurant_uuid = $this->restaurant->uuid;
+        $group->date = $this->restaurant->date;
+        $group->save();
+        $guest = new Guest();
+        $guest->restaurant_uuid = $this->restaurant->uuid;
+        $guest->group_uuid = $group->uuid;
+        $guest->preset_uuid = $preset->uuid;
+        $guest->date = $this->restaurant->date;
+        $guest->save();
+
+        app(GuestlistService::class)->addGroup($this->restaurant, $group);
+
+        return Customer::where('restaurant_uuid', $this->restaurant->uuid)->where('name', 'Stranger')->first();
+    }
+
+    public function test_a_meal_without_options_is_ordered_from_the_options_of_the_main_meal(): void
+    {
+        $this->startAt('09:00');
+
+        $visit = $this->addPresetGuest(false)->visit;
+
+        $this->assertCount(1, $visit['meals'][OrderMeal::EXTENDED]['auto_order']);
+        $this->assertCount(1, $visit['meals'][OrderMeal::LUNCH]['auto_order']);
+    }
+
+    public function test_guests_who_order_at_the_table_order_again_at_the_table(): void
+    {
+        $this->startAt('09:00');
+
+        $visit = $this->addPresetGuest(true)->visit;
+
+        $this->assertSame([], $visit['meals'][OrderMeal::EXTENDED]['auto_order']);
     }
 }

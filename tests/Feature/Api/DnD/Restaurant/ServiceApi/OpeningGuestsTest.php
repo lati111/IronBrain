@@ -6,7 +6,9 @@ use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\GuestGroup;
 use App\Models\DnD\Restaurant\GuestPreset;
+use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\Restaurant;
+use App\Models\DnD\Restaurant\RestaurantUser;
 use App\Service\DnD\Restaurant\GuestlistService;
 use App\Service\DnD\Restaurant\ShiftService;
 use Tests\Feature\AbstractFeatureTester;
@@ -166,6 +168,29 @@ class OpeningGuestsTest extends AbstractFeatureTester
 
         $this->assertEquals(3, Customer::where('table_uuid', $table->uuid)->count());
         $this->assertEquals([1, 2, 3], Customer::where('table_uuid', $table->uuid)->orderBy('seat')->pluck('seat')->all());
+    }
+
+    public function test_a_player_seating_a_party_has_the_order_taken_before_the_time_stops(): void
+    {
+        $this->addGuest('opening', 3);
+        $this->addGuest('opening', 2);
+        $table = $this->createTestTable($this->restaurant, null, 4, 'Booth');
+        $player = $this->getRandomUser(['dnd_restaurant.access']);
+        $this->grantRestaurantAccess($this->restaurant, $player, RestaurantUser::ROLE_PLAYER);
+        $waiter = $this->createTestEmployee($this->restaurant, null, 'Waiter');
+        $waiter->player_uuid = $player->uuid;
+        $waiter->save();
+        $table->employee_uuid = $waiter->uuid;
+        $table->save();
+        app(ShiftService::class)->startService($this->restaurant, '08:00');
+        $group = GuestGroup::find(Customer::whereNotNull('guest_group_uuid')->orderBy('entered_at')->value('guest_group_uuid'));
+
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($player)
+            ->postJson(route('api.dnd.restaurant.floor.guestgroup.seat', ['restaurant_uuid' => $this->restaurant->uuid, 'group_uuid' => $group->uuid]), ['table_uuid' => $table->uuid])
+            ->assertOk();
+
+        $this->assertEquals(2, Customer::where('table_uuid', $table->uuid)->count());
+        $this->assertEquals(Order::STATUS_TAKEN, Order::where('table_uuid', $table->uuid)->value('status'));
     }
 
     public function test_party_needs_room_at_the_table(): void
