@@ -1290,6 +1290,10 @@
     border-color: rgb(14 165 233);
 }
 
+.kitchen-employee-icon[data-station="serving"] {
+    border-color: rgb(132 204 22);
+}
+
 .kitchen-employee-icon[data-station="cooking"] {
     border-color: rgb(239 68 68);
 }

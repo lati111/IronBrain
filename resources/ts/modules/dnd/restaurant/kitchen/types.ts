@@ -367,8 +367,9 @@ export interface BillItem {
 export type WorkStationCode = 'prep' | 'cleaning';
 
 /** The areas of the kitchen employees work in: those with a queue of work, the cooking area looking after the
- * cookers, which only cook while someone works there, and the cleaning of tables, which is all those there do */
-export type StaffArea = WorkStationCode | 'cooking' | 'table_cleaning';
+ * cookers, which only cook while someone works there, the cleaning of tables, which is all those there do, and
+ * serving, where they help the waiters and cleaners */
+export type StaffArea = WorkStationCode | 'cooking' | 'table_cleaning' | 'serving';
 
 export interface Employee {
     uuid: string;

@@ -119,6 +119,8 @@ class Employee extends RestaurantDataModel
             WorkStation::COOKING  => 1.0,
             // Waiters walk at the same pace
             WorkStation::WAITING  => 1.0,
+            // Helpers walk at the same pace, and clean at half their cleaning skill
+            WorkStation::SERVING  => 1.0,
         };
     }
 

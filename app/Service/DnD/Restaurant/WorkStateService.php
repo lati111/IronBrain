@@ -16,6 +16,7 @@ class WorkStateService
 {
     public function __construct(
         private readonly WorkQueueService $workQueueService,
+        private readonly HelpService $helpService,
         private readonly BoostService $boostService,
     ) {
     }
@@ -30,10 +31,15 @@ class WorkStateService
     public function describe(Restaurant $restaurant): array
     {
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with(['Tables', 'Player'])->orderBy('name')->get();
-        $waiting = $this->describeWaiting($restaurant, $employees);
+        $helpers = $this->helpService->getHelpers($employees);
+        $helped = $this->getCleaningBoosts($employees, $helpers);
+        $waiting = $this->describeWaiting($restaurant, $employees, $helpers, $helped);
 
         $stations = [];
-        $tasks = [WorkStation::TABLE_CLEANING->value => WorkStation::TABLE_CLEANING->label() . ' (idle)'];
+        $tasks = [
+            WorkStation::TABLE_CLEANING->value => WorkStation::TABLE_CLEANING->label() . ' (idle)',
+            WorkStation::SERVING->value => WorkStation::SERVING->label() . ' (idle)',
+        ];
         $employeeTasks = $waiting['tasks'];
         foreach (WorkStation::areas() as $station) {
             $speed = $this->workQueueService->getSpeed($employees, $station);
@@ -91,7 +97,7 @@ class WorkStateService
         }
 
         // Employees with tables to clean are busy with those, while the others clean equipment as scheduled above
-        $tables = $this->describeTableCleaning($employees);
+        $tables = $this->describeTableCleaning($employees, $helped);
         $employeeTasks = array_merge($employeeTasks, $tables['tasks']);
 
         return [
@@ -124,6 +130,8 @@ class WorkStateService
     {
         $now = $restaurant->getNow();
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with('Tables')->get();
+        $helpers = $this->helpService->getHelpers($employees);
+        $boosts = $this->getCleaningBoosts($employees, $helpers);
         $events = [];
 
         $speed = $this->workQueueService->getSpeed($employees, WorkStation::PREP);
@@ -139,7 +147,7 @@ class WorkStateService
         foreach ($employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING) && $employee->cleaning_skill > 0) as $cleaner) {
             $before = 0.0;
             foreach ($this->workQueueService->getTableQueue($cleaner, lock: false) as $job) {
-                $before += $job->getRemaining() / $cleaner->cleaning_skill;
+                $before += $job->getRemaining() / ($cleaner->cleaning_skill + ($boosts[$cleaner->uuid] ?? 0.0));
                 $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before * 60))];
             }
         }
@@ -155,7 +163,28 @@ class WorkStateService
             }
         }
 
+        foreach ($helpers as $helper) {
+            $before = 0.0;
+            foreach ($this->workQueueService->getHelperQueue($helper, lock: false) as $job) {
+                $before += $job->getRemaining();
+                if ($job->carrier_uuid !== null) continue;
+
+                $events[] = ['label' => $this->describeEvent($job), 'at' => $now->copy()->addSeconds((int) ceil($before * 60))];
+            }
+        }
+
         return $events;
+    }
+
+    /**
+     * Gets how much faster each cleaner of tables cleans with the help of the helpers
+     * @param Collection<Employee> $employees The restaurant's employees
+     * @param Collection<Employee> $helpers The employees working in the serving area
+     * @return array<string, float> The cleaning skill added to each cleaner, keyed by their uuid
+     */
+    private function getCleaningBoosts(Collection $employees, Collection $helpers): array
+    {
+        return $this->helpService->getCleaningBoosts($helpers, $employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING)));
     }
 
     /**
@@ -183,9 +212,10 @@ class WorkStateService
      * Describes the tables queued for cleaning: each with how far along it is, and how many minutes are left until it is
      * clean, counting the tables before it for the same employee
      * @param Collection<Employee> $employees The restaurant's employees
+     * @param array<string, float> $boosts The cleaning skill helpers add to a cleaner, keyed by their uuid
      * @return array The jobs, and the job each employee cleaning tables is on, keyed by their uuid
      */
-    private function describeTableCleaning(Collection $employees): array
+    private function describeTableCleaning(Collection $employees, array $boosts): array
     {
         $jobs = [];
         $tasks = [];
@@ -194,7 +224,7 @@ class WorkStateService
             $before = 0.0;
             $queue = $this->workQueueService->getTableQueue($cleaner, lock: false);
             foreach ($queue as $job) {
-                $before += $job->getRemaining() / $cleaner->cleaning_skill;
+                $before += $job->getRemaining() / ($cleaner->cleaning_skill + ($boosts[$cleaner->uuid] ?? 0.0));
                 $jobs[] = [
                     'uuid' => $job->uuid,
                     'table_uuid' => $job->table_uuid,
@@ -218,9 +248,11 @@ class WorkStateService
      * counting the jobs before it for the same waiter, or null when nobody waits its table
      * @param Restaurant $restaurant The restaurant
      * @param Collection<Employee> $employees The restaurant's employees, with their tables
-     * @return array The jobs, and the job each waiter is on, keyed by their uuid
+     * @param Collection<Employee> $helpers The employees working in the serving area, whose trips are described as well
+     * @param array<string, float> $boosts The cleaning skill helpers add to a cleaner, keyed by their uuid
+     * @return array The jobs, and the job each waiter or helper is on, keyed by their uuid
      */
-    private function describeWaiting(Restaurant $restaurant, Collection $employees): array
+    private function describeWaiting(Restaurant $restaurant, Collection $employees, Collection $helpers, array $boosts): array
     {
         $jobs = [];
         $tasks = [];
@@ -237,6 +269,23 @@ class WorkStateService
 
             if ($queue->isNotEmpty()) {
                 $tasks[$waiter->uuid] = $this->describeTask($queue->first());
+            }
+        }
+
+        // A helper is on the trip they took over, or helps clean tables while they have none
+        foreach ($helpers as $helper) {
+            $before = 0.0;
+            $queue = $this->workQueueService->getHelperQueue($helper, lock: false);
+            foreach ($queue as $job) {
+                $before += $job->getRemaining();
+                $jobs[] = $this->describeWaitingJob($job, Minutes::display($before));
+                $waited[] = $job->uuid;
+            }
+
+            if ($queue->isNotEmpty()) {
+                $tasks[$helper->uuid] = $this->describeTask($queue->first());
+            } elseif ($boosts !== [] && $helper->cleaning_skill > 0) {
+                $tasks[$helper->uuid] = 'Helping to clean tables';
             }
         }
 

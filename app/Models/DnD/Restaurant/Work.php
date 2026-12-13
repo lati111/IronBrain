@@ -17,7 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer amount How many pieces of the equipment are being cleaned
  * @property string|null table_uuid The uuid of the table a waiter's job is for, done by whoever waits it, or that is
  *                                  cleaned
- * @property string|null employee_uuid The uuid of the employee cleaning the table
+ * @property string|null employee_uuid The uuid of the employee cleaning the table, or of the helper who took over the
+ *                                      trip of a waiter
  * @property string|null order_uuid The uuid of the order the waiter is taking
  * @property string|null served_meal_uuid The uuid of the plated portion the waiter is bringing
  * @property string|null customer_uuid The uuid of the customer the waiter is seating

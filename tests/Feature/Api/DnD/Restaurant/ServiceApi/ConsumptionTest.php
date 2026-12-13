@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\DnD\Restaurant\ServiceApi;
 
+use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Customer;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
@@ -245,6 +246,24 @@ class ConsumptionTest extends AbstractFeatureTester
         $this->assertEquals(1, ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->count());
 
         $this->advance(OrderService::DELIVERY_MINUTES);
+        $this->assertEquals(0, ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->count());
+    }
+
+    public function test_helpers_take_away_the_plates_that_do_not_fit_on_the_trip_of_the_waiter(): void
+    {
+        $waiter = $this->assignTestWaiter($this->table);
+        $waiter->capacity = 1;
+        $waiter->save();
+        $helper = $this->createTestEmployee($this->restaurant, WorkStation::SERVING, 'Pippin');
+        $helper->capacity = 1;
+        $helper->save();
+        foreach (['Stew', 'Pie', 'Soup'] as $name) {
+            $this->plate($this->serve($this->bilbo, $name, 1));
+        }
+
+        $this->advance(3);
+        $this->advance(OrderService::DELIVERY_MINUTES);
+
         $this->assertEquals(0, ServedMeal::where('restaurant_uuid', $this->restaurant->uuid)->count());
     }
 

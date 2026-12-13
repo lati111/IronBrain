@@ -151,6 +151,12 @@
                         <div class="kitchen-area-staff" data-station-staff="table_cleaning" dusk="table-cleaning-staff"></div>
                     </section>
 
+                    {{--| Employees helping the waiters carry plates and the cleaners clean tables |--}}
+                    <section id="kitchen-serving-area" class="kitchen-area">
+                        <h4 class="kitchen-area-title">Serving</h4>
+                        <div class="kitchen-area-staff" data-station-staff="serving" dusk="serving-staff"></div>
+                    </section>
+
                     <section id="kitchen-cleaning-area" class="kitchen-area kitchen-work-area">
                         <div class="flex justify-between items-center gap-2">
                             <h4 class="kitchen-area-title">Dishwashing</h4>

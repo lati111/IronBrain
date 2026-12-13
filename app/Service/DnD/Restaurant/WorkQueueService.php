@@ -111,7 +111,8 @@ class WorkQueueService
     }
 
     /**
-     * Gets a waiter's queue: the jobs of the tables they wait, in the order they were given
+     * Gets a waiter's queue: the jobs of the tables they wait, in the order they were given, without the trips helpers
+     * took over
      * @param string[] $tableUuids The uuids of the tables
      * @param bool $lock Whether to lock the jobs, as when they are about to be worked on
      * @return Collection<Work> The jobs
@@ -120,7 +121,25 @@ class WorkQueueService
     {
         $query = Work::where('station', WorkStation::WAITING->value)
             ->whereIn('table_uuid', $tableUuids)
+            ->whereNull('employee_uuid')
             ->with(['Table', 'Order', 'ServedMeal.Recipe', 'ServedMeal.OrderItem', 'Carrier', 'Carried.ServedMeal.Recipe'])
+            ->orderBy('order')
+            ->orderBy('created_at');
+
+        return $lock ? $query->lockForUpdate()->get() : $query->get();
+    }
+
+    /**
+     * Gets the trips a helper took over, in the order they were taken
+     * @param Employee $helper The helper
+     * @param bool $lock Whether to lock the jobs, as when they are about to be worked on
+     * @return Collection<Work> The jobs
+     */
+    public function getHelperQueue(Employee $helper, bool $lock = true): Collection
+    {
+        $query = Work::where('station', WorkStation::WAITING->value)
+            ->where('employee_uuid', $helper->uuid)
+            ->with(['Table', 'ServedMeal.Recipe', 'Carrier', 'Carried.ServedMeal.Recipe'])
             ->orderBy('order')
             ->orderBy('created_at');
 

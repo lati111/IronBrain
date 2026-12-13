@@ -26,6 +26,7 @@ use InvalidArgumentException;
  * - Employees cleaning tables work through their own queue of tables one at a time, and clean equipment like the
  *   cleaners while they have none queued
  * - Waiters work through the jobs of the tables they wait one at a time: taking orders and bringing plated portions
+ * - Helpers in the serving area take over the plates a waiter on a full trip has queued, and help the cleaners of tables
  * An area without employees gets nothing done
  */
 class WorkService
@@ -36,8 +37,12 @@ class WorkService
     /** @var int How long cleaning a table takes for every seat at it, in minutes at normal speed */
     public const int CLEANING_MINUTES_PER_SEAT = 2;
 
+    /** @var int How many minutes pass between the moments helpers look for something to take over */
+    public const int HELP_STEP_MINUTES = 1;
+
     public function __construct(
         private readonly WorkQueueService $workQueueService,
+        private readonly HelpService $helpService,
         private readonly KitchenService $kitchenService,
         private readonly InventoryService $inventoryService,
         private readonly BoostService $boostService,
@@ -82,6 +87,7 @@ class WorkService
             }
             $employee->save();
             $this->dropTableCleaning($employee);
+            $this->releaseTrips($employee);
         });
     }
 
@@ -98,6 +104,7 @@ class WorkService
                 $employee->setStations([]);
                 $employee->save();
                 $this->dropTableCleaning($employee);
+                $this->releaseTrips($employee);
             }
 
             $table->employee_uuid = $employee?->uuid;
@@ -113,6 +120,17 @@ class WorkService
     {
         if (!$employee->worksAt(WorkStation::TABLE_CLEANING)) {
             Work::where('station', WorkStation::TABLE_CLEANING->value)->where('employee_uuid', $employee->uuid)->delete();
+        }
+    }
+
+    /**
+     * Gives the trips a helper took over back to the waiters of their tables once they stop helping
+     * @param Employee $employee The employee
+     */
+    private function releaseTrips(Employee $employee): void
+    {
+        if (!$employee->worksAt(WorkStation::SERVING)) {
+            Work::where('station', WorkStation::WAITING->value)->where('employee_uuid', $employee->uuid)->update(['employee_uuid' => null]);
         }
     }
 
@@ -468,6 +486,7 @@ class WorkService
             ->where('table_uuid', $table->uuid)
             ->whereNotNull('served_meal_uuid')
             ->whereNull('carrier_uuid')
+            ->whereNull('employee_uuid')
             ->where('clearing', false)
             ->where('work', '>', 0)
             ->where('progress', 0)
@@ -586,14 +605,49 @@ class WorkService
             $this->workQueueService->clearIfDone($restaurant, $station);
         }
 
-        // After the cleaning of equipment, which counts those without a table to clean as cleaners
-        $this->doTableCleaning($restaurant, $employees, $minutes, $start);
+        $helpers = $this->helpService->getHelpers($employees);
+        if ($helpers->isNotEmpty()) {
+            $this->doWorkWithHelp($restaurant, $employees, $helpers, $minutes, $start);
+        } else {
+            // After the cleaning of equipment, which counts those without a table to clean as cleaners
+            $this->doTableCleaning($restaurant, $employees, $minutes, $start);
 
-        foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
-            $this->doWaiting($waiter, $minutes, $start);
+            foreach ($this->workQueueService->getWaiters($employees) as $waiter) {
+                $this->doWaiting($waiter, $minutes, $start);
+            }
         }
 
         $this->consumptionService->advance($restaurant, $start, $minutes);
+    }
+
+    /**
+     * Gets the cleaning of tables and the waiting done in short steps, as helpers take over what the waiters have no
+     * room for at the moment it is queued, and the waiter works on with what is left
+     * @param Restaurant $restaurant The restaurant
+     * @param Collection<Employee> $employees The restaurant's employees, with their tables
+     * @param Collection<Employee> $helpers The employees working in the serving area
+     * @param float $minutes How many minutes pass
+     * @param Carbon $start When the stretch of time started, in the restaurant's time
+     */
+    private function doWorkWithHelp(Restaurant $restaurant, Collection $employees, Collection $helpers, float $minutes, Carbon $start): void
+    {
+        $waiters = $this->workQueueService->getWaiters($employees);
+        $cleaners = $employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING));
+
+        for ($done = 0.0; $done < $minutes; $done += self::HELP_STEP_MINUTES) {
+            $step = min(self::HELP_STEP_MINUTES, $minutes - $done);
+            $at = $start->copy()->addSeconds((int) round($done * 60));
+
+            $this->helpService->assignTrips($helpers, $waiters);
+            $this->doTableCleaning($restaurant, $employees, $step, $at, $this->helpService->getCleaningBoosts($helpers, $cleaners));
+
+            foreach ($waiters as $waiter) {
+                $this->doWaiting($waiter, $step, $at);
+            }
+            foreach ($helpers as $helper) {
+                $this->doTrips(fn () => $this->workQueueService->getHelperQueue($helper), $step, $at);
+            }
+        }
     }
 
     /**
@@ -669,12 +723,14 @@ class WorkService
      * @param Collection<Employee> $employees The restaurant's employees
      * @param float $minutes How many minutes pass
      * @param Carbon $start When the stretch of time started, in the restaurant's time
+     * @param array<string, float> $boosts The cleaning skill helpers add to a cleaner, keyed by their uuid
      */
-    private function doTableCleaning(Restaurant $restaurant, Collection $employees, float $minutes, Carbon $start): void
+    private function doTableCleaning(Restaurant $restaurant, Collection $employees, float $minutes, Carbon $start, array $boosts = []): void
     {
         foreach ($employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING) && $employee->cleaning_skill > 0) as $cleaner) {
             // The work they get done, which goes faster than the minutes with a high cleaning skill
-            $budget = $minutes * $cleaner->cleaning_skill;
+            $speed = $cleaner->cleaning_skill + ($boosts[$cleaner->uuid] ?? 0.0);
+            $budget = $minutes * $speed;
             $done = 0.0;
 
             while ($budget > 0 && ($job = $this->workQueueService->getTableQueue($cleaner)->first()) !== null) {
@@ -686,7 +742,7 @@ class WorkService
                 }
 
                 $budget = round($budget - $remaining, 4);
-                $done += $remaining / $cleaner->cleaning_skill;
+                $done += $remaining / $speed;
                 $this->workQueueService->finishTableCleaning($restaurant, $job, $cleaner, $start->copy()->addSeconds((int) round($done * 60)));
             }
         }
@@ -700,13 +756,24 @@ class WorkService
      */
     private function doWaiting(Employee $waiter, float $minutes, Carbon $start): void
     {
+        $tables = $waiter->Tables->pluck('uuid')->all();
+        $this->doTrips(fn () => $this->workQueueService->getWaitingQueue($tables), $minutes, $start);
+    }
+
+    /**
+     * Works through a queue of waiting jobs one at a time, at normal speed, over a stretch of time
+     * @param callable $queue Gets the queue of jobs, which is looked up again after every job
+     * @param float $minutes How many minutes pass
+     * @param Carbon $start When the stretch of time started, in the restaurant's time
+     */
+    private function doTrips(callable $queue, float $minutes, Carbon $start): void
+    {
         $budget = $minutes;
         $done = 0.0;
-        $tables = $waiter->Tables->pluck('uuid')->all();
 
         // The queue is looked up again after every job, as finishing one can add the next, such as taking the order of
         // a customer who was just seated
-        while (($job = $this->workQueueService->getWaitingQueue($tables)->first()) !== null) {
+        while (($job = $queue()->first()) !== null) {
             $remaining = $job->getRemaining();
             if ($budget < $remaining) {
                 $job->progress = round($job->progress + $budget, 2);
