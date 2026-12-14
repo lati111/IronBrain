@@ -294,7 +294,7 @@ class OrderFlowTest extends AbstractFeatureTester
         $response->assertOk();
         $this->assertTrue($response->json('data.orders.0.items.0.on_the_way'));
         $this->assertFalse($response->json('data.orders.0.items.0.served'));
-        $this->assertEquals([], $response->json('data.plates'));
+        $this->assertEquals(['planned'], array_column($response->json('data.plates'), 'status'));
         $this->assertEquals('Bringing Stew to Booth', $response->json('data.waiting.0.task'));
         $this->assertEquals(2, $response->json('data.waiting.0.minutes_left'));
 

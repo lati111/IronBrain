@@ -20,6 +20,7 @@ const QUALITY_STAGES: Record<string, string> = {
     reheated: 'Reheated',
     ingredients: 'Ingredients',
     difficulty: 'Difficulty',
+    plating: 'Plating skill',
     serving_multiplier: 'Serving equipment multiplier',
     serving_equipment: 'Serving equipment',
     temperature: 'Lost temperature',

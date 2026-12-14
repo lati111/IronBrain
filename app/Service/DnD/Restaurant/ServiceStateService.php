@@ -4,9 +4,11 @@ namespace App\Service\DnD\Restaurant;
 
 use App\Enum\DnD\Restaurant\EquipmentCategory;
 use App\Enum\DnD\Restaurant\EquipmentStage;
+use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Boost;
 use App\Models\DnD\Restaurant\Conversion;
 use App\Models\DnD\Restaurant\Cooker;
+use App\Models\DnD\Restaurant\Employee;
 use App\Models\DnD\Restaurant\Equipment;
 use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Meal;
@@ -19,6 +21,7 @@ use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
 use App\Models\DnD\Restaurant\Storage;
 use App\Models\DnD\Restaurant\StorageIngredient;
+use App\Models\DnD\Restaurant\Work;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -28,6 +31,15 @@ use Illuminate\Database\Eloquent\Collection;
  */
 class ServiceStateService
 {
+    /** @var string A portion that is still being plated */
+    public const string PLATE_PLATING = 'plating';
+    /** @var string A plated portion that can be served */
+    public const string PLATE_READY = 'ready';
+    /** @var string A portion set aside for a table, that has not been taken there yet */
+    public const string PLATE_PLANNED = 'planned';
+    /** @var string A portion on its way to its table */
+    public const string PLATE_SERVING = 'serving';
+
     public function __construct(
         private readonly KitchenService $kitchenService,
         private readonly EquipmentService $equipmentService,
@@ -37,6 +49,7 @@ class ServiceStateService
         private readonly OrderService $orderService,
         private readonly SkipService $skipService,
         private readonly EventService $eventService,
+        private readonly PlatingService $platingService,
     ) {
     }
 
@@ -71,7 +84,7 @@ class ServiceStateService
 
         $now = $restaurant->getNow();
         $equipment = Equipment::where('restaurant_uuid', $restaurant->uuid)->orderBy('name')->get();
-        $meals = Meal::where('restaurant_uuid', $restaurant->uuid)->with('Recipe.RecipeMeals.RequiredRecipe')->orderBy('created_at')->get();
+        $meals = Meal::where('restaurant_uuid', $restaurant->uuid)->with('Recipe.RecipeMeals.RequiredRecipe', 'Moves')->orderBy('created_at')->get();
         $ingredients = $this->describeIngredients($restaurant);
 
         return [
@@ -123,6 +136,10 @@ class ServiceStateService
                 })->values()->all(),
             'meals' => $meals->map(fn (Meal $meal) => $this->describeMeal($meal, $now))->values()->all(),
             'plates' => $this->describePlates($restaurant, $now),
+            // Whether plating gives speed from the plating skill, instead of quality
+            'swift_plating' => (bool) $restaurant->swift_plating,
+            // Null while nothing is being moved or plated
+            'serving_progress' => $this->getServingProgress($restaurant),
         ];
     }
 
@@ -310,6 +327,9 @@ class ServiceStateService
             // What other recipes can take this meal by
             'recipe_category' => $meal->Recipe->category,
             'status' => $status,
+            // Whether a cook is still moving it to or from its cooker, which cooking or cooling off waits for
+            'moving' => $meal->Moves->isNotEmpty(),
+            'moving_minutes_left' => $meal->Moves->isNotEmpty() ? Minutes::display($meal->Moves->first()->getRemaining()) : null,
             'prep_time' => $meal->Recipe->prep_time,
             'cooker_uuid' => $meal->cooker_uuid,
             'cooker_slot' => $meal->cooker_slot,
@@ -407,25 +427,79 @@ class ServiceStateService
     }
 
     /**
-     * Describes the plated portions waiting to be brought to a table
+     * Describes the plated portions that are not served yet: being plated, ready, planned for a table or being brought
      * @param Restaurant $restaurant The restaurant
      * @param Carbon $now The restaurant's current time
      * @return array The plated portions
      */
     private function describePlates(Restaurant $restaurant, Carbon $now): array
     {
-        return ServedMeal::where('restaurant_uuid', $restaurant->uuid)->whereNull('order_item_uuid')
-            ->with('Recipe')->orderBy('created_at')->get()
-            ->map(fn (ServedMeal $plate) => [
+        $plates = ServedMeal::where('restaurant_uuid', $restaurant->uuid)
+            ->where(fn ($query) => $query->whereNull('order_item_uuid')
+                ->orWhereHas('OrderItem', fn ($item) => $item->whereNull('served_at')))
+            ->with('Recipe')->orderBy('created_at')->get();
+        $trips = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::WAITING->value)
+            ->whereIn('served_meal_uuid', $plates->pluck('uuid'))->with('Carrier')->get()->keyBy('served_meal_uuid');
+
+        $jobs = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::PLATING->value)
+            ->whereIn('served_meal_uuid', $plates->pluck('uuid'))->get()->keyBy('served_meal_uuid');
+        $swift = (bool) $restaurant->swift_plating;
+        $pace = $this->platingService->getPlaters(Employee::where('restaurant_uuid', $restaurant->uuid)->get())
+            ->map(fn (Employee $plater) => $this->platingService->getPace($plater, $swift))->max();
+
+        return $plates->map(function (ServedMeal $plate) use ($now, $trips, $jobs, $pace) {
+            $job = $jobs->get($plate->uuid);
+            $trip = $trips->get($plate->uuid);
+            $trip = $trip?->Carrier ?? $trip;
+
+            return [
                 'uuid' => $plate->uuid,
                 'recipe_uuid' => $plate->recipe_uuid,
                 'name' => $plate->Recipe->name,
+                'status' => $this->getPlateStatus($plate, $trip),
+                // Estimated at the pace of the fastest plater, and unknown while nobody plates
+                'plating_minutes_left' => $job !== null && $pace > 0 ? Minutes::display($job->getRemaining() / $pace) : null,
                 'quality' => $plate->quality,
                 'quality_stages' => $plate->quality_stages,
                 'expires_in_minutes' => $plate->expires_at !== null ? $this->minutesUntil($now, $plate->expires_at) : null,
                 'spoiled' => $plate->isSpoiledAt($now),
+                // How long it stays servable in total, which the time until it is old is a part of
+                'servable_minutes' => $plate->Recipe->servable_for * 60,
                 ...$this->describeAge($plate, $now),
-            ])->values()->all();
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * Gets what is happening to a plated portion
+     * @param ServedMeal $plate The plated portion
+     * @param Work|null $trip The job of the trip that brings it to its table, if it is on one
+     * @return string The status: plating, ready, planned when set for a table or serving once its trip is under way
+     */
+    private function getPlateStatus(ServedMeal $plate, ?Work $trip): string
+    {
+        if (!$plate->isPlated()) {
+            return $plate->order_item_uuid !== null ? self::PLATE_PLANNED : self::PLATE_PLATING;
+        }
+        if ($plate->order_item_uuid === null) {
+            return self::PLATE_READY;
+        }
+
+        return $trip !== null && ($trip->employee_uuid !== null || $trip->progress > 0) ? self::PLATE_SERVING : self::PLATE_PLANNED;
+    }
+
+    /**
+     * Gets how far along all the moving and plating that is queued is
+     * @param Restaurant $restaurant The restaurant
+     * @return float|null The progress from 0 to 1, or null when nothing is queued
+     */
+    private function getServingProgress(Restaurant $restaurant): ?float
+    {
+        $jobs = Work::where('restaurant_uuid', $restaurant->uuid)
+            ->whereIn('station', [WorkStation::MOVING->value, WorkStation::PLATING->value])->get();
+        $total = $jobs->sum('work');
+
+        return $total > 0 ? round($jobs->sum('progress') / $total, 4) : null;
     }
 
     /**

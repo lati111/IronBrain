@@ -93,6 +93,8 @@ Route::prefix('/dnd/restaurant')
                 ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/time', [\App\Http\Api\Modules\DnD\Restaurant\ServiceApi::class, 'setTime'])
                 ->name('api.dnd.restaurant.service.time');
+            Route::post('/serving/swift', [\App\Http\Api\Modules\DnD\Restaurant\ServiceApi::class, 'setSwiftPlating'])
+                ->name('api.dnd.restaurant.service.serving.swift');
             Route::get('/summary', [\App\Http\Api\Modules\DnD\Restaurant\ServiceApi::class, 'getSummary'])
                 ->name('api.dnd.restaurant.service.summary');
             Route::post('/end', [\App\Http\Api\Modules\DnD\Restaurant\ServiceApi::class, 'endService'])

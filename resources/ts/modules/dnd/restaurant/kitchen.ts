@@ -1,21 +1,21 @@
 import {describeSpeedBonus, formatMoney, setField, setupDropTarget} from "./shared";
-import {describeQualityStages} from "./kitchen/breakdown";
-import {getDraggedMeal, MEAL_MIME, setupBoostTarget, setupPlateDrag} from "./kitchen/drag";
+import {getDraggedMeal, MEAL_MIME, setupBoostTarget} from "./kitchen/drag";
 import {
     addAction, cloneTemplate, createNote, createProgressBar, createSpan, describeJobTimer, formatMinutes, makeReadOnly,
 } from "./kitchen/elements";
 import {renderEquipment} from "./kitchen/equipment";
 import {chooseCookingEquipment, reheatMeal} from "./kitchen/meal-planning";
-import {createMealCard, describeAge, describeAgeRows} from "./kitchen/meals";
-import {closeMealMenu, onRightClick, setupMealMenuClosing, toggleMenu} from "./kitchen/menu";
+import {createMealCard} from "./kitchen/meals";
+import {closeMealMenu, onRightClick, setupMealMenuClosing} from "./kitchen/menu";
+import {confirmPlatePick, createPlateStacks} from "./kitchen/plates";
 import {openPrioritizeMenu} from "./kitchen/prioritize";
 import {askForQuality} from "./kitchen/quality";
 import {renderStaff, setupStaffDropTargets} from "./kitchen/staff";
-import {setTooltip, setupTooltips} from "./kitchen/tooltip";
+import {setupTooltips} from "./kitchen/tooltip";
 import {
-    getServiceState, isPlayer, loadServiceState, mayWaitAny, mayWorkAt, onServiceState, post, postParameters, startRefreshing,
+    getServiceState, isPlayer, loadServiceState, mayWorkAt, onServiceState, post, postParameters, startRefreshing,
 } from "./kitchen/state";
-import {Meal, Plate, ServiceEvent, ServiceState, WorkJob, WorkStationCode} from "./kitchen/types";
+import {Meal, ServiceEvent, ServiceState, WorkJob, WorkStationCode} from "./kitchen/types";
 
 /** The service clock and the kitchen of the service page */
 
@@ -268,17 +268,19 @@ function createConversionCard(job: WorkJob): HTMLElement {
 //| Serving
 
 function renderServing(): void {
+    const swift = document.getElementById('kitchen-swift') as HTMLButtonElement;
+    swift.classList.toggle('hidden', isPlayer());
+    swift.classList.toggle('active', getState().swift_plating);
+    swift.setAttribute('aria-pressed', String(getState().swift_plating));
+
     const container = document.getElementById('kitchen-serving') as HTMLElement;
     const meals = getState().meals.filter((meal) => meal.status === 'serving');
     const plates = getState().plates;
     container.replaceChildren(...meals.map(createMealCard));
 
-    // Plated portions, ready to be dragged to a table that ordered them
+    // Plated portions, stacked per recipe and dragged to a table that ordered them
     if (plates.length > 0) {
-        const list = document.createElement('div');
-        list.className = 'kitchen-plates';
-        list.append(...plates.map(createPlateChip));
-        container.appendChild(list);
+        container.appendChild(createPlateStacks(plates));
     }
 
     if (meals.length === 0 && plates.length === 0) {
@@ -286,52 +288,18 @@ function renderServing(): void {
     }
 }
 
-function createPlateChip(plate: Plate): HTMLElement {
-    const chip = document.createElement('div');
-    chip.className = 'inventory-item kitchen-plate';
-    chip.classList.toggle('spoiled', plate.spoiled);
-    chip.classList.toggle('old', plate.old);
-    chip.textContent = describePlate(plate);
-    setTooltip(chip, {
-        title: `${plate.name}, plated`,
-        rows: [['Quality', plate.quality !== null ? `Q${plate.quality}` : 'Not rolled'], ...describeAgeRows(plate)],
-        lines: describeQualityStages(plate.quality_stages ?? {}).map((text) => ({text, detail: null})),
-    });
-
-    // Plates are brought to tables by their waiters, so players bring them to the tables their employees wait
-    if (mayWaitAny()) {
-        setupPlateDrag(chip, plate);
-    }
-
-    // Scrapping a plate is up to whoever runs the service
-    if (!isPlayer()) {
-        chip.addEventListener('click', () => toggleMenu(chip, `${plate.name}, plated`, (option) => {
-            option('Scrap plate', () => post(`/plate/${plate.uuid}/scrap`));
-        }));
-    }
-
-    return chip;
-}
-
-/** Describes a plated portion with its quality and how it has aged, such as "Stew · Q12 · fresh · hot" */
-function describePlate(plate: Plate): string {
-    const parts = [plate.name];
-    if (plate.quality !== null) parts.push(`Q${plate.quality}`);
-    if (plate.spoiled) {
-        parts.push('spoiled');
-    } else {
-        parts.push(...describeAge(plate));
-    }
-
-    return parts.join(' · ');
+/** Turns swift mode on or off, which trades the quality bonus of plating for plating speed */
+function toggleSwiftPlating(): void {
+    postParameters('/serving/swift', {swift: getState().swift_plating ? '0' : '1'});
 }
 
 //| Work areas
 
-/** Fills the bars showing how far along the whole queue of the prep and cleaning areas is */
+/** Fills the bars showing how far along the whole queue of the prep, serving and cleaning areas is */
 function renderStationProgress(): void {
     document.querySelectorAll<HTMLElement>('[data-station-progress]').forEach((bar) => {
-        const progress = getState().stations[bar.dataset.stationProgress as WorkStationCode].progress;
+        const area = bar.dataset.stationProgress as WorkStationCode | 'serving';
+        const progress = area === 'serving' ? getState().serving_progress : getState().stations[area].progress;
         bar.classList.toggle('hidden', progress === null);
         (bar.firstElementChild as HTMLElement).style.width = `${Math.round((progress ?? 0) * 100)}%`;
         bar.title = progress !== null ? `${Math.round(progress * 100)}% of the queue done` : '';
@@ -342,3 +310,5 @@ function renderStationProgress(): void {
 (<any>window).setServiceTime = setServiceTime;
 (<any>window).skipToNext     = skipToNext;
 (<any>window).toggleSkipMenu = toggleSkipMenu;
+(<any>window).toggleSwiftPlating = toggleSwiftPlating;
+(<any>window).confirmPlatePick = confirmPlatePick;

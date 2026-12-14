@@ -121,7 +121,15 @@
                     </section>
 
                     <section id="kitchen-serving-area" class="kitchen-area">
-                        <h4 class="kitchen-area-title">Serving</h4>
+                        <div class="flex justify-between items-center gap-2">
+                            <h4 class="kitchen-area-title">Serving</h4>
+                            {{--| Employees plating, helping the waiters carry plates and the cleaners clean tables |--}}
+                            <div class="kitchen-area-staff" data-station-staff="serving" dusk="serving-staff"></div>
+                            {{--| Swift mode plates faster by the plating skill instead of adding it to the quality |--}}
+                            <button id="kitchen-swift" class="kitchen-swift hidden" type="button" dusk="swift-plating" onclick="toggleSwiftPlating()"
+                                    title="Swift mode: plating skill speeds up plating instead of adding quality">Swift</button>
+                        </div>
+                        <div class="kitchen-total-progress hidden" data-station-progress="serving"><div></div></div>
                         <div id="kitchen-serving" class="kitchen-meal-list kitchen-drop-zone"></div>
                     </section>
 
@@ -149,12 +157,6 @@
                     <section id="kitchen-table-cleaning-area" class="kitchen-area">
                         <h4 class="kitchen-area-title">Cleaning</h4>
                         <div class="kitchen-area-staff" data-station-staff="table_cleaning" dusk="table-cleaning-staff"></div>
-                    </section>
-
-                    {{--| Employees helping the waiters carry plates and the cleaners clean tables |--}}
-                    <section id="kitchen-serving-area" class="kitchen-area">
-                        <h4 class="kitchen-area-title">Serving</h4>
-                        <div class="kitchen-area-staff" data-station-staff="serving" dusk="serving-staff"></div>
                     </section>
 
                     <section id="kitchen-cleaning-area" class="kitchen-area kitchen-work-area">
@@ -359,6 +361,17 @@
         <x-slot:buttons>
             <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('meal-supply-modal')">Cancel</button>
             <button class="interactive px-5 py-2.5" dusk="confirm" onclick="confirmSupplyMeal()">Put in &amp; plate</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| Plate picking modal, where the plates of a stack to bring to a table are clicked |--}}
+    <x-modal id="plate-pick-modal">
+        <h3 class="title py-1">Which plates?</h3>
+        <p id="plate-pick-text" class="text-center"></p>
+        <div id="plate-pick-list" class="kitchen-plates w-full" dusk="plate-pick-list"></div>
+        <x-slot:buttons>
+            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('plate-pick-modal')">Cancel</button>
+            <button id="plate-pick-confirm" class="interactive px-5 py-2.5" dusk="confirm" onclick="confirmPlatePick()">Bring</button>
         </x-slot:buttons>
     </x-modal>
 

@@ -112,7 +112,7 @@ class WorkQueueService
 
     /**
      * Gets a waiter's queue: the jobs of the tables they wait, in the order they were given, without the trips helpers
-     * took over
+     * took over and the plates that are still being plated
      * @param string[] $tableUuids The uuids of the tables
      * @param bool $lock Whether to lock the jobs, as when they are about to be worked on
      * @return Collection<Work> The jobs
@@ -122,6 +122,7 @@ class WorkQueueService
         $query = Work::where('station', WorkStation::WAITING->value)
             ->whereIn('table_uuid', $tableUuids)
             ->whereNull('employee_uuid')
+            ->whereDoesntHave('ServedMeal', fn ($plate) => $plate->whereNull('plated_at'))
             ->with(['Table', 'Order', 'ServedMeal.Recipe', 'ServedMeal.OrderItem', 'Carrier', 'Carried.ServedMeal.Recipe'])
             ->orderBy('order')
             ->orderBy('created_at');

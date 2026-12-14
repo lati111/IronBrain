@@ -39,6 +39,9 @@ class RecipeApi extends AbstractApi
         'reheat_penalty' => 0,
     ];
 
+    /** @var float How many minutes plating a portion takes when not specified */
+    private const float DEFAULT_PLATING_SPEED = 0.5;
+
     /** @var int How many portions a recipe produces when not specified */
     private const int DEFAULT_PORTIONS = 1;
 
@@ -75,6 +78,7 @@ class RecipeApi extends AbstractApi
             'portions'    => 'nullable|integer|min:1',
             'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
             'cooker_type' => ['nullable', Rule::in(CookerType::values())],
+            'plating_speed' => 'nullable|numeric|min:0|max:1000',
         ], array_fill_keys(self::INTEGER_FIELDS, 'required|integer|min:0'),
             array_fill_keys(array_keys(self::DEFAULTS), 'nullable|integer|min:0'), $this->getComponentRules()));
 
@@ -108,6 +112,7 @@ class RecipeApi extends AbstractApi
         $recipe->portions        = (int) ($request->get('portions') ?? self::DEFAULT_PORTIONS);
         $recipe->temperature     = $this->normalizeText($request->get('temperature'));
         $recipe->cooker_type     = $this->normalizeText($request->get('cooker_type'));
+        $recipe->plating_speed   = (float) ($request->get('plating_speed') ?? self::DEFAULT_PLATING_SPEED);
         foreach (self::INTEGER_FIELDS as $field) {
             $recipe->{$field} = (int) $request->get($field, self::DEFAULTS[$field] ?? null);
         }
@@ -145,6 +150,7 @@ class RecipeApi extends AbstractApi
             'portions'    => 'nullable|integer|min:1',
             'temperature' => ['nullable', Rule::in([Recipe::TEMPERATURE_HOT, Recipe::TEMPERATURE_COLD])],
             'cooker_type' => ['nullable', Rule::in(CookerType::values())],
+            'plating_speed' => 'nullable|numeric|min:0|max:1000',
         ], array_fill_keys(self::INTEGER_FIELDS, 'nullable|integer|min:0'), $this->getComponentRules()));
 
         if ($validator->fails()) {
@@ -180,6 +186,7 @@ class RecipeApi extends AbstractApi
         $recipe->portions    = $request->has('portions') ? (int) $request->get('portions') : $recipe->portions;
         $recipe->temperature = $request->has('temperature') ? $this->normalizeText($request->get('temperature')) : $recipe->temperature;
         $recipe->cooker_type = $request->has('cooker_type') ? $this->normalizeText($request->get('cooker_type')) : $recipe->cooker_type;
+        $recipe->plating_speed = $request->has('plating_speed') ? (float) $request->get('plating_speed') : $recipe->plating_speed;
         foreach (self::INTEGER_FIELDS as $field) {
             $recipe->{$field} = $request->has($field) ? (int) $request->get($field) : $recipe->{$field};
         }

@@ -281,7 +281,7 @@ class MealApi extends AbstractServiceApi
     //| Plates
 
     /**
-     * Plates a portion of a cooked meal, using the recipe's serving equipment
+     * Sets a portion of a cooked meal aside to be plated, using the recipe's tableware
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $meal_uuid The uuid of the meal
      * @return JsonResponse The updated service state in JSON format
@@ -290,11 +290,12 @@ class MealApi extends AbstractServiceApi
     {
         return $this->withMeal($restaurant_uuid, $meal_uuid, 'Portion plated',
             fn (Restaurant $restaurant, Meal $meal) => $this->kitchenService->plateMeal($restaurant, $meal),
-            // Cooks plate what they cooked, and waiters what they bring to their tables
+            // Cooks set aside what they cooked, waiters what they bring to their tables, and the serving area what it plates
             fn (Restaurant $restaurant) => $this->denyPlayerUnless($restaurant,
                 fn (User $player, PlayerAccessService $access) => $access->worksAt($restaurant, $player, WorkStation::COOKING)
+                    || $access->worksAt($restaurant, $player, WorkStation::SERVING)
                     || $access->waitsAnyTable($restaurant, $player),
-                'One of your employees has to work in cooking or wait a table for that'));
+                'One of your employees has to work in cooking or serving, or wait a table for that'));
     }
 
     /**

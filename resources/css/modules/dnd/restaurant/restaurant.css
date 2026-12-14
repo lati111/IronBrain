@@ -1445,6 +1445,10 @@
     background-color: rgb(59 130 246);
 }
 
+[data-station-progress="serving"] > div {
+    background-color: rgb(34 197 94);
+}
+
 [data-station-progress="cleaning"] > div {
     background-color: rgb(20 184 166);
 }
@@ -1479,6 +1483,86 @@
 /* Plated portions that are past what they are servable for */
 .kitchen-plate.old {
     border-color: rgb(217 119 6);
+}
+
+/* The border of a plate ticks down until it stops being fresh (yellow), hot (red) or cold (blue) or becomes old (green) */
+.kitchen-plate[data-phase] {
+    --plate-colour: rgb(234 179 8);
+    border: 2px solid transparent;
+    background: linear-gradient(var(--plate-fill, white), var(--plate-fill, white)) padding-box,
+    linear-gradient(to right, var(--plate-colour) var(--plate-left), rgb(209 213 219) var(--plate-left)) border-box;
+}
+
+.dark .kitchen-plate[data-phase] {
+    --plate-fill: rgb(55 65 81);
+}
+
+.kitchen-plate[data-phase='hot']  { --plate-colour: rgb(220 38 38); }
+.kitchen-plate[data-phase='cold'] { --plate-colour: rgb(37 99 235); }
+.kitchen-plate[data-phase='old']  { --plate-colour: rgb(22 163 74); }
+
+/* Plates still being plated can be brought out already, but are not ready */
+.kitchen-plate.plate-plating {
+    opacity: 0.5;
+}
+
+.kitchen-plate .plate-name,
+.kitchen-plate .plate-count,
+.kitchen-plate .plate-quality {
+    margin-right: 0.25rem;
+}
+
+/* The status a plate is in, shown on the chip */
+.kitchen-plate .plate-status {
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    opacity: 0.8;
+}
+
+.kitchen-plate .plate-status-ready   { color: rgb(22 163 74); }
+.kitchen-plate .plate-status-planned { color: rgb(37 99 235); }
+.kitchen-plate .plate-status-serving { color: rgb(217 119 6); }
+
+/* Plates of one recipe, of which the individual plates show when it is open */
+.plate-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.plate-stack-head {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.plate-stack-list {
+    display: none;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding-left: 0.75rem;
+}
+
+.plate-stack.open > .plate-stack-list {
+    display: flex;
+}
+
+/* A plate to pick in the plate picking modal */
+.kitchen-plate.plate-pick.selected {
+    outline: 2px solid rgb(37 99 235);
+}
+
+/* The swift mode toggle of the serving area */
+.kitchen-swift {
+    font-size: 0.7rem;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid rgb(209 213 219);
+    border-radius: 9999px;
+}
+
+.kitchen-swift.active {
+    background-color: rgb(37 99 235);
+    border-color: rgb(37 99 235);
+    color: white;
 }
 
 /*| Waiters |*/

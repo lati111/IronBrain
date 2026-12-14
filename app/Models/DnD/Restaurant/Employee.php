@@ -17,6 +17,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string name The name of the employee
  * @property string|null icon The path of the employee's icon
  * @property float cleaning_skill How much faster than normal the employee cleans, so 2 cleans twice as fast
+ * @property float plating_skill How aesthetically pleasing the employee plates a meal, which is the quality it gets and
+ *                             in swift mode how many times faster they plate
+ * @property array|null plating_hold The recipe the employee is plating and the serving tools they hold for it, as
+ *                                   recipe_uuid and equipment, which is a list of equipment_uuid and amount
  * @property float prep_speed How much faster than normal the employee preps, so 2 preps twice as fast
  * @property integer prep_quality How much true quality the employee adds to the meals they prep
  * @property integer cooking_quality How much quality the employee adds to the meals they cook over their whole cooking time
@@ -43,6 +47,8 @@ class Employee extends RestaurantDataModel
     /** @inheritdoc */
     protected $casts = [
         'cleaning_skill' => 'float',
+        'plating_skill'  => 'float',
+        'plating_hold'   => 'array',
         'prep_speed'     => 'float',
         'prep_quality'   => 'integer',
         'capacity'       => 'integer',
@@ -54,6 +60,9 @@ class Employee extends RestaurantDataModel
 
     /** @var float How fast an employee preps while they also work in the cooking area, compared to when they only prep */
     public const float PREP_WHILE_COOKING = 0.5;
+
+    /** @var float How fast an employee plates, and how much of their plating skill counts, while they work at prep */
+    public const float PLATING_WHILE_PREPPING = 0.5;
 
     /**
      * The first work area the employee works in. Setting it has them work there only
@@ -121,6 +130,10 @@ class Employee extends RestaurantDataModel
             WorkStation::WAITING  => 1.0,
             // Helpers walk at the same pace, and clean at half their cleaning skill
             WorkStation::SERVING  => 1.0,
+            // Plating goes at the employee's own pace, which their plating skill only changes in swift mode
+            WorkStation::PLATING  => $this->worksAt(WorkStation::SERVING) ? 1.0 : self::PLATING_WHILE_PREPPING,
+            // Cooks carry meals between the areas at normal speed
+            WorkStation::MOVING   => 1.0,
         };
     }
 

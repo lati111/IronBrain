@@ -2,10 +2,12 @@
 
 namespace App\Models\DnD\Restaurant;
 
+use App\Enum\DnD\Restaurant\WorkStation;
 use App\Models\DnD\Restaurant\Interfaces\RestaurantDataModel;
 use App\Models\DnD\Restaurant\Traits\Perishable;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A meal being made in the kitchen from a recipe. Whether a cooking meal is done, and whether a meal has spoiled,
@@ -235,6 +237,14 @@ class Meal extends RestaurantDataModel
     }
 
     //| Relationships
+
+    /**
+     * The relationship for the jobs of the cooks moving the meal to or from a cooker
+     * @return HasMany
+     */
+    public function Moves(): HasMany {
+        return $this->hasMany(Work::class, 'meal_uuid', 'uuid')->where('station', WorkStation::MOVING->value);
+    }
 
     /**
      * The relationship for the recipe the meal is made from

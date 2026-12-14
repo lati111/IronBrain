@@ -31,6 +31,7 @@ class EmployeeApi extends AbstractFloorApi
             'name'           => 'required|string|max:64',
             'icon'           => 'nullable|image|max:2048',
             'cleaning_skill' => 'nullable|numeric|min:0|max:100',
+            'plating_skill'  => 'nullable|numeric|min:0|max:100',
             'prep_speed'     => 'nullable|numeric|min:0|max:100',
             'prep_quality'   => 'nullable|integer|min:0|max:9999',
             'capacity'       => 'nullable|integer|min:1|max:100',
@@ -57,6 +58,7 @@ class EmployeeApi extends AbstractFloorApi
         $employee->restaurant_uuid = $restaurant->uuid;
         $employee->name            = $request->get('name');
         $employee->cleaning_skill  = round((float) ($request->get('cleaning_skill') ?? 1), 2);
+        $employee->plating_skill   = round((float) ($request->get('plating_skill') ?? 1), 2);
         $employee->prep_speed      = round((float) ($request->get('prep_speed') ?? 1), 2);
         $employee->prep_quality    = (int) ($request->get('prep_quality') ?? 0);
         $employee->capacity        = (int) ($request->get('capacity') ?? Employee::DEFAULT_CAPACITY);
@@ -86,6 +88,7 @@ class EmployeeApi extends AbstractFloorApi
             'name'           => 'nullable|string|max:64',
             'icon'           => 'nullable|image|max:2048',
             'cleaning_skill' => 'nullable|numeric|min:0|max:100',
+            'plating_skill'  => 'nullable|numeric|min:0|max:100',
             'prep_speed'     => 'nullable|numeric|min:0|max:100',
             'prep_quality'   => 'nullable|integer|min:0|max:9999',
             'capacity'       => 'nullable|integer|min:1|max:100',
@@ -120,6 +123,9 @@ class EmployeeApi extends AbstractFloorApi
         $employee->name = $request->get('name') ?? $employee->name;
         if ($request->filled('cleaning_skill')) {
             $employee->cleaning_skill = round((float) $request->get('cleaning_skill'), 2);
+        }
+        if ($request->filled('plating_skill')) {
+            $employee->plating_skill = round((float) $request->get('plating_skill'), 2);
         }
         if ($request->filled('prep_speed')) {
             $employee->prep_speed = round((float) $request->get('prep_speed'), 2);

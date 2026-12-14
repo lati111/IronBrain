@@ -25,6 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property integer prep_time How long the recipe takes to prepare, in minutes
  * @property integer cooking_time How long the recipe takes to cook, in minutes
  * @property integer consume_time How long a portion takes to eat at normal speed, in minutes
+ * @property float plating_speed How many minutes plating a portion takes, which may be a fraction
  * @property integer servable_for How long the dish is servable for, in hours, after which it is old. 0 never gets old
  * @property integer fresh_for How long the dish stays fresh once finished, in minutes
  * @property integer fresh_bonus The quality a fresh dish adds when served, less as it gets less fresh
@@ -66,6 +67,7 @@ class Recipe extends RestaurantDataModel
         'prep_time'         => 'integer',
         'cooking_time'      => 'integer',
         'consume_time'      => 'integer',
+        'plating_speed'     => 'float',
         'servable_for'      => 'integer',
         'fresh_for'         => 'integer',
         'fresh_bonus'       => 'integer',

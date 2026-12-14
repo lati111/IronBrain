@@ -256,6 +256,7 @@ class InventoryStateService
                 'prep_time' => $recipe->prep_time,
                 'cooking_time' => $recipe->cooking_time,
                 'consume_time' => $recipe->consume_time,
+                'plating_speed' => $recipe->plating_speed,
                 'servable_for' => $recipe->servable_for,
                 'fresh_for' => $recipe->fresh_for,
                 'fresh_bonus' => $recipe->fresh_bonus,

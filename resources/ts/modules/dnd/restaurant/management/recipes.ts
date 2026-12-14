@@ -99,6 +99,7 @@ export function openRecipeModal(uuid: string | null): void {
             category:    recipe.category ?? '',
             tags:        recipe.tags.join(', '),
             description: recipe.description ?? '',
+            plating_speed: String(recipe.plating_speed),
             ...Object.fromEntries(RECIPE_NUMBER_FIELDS.map((field) =>
                 [field, String(changes !== null ? changes.stats[field] : recipe[field])])),
         });

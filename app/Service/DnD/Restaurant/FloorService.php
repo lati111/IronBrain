@@ -95,6 +95,7 @@ class FloorService
                 'name' => $employee->name,
                 'icon' => $employee->icon !== null ? asset('img/' . $employee->icon) : null,
                 'cleaning_skill' => $employee->cleaning_skill,
+                'plating_skill' => $employee->plating_skill,
                 'prep_speed' => $employee->prep_speed,
                 'prep_quality' => $employee->prep_quality,
                 'capacity' => $employee->capacity,

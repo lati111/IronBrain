@@ -12,11 +12,14 @@ export const MEAL_MIME = 'application/x-restaurant-meal';
 export const EMPLOYEE_MIME = 'application/x-restaurant-employee';
 /** Drag type for plated portions, which are dropped on tables */
 export const PLATE_MIME = 'application/x-restaurant-plate';
+/** Drag type for a stack of plated portions of one recipe, which asks which of them to bring to a table */
+export const STACK_MIME = 'application/x-restaurant-plate-stack';
 /** Boosts are activated by dropping them on what they boost */
 export const BOOST_MIME = 'application/x-restaurant-boost';
 
 let draggedMeal: Meal | null = null;
 let draggedPlate: Plate | null = null;
+let draggedStack: Plate[] | null = null;
 let draggedEmployee: Employee | null = null;
 /** The work area the dragged employee's icon was taken from, when it was taken from one */
 let draggedFrom: StaffArea | null = null;
@@ -28,6 +31,10 @@ export function getDraggedMeal(): Meal | null {
 
 export function getDraggedPlate(): Plate | null {
     return draggedPlate;
+}
+
+export function getDraggedStack(): Plate[] | null {
+    return draggedStack;
 }
 
 export function getDraggedEmployee(): Employee | null {
@@ -65,6 +72,12 @@ export function setupMealDrag(card: HTMLElement, meal: Meal): void {
 export function setupPlateDrag(chip: HTMLElement, plate: Plate): void {
     chip.draggable = true;
     setupDrag(chip, PLATE_MIME, plate.uuid, () => draggedPlate = plate, () => draggedPlate = null);
+}
+
+/** A stack is dragged with the plates that can still be brought to a table */
+export function setupStackDrag(head: HTMLElement, plates: Plate[]): void {
+    head.draggable = true;
+    setupDrag(head, STACK_MIME, plates[0].recipe_uuid, () => draggedStack = plates, () => draggedStack = null);
 }
 
 /** Boosts are dragged from the sidebar, so the kitchen can tell what they may be dropped on */

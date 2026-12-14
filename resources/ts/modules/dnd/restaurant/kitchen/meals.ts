@@ -181,6 +181,8 @@ export function describeAgeRows(food: Pick<Meal, 'freshness' | 'fresh_minutes_le
 }
 
 function describeBaseTimer(meal: Meal): string {
+    if (meal.moving) return meal.moving_minutes_left !== null ? `moving, ${formatMinutes(meal.moving_minutes_left)} left` : 'moving';
+
     if (meal.status === 'cooking') {
         return meal.cooking_minutes_left !== null ? `${formatMinutes(meal.cooking_minutes_left)} left` : '';
     }

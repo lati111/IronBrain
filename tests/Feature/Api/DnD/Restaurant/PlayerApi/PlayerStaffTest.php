@@ -107,8 +107,10 @@ class PlayerStaffTest extends AbstractFeatureTester
 
         $this->assign(WorkStation::COOKING);
         $this->callApi('api.dnd.restaurant.service.meal.cook', ['cooker_uuid' => $this->stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
         $this->advance(20);
         $this->callApi('api.dnd.restaurant.service.meal.serve', [], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
         $this->callApi('api.dnd.restaurant.service.meal.plate', [], ['meal_uuid' => $meal->uuid])->assertOk();
 
         $this->assertEquals(Meal::STATUS_SERVING, Meal::find($meal->uuid)?->status ?? Meal::STATUS_SERVING);

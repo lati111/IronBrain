@@ -51,6 +51,8 @@ class WorkService
         private readonly GuestlistService $guestlistService,
         private readonly ConsumptionService $consumptionService,
         private readonly EquipmentService $equipmentService,
+        private readonly PlatingService $platingService,
+        private readonly MovingService $movingService,
     ) {
     }
 
@@ -467,7 +469,8 @@ class WorkService
             return;
         }
 
-        $trip = $this->findTripWithRoom($table);
+        // Plates still being plated go on trips of their own, so a plate that is ready never waits for them
+        $trip = $plate->isPlated() ? $this->findTripWithRoom($table) : null;
         $this->workQueueService->createJob(
             $restaurant, WorkStation::WAITING, $trip !== null ? 0 : $minutes, table: $table, plate: $plate, carrier: $trip,
         );
@@ -587,8 +590,18 @@ class WorkService
         $this->satisfactionService->trackService($restaurant, $employees, $minutes);
 
         // Meals in a cooker cook on by themselves, at the speed of their cooker, equipment and boosts, with a cook looking
-        // after them for the best quality
-        $this->boostService->advanceCooking($restaurant, $start, $end);
+        // after them for the best quality. Meals the cooks finish moving into a cooker start cooking from that moment
+        $cooked = $start;
+        foreach ($this->movingService->plan($restaurant, $minutes, $start) as [$movedAt, $move]) {
+            if ($movedAt->gt($cooked)) {
+                $this->boostService->advanceCooking($restaurant, $cooked, $movedAt);
+                $cooked = $movedAt;
+            }
+            $this->movingService->finish($this->boostService, $move, $movedAt);
+        }
+        if ($end->gt($cooked)) {
+            $this->boostService->advanceCooking($restaurant, $cooked, $end);
+        }
 
         foreach (WorkStation::areas() as $station) {
             if ($station === WorkStation::CLEANING) {
@@ -606,8 +619,8 @@ class WorkService
         }
 
         $helpers = $this->helpService->getHelpers($employees);
-        if ($helpers->isNotEmpty()) {
-            $this->doWorkWithHelp($restaurant, $employees, $helpers, $minutes, $start);
+        if ($helpers->isNotEmpty() || $this->platingService->hasQueue($restaurant)) {
+            $this->doSteppedWork($restaurant, $employees, $helpers, $minutes, $start);
         } else {
             // After the cleaning of equipment, which counts those without a table to clean as cleaners
             $this->doTableCleaning($restaurant, $employees, $minutes, $start);
@@ -621,15 +634,16 @@ class WorkService
     }
 
     /**
-     * Gets the cleaning of tables and the waiting done in short steps, as helpers take over what the waiters have no
-     * room for at the moment it is queued, and the waiter works on with what is left
+     * Gets plating, the cleaning of tables and the waiting done in short steps, as plated portions are done at the end
+     * of a step, and helpers take over what the waiters have no room for at the moment it is queued, and the waiter
+     * works on with what is left. Whoever plates in a step has no time left to help in it
      * @param Restaurant $restaurant The restaurant
      * @param Collection<Employee> $employees The restaurant's employees, with their tables
      * @param Collection<Employee> $helpers The employees working in the serving area
      * @param float $minutes How many minutes pass
      * @param Carbon $start When the stretch of time started, in the restaurant's time
      */
-    private function doWorkWithHelp(Restaurant $restaurant, Collection $employees, Collection $helpers, float $minutes, Carbon $start): void
+    private function doSteppedWork(Restaurant $restaurant, Collection $employees, Collection $helpers, float $minutes, Carbon $start): void
     {
         $waiters = $this->workQueueService->getWaiters($employees);
         $cleaners = $employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING));
@@ -638,13 +652,16 @@ class WorkService
             $step = min(self::HELP_STEP_MINUTES, $minutes - $done);
             $at = $start->copy()->addSeconds((int) round($done * 60));
 
-            $this->helpService->assignTrips($helpers, $waiters);
-            $this->doTableCleaning($restaurant, $employees, $step, $at, $this->helpService->getCleaningBoosts($helpers, $cleaners));
+            $plating = $this->platingService->advance($restaurant, $employees, $step, $at);
+            $free = $helpers->reject(fn (Employee $helper) => in_array($helper->uuid, $plating, true))->values();
+
+            $this->helpService->assignTrips($free, $waiters);
+            $this->doTableCleaning($restaurant, $employees, $step, $at, $this->helpService->getCleaningBoosts($free, $cleaners));
 
             foreach ($waiters as $waiter) {
                 $this->doWaiting($waiter, $step, $at);
             }
-            foreach ($helpers as $helper) {
+            foreach ($free as $helper) {
                 $this->doTrips(fn () => $this->workQueueService->getHelperQueue($helper), $step, $at);
             }
         }

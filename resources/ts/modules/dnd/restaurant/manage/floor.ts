@@ -46,6 +46,7 @@ export interface Employee {
     name: string;
     icon: string | null;
     cleaning_skill: number;
+    plating_skill: number;
     prep_speed: number;
     /** The true quality they add to the meals they prep */
     prep_quality: number;

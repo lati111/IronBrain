@@ -442,6 +442,9 @@
                     <x-form.input-wrapper label_text="Eating time (min)" cls="flex-1">
                         <input type="number" name="consume_time" class="underlined" min="0" value="10" title="How long a customer takes to eat a portion at normal speed" required/>
                     </x-form.input-wrapper>
+                    <x-form.input-wrapper label_text="Plating time (min)" cls="flex-1">
+                        <input type="number" name="plating_speed" class="underlined" min="0" step="0.01" value="0.5" title="How long plating a portion takes at normal speed, which can be a fraction"/>
+                    </x-form.input-wrapper>
                 </div>
                 <div class="flex gap-3">
                     <x-form.input-wrapper label_text="Servable for (hours)" cls="flex-1">

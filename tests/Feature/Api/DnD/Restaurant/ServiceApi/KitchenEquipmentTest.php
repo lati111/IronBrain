@@ -78,7 +78,10 @@ class KitchenEquipmentTest extends AbstractFeatureTester
 
     private function cook(Meal $meal): TestResponse
     {
-        return $this->mealAction('cook', $meal, ['cooker_uuid' => $this->stove->uuid, 'slot' => 1]);
+        $response = $this->mealAction('cook', $meal, ['cooker_uuid' => $this->stove->uuid, 'slot' => 1]);
+        $this->finishMoves($this->restaurant);
+
+        return $response;
     }
 
     private function advance(int $minutes): void

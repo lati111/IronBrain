@@ -16,6 +16,7 @@ use App\Models\DnD\Restaurant\RecipeEquipment;
 use App\Models\DnD\Restaurant\RecipeMeal;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\ServedMeal;
+use App\Models\DnD\Restaurant\Work;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -31,6 +32,8 @@ class KitchenService
         private readonly BoostService $boostService,
         private readonly EquipmentService $equipmentService,
         private readonly EventService $eventService,
+        private readonly PlatingService $platingService,
+        private readonly MovingService $movingService,
     ) {
     }
 
@@ -274,7 +277,12 @@ class KitchenService
             $meal->cooker_slot = $slot;
             $meal->conversion_rate = $modifier?->getConversionRate() ?? 100.0;
             $this->applyCookingEquipment($meal);
-            $this->boostService->reschedule($meal, $restaurant->getNow());
+            // Cooking starts once a cook has moved it into the cooker
+            if ($this->movingService->queue($restaurant, $meal)) {
+                $meal->save();
+            } else {
+                $this->boostService->reschedule($meal, $restaurant->getNow());
+            }
         });
     }
 
@@ -402,7 +410,8 @@ class KitchenService
         $meal->status = Meal::STATUS_SERVING;
         $meal->cooker_uuid = null;
         $meal->cooker_slot = null;
-        $meal->cooled_at = $now;
+        // It starts cooling off once a cook has moved it out of the cooker
+        $meal->cooled_at = $this->movingService->queue($restaurant, $meal) ? null : $now;
         $meal->save();
     }
 
@@ -451,7 +460,11 @@ class KitchenService
             // Its cooking equipment was released, or never used, so there is nothing to settle once it is done
             $meal->cooking_settled = true;
             $meal->unattended = false;
-            $this->boostService->reschedule($meal, $now);
+            if ($this->movingService->queue($restaurant, $meal)) {
+                $meal->save();
+            } else {
+                $this->boostService->reschedule($meal, $now);
+            }
         });
     }
 
@@ -530,10 +543,11 @@ class KitchenService
     //| Plating
 
     /**
-     * Plates a portion of a cooked meal, putting the recipe's serving equipment in use. The portion keeps the meal's
-     * quality, with the bonus quality and multiplier of the serving equipment added, and ages as the meal does. A
-     * portion taken from a cooker starts cooling off as it is plated. Plating the last portion finishes the meal, which
-     * makes its containers dirty
+     * Sets a portion of a cooked meal aside to be plated, putting the recipe's tableware in use. The portion keeps the
+     * meal's quality, with the bonus quality and multiplier of the serving equipment added, and ages as the meal does.
+     * It is plated once the plating time of its recipe has been worked, which adds the plating skill of whoever plates
+     * it, and needs the recipe's serving tools. A portion taken from a cooker starts cooling off as it is set aside.
+     * Setting aside the last portion finishes the meal, which makes its containers dirty
      * @param Restaurant $restaurant The restaurant
      * @param Meal $meal The meal
      * @return ServedMeal The plated portion
@@ -560,7 +574,8 @@ class KitchenService
         }
 
         return DB::transaction(function () use ($restaurant, $meal, $now) {
-            $this->equipmentService->useEquipment($restaurant, $meal->equipment ?? [], EquipmentStage::SERVING);
+            [$tools, $tableware] = $this->equipmentService->splitServing($meal);
+            $this->equipmentService->useEquipment($restaurant, $tableware, EquipmentStage::SERVING);
 
             // The serving equipment's multiplier works on the quality the meal is served at
             $serving = $this->getEquipmentBonus($meal, EquipmentStage::SERVING);
@@ -575,11 +590,14 @@ class KitchenService
             $plate->cooled_at = $meal->cooled_at ?? $now;
             $plate->fresh_for_bonus = $meal->fresh_for_bonus;
             $plate->expires_at = $meal->expires_at;
-            $plate->equipment = array_map(
-                fn (array $entry) => ['equipment_uuid' => $entry['equipment_uuid'], 'amount' => $entry['amount']],
-                $this->equipmentService->filterEquipment($meal, EquipmentStage::SERVING)
-            );
+            $plate->equipment = array_map(fn (array $entry) => ['equipment_uuid' => $entry['equipment_uuid'], 'amount' => $entry['amount']], $tableware);
+            $plate->tools = array_map(fn (array $entry) => ['equipment_uuid' => $entry['equipment_uuid'], 'amount' => $entry['amount']], $tools);
+            $plating = $meal->getRecipe()->plating_speed;
+            $plate->plated_at = $plating > 0 ? null : $now;
             $plate->save();
+            if ($plating > 0) {
+                $this->platingService->queue($restaurant, $plate, $plating);
+            }
 
             $meal->portions_left = max(0, $meal->portions_left - 1);
             if ($meal->portions_left === 0) {
@@ -606,6 +624,7 @@ class KitchenService
 
         DB::transaction(function () use ($restaurant, $plate) {
             $this->equipmentService->releaseEquipment($restaurant, $plate->equipment ?? [], dirty: true);
+            Work::where('served_meal_uuid', $plate->uuid)->where('station', WorkStation::PLATING->value)->delete();
             $plate->delete();
         });
     }

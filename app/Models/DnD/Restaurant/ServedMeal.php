@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @inheritdoc
  * @property string recipe_uuid The uuid of the recipe the portion is of
  * @property string|null order_item_uuid The uuid of the order entry it was brought for, or null while waiting
+ * @property \Carbon\Carbon|null plated_at When the portion was done plating, in the restaurant's time, or null while it
+ *                                           is still being plated
+ * @property array|null tools The serving tools it takes to plate the portion, as equipment_uuid and amount
  * @property array|null equipment The serving equipment in use, as equipment_uuid and amount
  * @property float|null quality The quality of the meal the portion was plated from, with what its serving equipment adds
  * @property array|null quality_stages What each stage of the meal added to the quality, keyed by stage
@@ -31,13 +34,24 @@ class ServedMeal extends RestaurantDataModel
     /** @inheritdoc */
     protected $casts = [
         'equipment'  => 'array',
+        'tools'      => 'array',
         'quality'    => 'float',
         'quality_stages' => 'array',
         'finished_at' => 'datetime',
         'cooled_at'  => 'datetime',
+        'plated_at'  => 'datetime',
         'fresh_for_bonus' => 'integer',
         'expires_at' => 'datetime',
     ];
+
+    /**
+     * Whether the portion is done plating and can be served
+     * @return bool Whether it is plated
+     */
+    public function isPlated(): bool
+    {
+        return $this->plated_at !== null;
+    }
 
     //| Relationships
 

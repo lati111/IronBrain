@@ -170,6 +170,8 @@ export interface RecipeType extends RecipeLists {
     prep_time: number;
     cooking_time: number;
     consume_time: number;
+    /** How many minutes plating a portion takes at normal speed, which can be a fraction */
+    plating_speed: number;
     /** In hours */
     servable_for: number;
     /** In minutes */

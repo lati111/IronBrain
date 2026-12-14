@@ -25,6 +25,9 @@ use App\Models\DnD\Restaurant\Storage;
 use App\Models\DnD\Restaurant\StorageEquipment;
 use App\Models\DnD\Restaurant\StorageIngredient;
 use App\Models\DnD\Restaurant\Table;
+use App\Models\DnD\Restaurant\Work;
+use App\Service\DnD\Restaurant\BoostService;
+use App\Service\DnD\Restaurant\MovingService;
 
 trait RestaurantTestHelper
 {
@@ -156,6 +159,8 @@ trait RestaurantTestHelper
         $recipe->fresh_for = 30;
         $recipe->servable_for = 6;
         $recipe->expires_in = 2;
+        // Plated at once, unless a test sets a plating speed
+        $recipe->plating_speed = 0;
         $recipe->save();
         return $recipe;
     }
@@ -275,5 +280,15 @@ trait RestaurantTestHelper
         return (int) OwnedEquipment::where('restaurant_uuid', $restaurant->uuid)
             ->where('equipment_uuid', $equipment->uuid)
             ->value('amount');
+    }
+
+    /** Finishes every move still going on, as if the cooks had carried the meals over at once */
+    protected function finishMoves(Restaurant $restaurant): void
+    {
+        $now = $restaurant->fresh()->getNow();
+        $jobs = Work::where('restaurant_uuid', $restaurant->uuid)->where('station', WorkStation::MOVING->value)->get();
+        foreach ($jobs as $job) {
+            app(MovingService::class)->finish(app(BoostService::class), $job, $now);
+        }
     }
 }

@@ -1,11 +1,12 @@
 import {formatMoney, setField, setupDropTarget} from "../shared";
 import {OrderTable} from "../orders";
 import {formatShare} from "./breakdown";
-import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedFrom, getDraggedPlate, PLATE_MIME} from "./drag";
+import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedFrom, getDraggedPlate, PLATE_MIME, STACK_MIME} from "./drag";
 import {createSpan, formatMinutes} from "./elements";
 import {onRightClick} from "./menu";
 import {describeOrder} from "./order-details";
 import {getOrderStatus, getRoundOrders} from "./order-status";
+import {acceptsStack, serveStack} from "./plates";
 import {openPrioritizeMenu} from "./prioritize";
 import {createDraggableEmployeeIcon} from "./staff";
 import {canControl, getServiceState, isPlayer, mayWait, postParameters} from "./state";
@@ -37,6 +38,10 @@ export function renderTableService(element: HTMLElement, table: OrderTable & {cl
         return mayWait(table.uuid) && plate !== null && getWaiter(table) !== null && orders.some((order) => order.status === 'open'
             && order.items.some((item) => !item.served && !item.on_the_way && item.recipe_uuid === plate.recipe_uuid));
     });
+
+    // A stack of plates dropped on the table brings all of it, or asks which plates when it is more than the table wants
+    setupDropTarget(element, STACK_MIME, () => serveStack(table.uuid, orders),
+        () => mayWait(table.uuid) && getWaiter(table) !== null && acceptsStack(orders));
 
     // An employee dropped on the table waits it, taking its orders. Players can't take a table from someone else's waiter
     setupDropTarget(element, EMPLOYEE_MIME, (uuid) => assignWaiter(table, uuid), () => {

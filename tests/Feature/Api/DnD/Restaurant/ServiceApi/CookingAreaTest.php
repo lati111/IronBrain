@@ -53,6 +53,7 @@ class CookingAreaTest extends AbstractFeatureTester
     {
         $meal = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PREPPED);
         $this->callService('meal.cook', ['cooker_uuid' => $this->stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
         return $meal;
     }
 
@@ -384,6 +385,7 @@ class CookingAreaTest extends AbstractFeatureTester
             [$pot, $plain]);
         $meal->save();
         $this->callService('meal.cook', ['cooker_uuid' => $this->stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
 
         // Each piece counts once, whatever the amount, the cooker included
         $this->assertEquals(3, $this->getStage($meal, 'cooking_equipment'));
@@ -419,6 +421,7 @@ class CookingAreaTest extends AbstractFeatureTester
         $meal->save();
 
         $this->callService('meal.cook', ['cooker_uuid' => $this->stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
 
         $this->assertEquals(3, $this->getStage($meal, 'cooking_multiplier'));
     }

@@ -11,6 +11,7 @@ enum EquipmentCategory: string
     case COOKER_MODIFIER = 'cooker_modifier';
     case COOKWARE        = 'cookware';
     case TABLEWARE       = 'tableware';
+    case SERVING_TOOL    = 'serving_tool';
 
     /**
      * Gets the display name of the category
@@ -22,6 +23,7 @@ enum EquipmentCategory: string
             self::COOKER_MODIFIER => 'Cooker modifier',
             self::COOKWARE        => 'Cookware',
             self::TABLEWARE       => 'Tableware',
+            self::SERVING_TOOL    => 'Serving tool',
         };
     }
 

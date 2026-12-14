@@ -62,15 +62,20 @@ class ReheatTest extends AbstractFeatureTester
     {
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
         $this->act('cook', $meal, ['cooker_uuid' => $this->stove->uuid, 'slot' => 1])->assertOk();
+        $this->finishMoves($this->restaurant);
         $this->advance(20);
         $this->act('serve', $meal)->assertOk();
+        $this->finishMoves($this->restaurant);
         $this->advance($minutesAfter);
         return $meal;
     }
 
     private function reheat(Meal $meal, int $slot = 1): TestResponse
     {
-        return $this->act('reheat', $meal, ['cooker_uuid' => $this->stove->uuid, 'slot' => $slot]);
+        $response = $this->act('reheat', $meal, ['cooker_uuid' => $this->stove->uuid, 'slot' => $slot]);
+        $this->finishMoves($this->restaurant);
+
+        return $response;
     }
 
     private function describe(Meal $meal): array

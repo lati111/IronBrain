@@ -281,7 +281,7 @@ class BoostService
     }
 
     /**
-     * Gets the meals of a restaurant in a cooker that aren't done yet. A meal whose done time has passed is done,
+     * Gets the meals of a restaurant in a cooker that aren't done yet, apart from those still being moved in. A meal whose done time has passed is done,
      * whatever progress it has, as that is what its status goes by
      * @return Collection<Meal> The meals
      */
@@ -289,7 +289,7 @@ class BoostService
     {
         $now = $restaurant->getNow();
 
-        return Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)->with('Recipe')->get()
+        return Meal::where('restaurant_uuid', $restaurant->uuid)->where('status', Meal::STATUS_COOKING)->whereDoesntHave('Moves')->with('Recipe')->get()
             ->filter(fn (Meal $meal) => $meal->cooking_progress < $meal->getCookingTime()
                 && ($meal->cooking_ends_at === null || $meal->cooking_ends_at->gt($now)))
             ->values();

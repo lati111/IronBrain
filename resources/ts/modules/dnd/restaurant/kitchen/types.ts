@@ -121,6 +121,10 @@ export interface Meal {
     /** The category of the meal's recipe, by which other recipes can require it */
     recipe_category: string | null;
     status: MealStatus;
+    /** Whether a cook is still moving it to or from its cooker */
+    moving: boolean;
+    /** The minutes until it is moved, or null when it is not moving */
+    moving_minutes_left: number | null;
     prep_time: number;
     cooker_uuid: string | null;
     cooker_slot: number | null;
@@ -205,11 +209,19 @@ export interface MissingMeal {
     portions: number;
 }
 
-/** A plated portion waiting to be brought to a table */
+/** What is happening to a plated portion, until it is served */
+export type PlateStatus = 'plating' | 'ready' | 'planned' | 'serving';
+
+/** A plated portion, from being plated until it is brought to its table */
 export interface Plate {
     uuid: string;
     recipe_uuid: string;
     name: string;
+    status: PlateStatus;
+    /** How long the portion stays servable in total, which the minutes until it is old are a part of */
+    servable_minutes: number;
+    /** The minutes until it is plated, or null while no plater is on it */
+    plating_minutes_left: number | null;
     /** The quality of the meal it was plated from, with the serving equipment added */
     quality: number | null;
     quality_stages: QualityStages | null;
@@ -492,6 +504,10 @@ export interface ServiceState {
     equipment: KitchenEquipment[];
     meals: Meal[];
     plates: Plate[];
+    /** Whether plating gives speed from the plating skill, instead of quality */
+    swift_plating: boolean;
+    /** How far along the moving and plating that is queued is from 0 to 1, or null while there is none */
+    serving_progress: number | null;
     employees: Employee[];
     stations: Record<WorkStationCode, WorkStationState>;
     /** The jobs of the waiters: taking orders and bringing plates */

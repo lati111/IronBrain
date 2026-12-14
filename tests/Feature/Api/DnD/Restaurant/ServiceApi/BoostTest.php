@@ -100,6 +100,7 @@ class BoostTest extends AbstractFeatureTester
     private function cook(Meal $meal): void
     {
         $this->callService('api.dnd.restaurant.service.meal.cook', ['cooker_uuid' => $this->stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
     }
 
     private function getStatus(Meal $meal): string
@@ -486,6 +487,7 @@ class BoostTest extends AbstractFeatureTester
         foreach ([1 => $first, 2 => $second] as $slot => $meal) {
             $this->callService('api.dnd.restaurant.service.meal.cook', ['cooker_uuid' => $oven->uuid, 'slot' => $slot], ['meal_uuid' => $meal->uuid])->assertOk();
         }
+        $this->finishMoves($this->restaurant);
 
         $response = $this->activate($this->createBoost('equipment', 1, 60, 5), ['cooker_uuid' => $oven->uuid, 'cooker_slot' => 2])->assertOk();
 

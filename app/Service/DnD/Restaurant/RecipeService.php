@@ -199,6 +199,8 @@ class RecipeService
             };
         }
 
+        $variant->plating_speed = $base->plating_speed;
+
         // The type, category and tags are the base recipe's, so a variant is found wherever its base recipe is
         $variant->type = $base->type;
         $variant->category = $base->category;

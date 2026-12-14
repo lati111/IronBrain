@@ -68,6 +68,36 @@ class EquipmentService
     }
 
     /**
+     * Puts serving tools in use, checking first that enough of all of them are clean
+     * @param Restaurant $restaurant The restaurant
+     * @param array $tools The tools, as equipment_uuid and amount
+     * @throws InvalidArgumentException Thrown when too little of a tool is clean
+     */
+    public function useTools(Restaurant $restaurant, array $tools): void
+    {
+        $entries = array_map(fn (array $tool) => $tool + ['stage' => EquipmentStage::SERVING->value], $tools);
+        $this->useEquipment($restaurant, $entries, EquipmentStage::SERVING);
+    }
+
+    /**
+     * Splits the serving equipment of a meal into the tools a plater holds while they plate its portions, and the
+     * tableware that goes along with each portion
+     * @param Meal $meal The meal
+     * @return array The tools and the tableware, each as equipment_uuid, amount, stage and container
+     */
+    public function splitServing(Meal $meal): array
+    {
+        $entries = $this->filterEquipment($meal, EquipmentStage::SERVING);
+        $tools = Equipment::whereIn('uuid', array_column($entries, 'equipment_uuid'))
+            ->where('category', EquipmentCategory::SERVING_TOOL->value)->pluck('uuid')->all();
+
+        return [
+            array_values(array_filter($entries, fn (array $entry) => in_array($entry['equipment_uuid'], $tools, true))),
+            array_values(array_filter($entries, fn (array $entry) => !in_array($entry['equipment_uuid'], $tools, true))),
+        ];
+    }
+
+    /**
      * Takes equipment out of use, either back to clean or as dirty
      * @param Restaurant $restaurant The restaurant
      * @param array $entries The equipment, as equipment_uuid and amount

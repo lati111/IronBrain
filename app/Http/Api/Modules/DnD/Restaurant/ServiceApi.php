@@ -105,6 +105,35 @@ class ServiceApi extends AbstractServiceApi
         return $this->respond(Response::HTTP_OK, 'Time updated', $this->getState($restaurant) + ['floor' => $this->floorService->getFloor($restaurant)]);
     }
 
+    //| Serving
+
+    /**
+     * Turns swift mode of the serving area on or off. In swift mode the plating skill of employees makes them plate
+     * faster instead of adding quality to the portions they plate
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @return JsonResponse The updated service state in JSON format
+     */
+    public function setSwiftPlating(Request $request, string $restaurant_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'swift' => 'required|boolean',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $restaurant->swift_plating = $request->boolean('swift');
+        $restaurant->save();
+
+        return $this->respond(Response::HTTP_OK, 'Swift mode updated', $this->getState($restaurant));
+    }
+
     //| Ingredients
 
     /**

@@ -220,6 +220,9 @@
                 <x-form.input-wrapper label_text="Cleaning skill">
                     <input type="number" name="cleaning_skill" class="underlined" min="0" max="100" step="0.01" value="1" title="How fast they clean up, where 1 is the normal speed and 2 twice as fast" required/>
                 </x-form.input-wrapper>
+                <x-form.input-wrapper label_text="Plating skill">
+                    <input type="number" name="plating_skill" class="underlined" min="0" max="100" step="0.01" value="1" title="How aesthetically pleasing they plate a meal, which is the quality it gets. In swift mode it is how many times faster they plate instead" required/>
+                </x-form.input-wrapper>
                 <x-form.input-wrapper label_text="Hospitality">
                     <input type="number" name="hospitality" class="underlined" min="0" max="9999" step="1" value="0" title="The quality they add to the whole service" required/>
                 </x-form.input-wrapper>

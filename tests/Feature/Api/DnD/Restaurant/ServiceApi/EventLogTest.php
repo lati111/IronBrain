@@ -140,6 +140,7 @@ class EventLogTest extends AbstractFeatureTester
         $this->createTestEmployee($this->restaurant, WorkStation::COOKING, 'Chef');
         $meal = $this->createTestMeal($this->restaurant, $this->recipe, Meal::STATUS_PREPPED);
         $this->callService('meal.cook', ['cooker_uuid' => $stove->uuid, 'slot' => 1], ['meal_uuid' => $meal->uuid])->assertOk();
+        $this->finishMoves($this->restaurant);
 
         $this->advance(30);
 

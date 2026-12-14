@@ -42,12 +42,15 @@ class CookerModifierTest extends AbstractFeatureTester
         $meal->portions_left = 1;
         $meal->save();
 
-        return $this->withHeaders(['Accept' => 'application/json'])
+        $response = $this->withHeaders(['Accept' => 'application/json'])
             ->actingAs($this->getAdminUser())
             ->post(route('api.dnd.restaurant.service.meal.cook', [
                 'restaurant_uuid' => $this->restaurant->uuid,
                 'meal_uuid'       => $meal->uuid,
             ]), array_merge(['cooker_uuid' => $cooker->uuid, 'slot' => 1], $parameters));
+        $this->finishMoves($this->restaurant);
+
+        return $response;
     }
 
     public function test_a_cooker_of_the_needed_type_cooks_the_recipe(): void

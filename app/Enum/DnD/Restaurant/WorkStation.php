@@ -22,6 +22,10 @@ enum WorkStation: string
     case COOKING        = 'cooking';
     /** Taking orders and bringing plated portions, by the waiter of the table, at normal speed */
     case WAITING        = 'waiting';
+    /** Plating the portions of cooked meals, by those working in the serving area first and those at prep otherwise */
+    case PLATING        = 'plating';
+    /** Moving a meal from the prep area to the cooking area and on to the serving area, by the cooks */
+    case MOVING         = 'moving';
     /** Helping the waiters and table cleaners when they have more to do than they carry or clean at once */
     case SERVING        = 'serving';
 
@@ -37,6 +41,8 @@ enum WorkStation: string
             self::TABLE_CLEANING => 'Cleaning',
             self::COOKING        => 'Cooking',
             self::WAITING        => 'Waiting',
+            self::PLATING        => 'Plating',
+            self::MOVING         => 'Moving',
             self::SERVING        => 'Serving',
         };
     }

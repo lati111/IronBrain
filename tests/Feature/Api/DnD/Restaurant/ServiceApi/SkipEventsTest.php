@@ -61,6 +61,7 @@ class SkipEventsTest extends AbstractFeatureTester
                 'restaurant_uuid' => $this->restaurant->uuid,
                 'meal_uuid' => $meal->uuid,
             ]), ['cooker_uuid' => $this->stove->uuid, 'slot' => 1])->assertOk();
+        $this->finishMoves($this->restaurant);
 
         $events = $this->getService()->json('data.events');
 
@@ -131,6 +132,7 @@ class SkipEventsTest extends AbstractFeatureTester
         $plate->restaurant_uuid = $this->restaurant->uuid;
         $plate->recipe_uuid = $this->recipe->uuid;
         $plate->order_item_uuid = $item->uuid;
+        $plate->plated_at = now();
         $plate->save();
         app(ConsumptionService::class)->takeAway($this->restaurant->fresh(), $order);
 

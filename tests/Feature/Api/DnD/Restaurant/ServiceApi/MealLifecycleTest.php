@@ -50,7 +50,10 @@ class MealLifecycleTest extends AbstractFeatureTester
 
     private function cook(Meal $meal, int $slot = 1, ?Cooker $cooker = null): TestResponse
     {
-        return $this->act('cook', $meal, ['cooker_uuid' => ($cooker ?? $this->stove)->uuid, 'slot' => $slot]);
+        $response = $this->act('cook', $meal, ['cooker_uuid' => ($cooker ?? $this->stove)->uuid, 'slot' => $slot]);
+        $this->finishMoves($this->restaurant);
+
+        return $response;
     }
 
     private function advance(int $minutes): void
@@ -125,6 +128,8 @@ class MealLifecycleTest extends AbstractFeatureTester
         $response = $this->cook($meal, 2);
 
         $response->assertOk();
+        $response = $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->get(route('api.dnd.restaurant.service.get', ['restaurant_uuid' => $this->restaurant->uuid]));
         $this->assertEquals('cooking', $response->json('data.meals.0.status'));
         $this->assertEquals(20, $response->json('data.meals.0.cooking_minutes_left'));
         $this->assertEquals(2, $response->json('data.meals.0.cooker_slot'));

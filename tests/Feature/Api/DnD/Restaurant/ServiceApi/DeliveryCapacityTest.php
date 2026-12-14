@@ -57,6 +57,7 @@ class DeliveryCapacityTest extends AbstractFeatureTester
         $plate->restaurant_uuid = $this->restaurant->uuid;
         $plate->recipe_uuid = $this->stew->uuid;
         $plate->equipment = [];
+        $plate->plated_at = now();
         $plate->save();
         $this->callService('plate.deliver', ['table_uuid' => $this->table->uuid], ['plate_uuid' => $plate->uuid])->assertOk();
         return $plate;

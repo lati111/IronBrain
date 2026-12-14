@@ -211,6 +211,7 @@ class ConsumptionTest extends AbstractFeatureTester
         $plate->restaurant_uuid = $this->restaurant->uuid;
         $plate->recipe_uuid = $item->recipe_uuid;
         $plate->order_item_uuid = $item->uuid;
+        $plate->plated_at = now();
         $plate->save();
 
         return $plate;
