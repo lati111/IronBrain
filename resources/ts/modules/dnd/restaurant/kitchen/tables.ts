@@ -3,6 +3,7 @@ import {OrderTable} from "../orders";
 import {formatShare} from "./breakdown";
 import {EMPLOYEE_MIME, getDraggedEmployee, getDraggedFrom, getDraggedPlate, PLATE_MIME, STACK_MIME} from "./drag";
 import {createSpan, formatMinutes} from "./elements";
+import {describeCleaners} from "./helping";
 import {onRightClick} from "./menu";
 import {describeOrder} from "./order-details";
 import {getOrderStatus, getRoundOrders} from "./order-status";
@@ -71,9 +72,8 @@ function renderCleaning(element: HTMLElement, table: OrderTable & {clean_bonus: 
     if (jobs.length === 0) return;
 
     const job = jobs[0];
-    const cleaner = getServiceState()!.employees.find((employee) => employee.uuid === job.employee_uuid);
     const time = job.minutes_left !== null ? formatMinutes(job.minutes_left) : 'no cleaner';
-    setField(container, 'job', `${cleaner?.name ?? 'Cleaning'} cleans · ${time}`);
+    setField(container, 'job', `${describeCleaners(job)} · ${time}`);
     (container.querySelector('[data-clean-job-fill]') as HTMLElement).style.width = `${Math.round(job.progress * 100)}%`;
 }
 

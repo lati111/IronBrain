@@ -52,13 +52,27 @@ class HelpService
     }
 
     /**
-     * Gets how much faster each table cleaner cleans with the help of the helpers who have no trip. Every helper helps
-     * the cleaner who has the most left to clean, once the help already given is counted
+     * Gets how much faster each table cleaner cleans with the help of the helpers who have no trip
      * @param Collection<Employee> $helpers The helpers
      * @param Collection<Employee> $cleaners The employees cleaning tables
      * @return array<string, float> The cleaning skill added to each cleaner, keyed by their uuid
      */
     public function getCleaningBoosts(Collection $helpers, Collection $cleaners): array
+    {
+        return array_map(
+            fn (array $team) => array_sum(array_map(fn (Employee $helper) => $helper->cleaning_skill * self::CLEANING_SHARE, $team)),
+            $this->getCleaningHelpers($helpers, $cleaners),
+        );
+    }
+
+    /**
+     * Gets who helps each table cleaner. Every helper helps the cleaner who has the most left to clean, once the help
+     * already given is counted
+     * @param Collection<Employee> $helpers The helpers
+     * @param Collection<Employee> $cleaners The employees cleaning tables
+     * @return array<string, Employee[]> The helpers of each cleaner, keyed by the uuid of the cleaner
+     */
+    public function getCleaningHelpers(Collection $helpers, Collection $cleaners): array
     {
         $left = [];
         foreach ($cleaners->where('cleaning_skill', '>', 0) as $cleaner) {
@@ -66,18 +80,18 @@ class HelpService
             if ($work > 0) $left[$cleaner->uuid] = [$work, $cleaner->cleaning_skill];
         }
 
-        $boosts = [];
+        $teams = [];
         foreach ($helpers->where('cleaning_skill', '>', 0)->sortByDesc('cleaning_skill') as $helper) {
             if ($left === [] || $this->workQueueService->getHelperQueue($helper, lock: false)->isNotEmpty()) continue;
 
             // The one that takes the longest still, which is how long its work lasts at the speed it has now
             uasort($left, fn (array $a, array $b) => $b[0] / $b[1] <=> $a[0] / $a[1]);
             $uuid = array_key_first($left);
-            $boosts[$uuid] = ($boosts[$uuid] ?? 0.0) + $helper->cleaning_skill * self::CLEANING_SHARE;
+            $teams[$uuid][] = $helper;
             $left[$uuid][1] += $helper->cleaning_skill * self::CLEANING_SHARE;
         }
 
-        return $boosts;
+        return $teams;
     }
 
     /**

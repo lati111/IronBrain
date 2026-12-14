@@ -156,4 +156,18 @@ class HelpTest extends AbstractFeatureTester
         $this->assertEquals(0, Work::where('table_uuid', $empty->uuid)->count());
         $this->assertNotNull($empty->fresh()->clean_bonus);
     }
+
+    public function test_the_state_tells_who_helps_the_cleaner(): void
+    {
+        $cleaner = $this->createTestEmployee($this->restaurant, WorkStation::TABLE_CLEANING, 'Cleo');
+        $empty = $this->createTestTable($this->restaurant, null, 4, 'Window');
+        $helper = $this->helper(2, 2);
+
+        $this->callService('table.clean', ['employee_uuid' => $cleaner->uuid], ['table_uuid' => $empty->uuid])->assertOk();
+
+        $state = $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->get(route('api.dnd.restaurant.service.get', ['restaurant_uuid' => $this->restaurant->uuid]))->json('data');
+        $this->assertEquals([$helper->uuid], $state['table_cleaning'][0]['helper_uuids']);
+        $this->assertEquals('Helping Cleo to clean tables', collect($state['employees'])->firstWhere('uuid', $helper->uuid)['task']);
+    }
 }

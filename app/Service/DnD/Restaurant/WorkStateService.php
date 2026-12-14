@@ -32,8 +32,10 @@ class WorkStateService
     {
         $employees = Employee::where('restaurant_uuid', $restaurant->uuid)->with(['Tables', 'Player'])->orderBy('name')->get();
         $helpers = $this->helpService->getHelpers($employees);
-        $helped = $this->getCleaningBoosts($employees, $helpers);
-        $waiting = $this->describeWaiting($restaurant, $employees, $helpers, $helped);
+        $cleaners = $employees->filter(fn (Employee $employee) => $employee->worksAt(WorkStation::TABLE_CLEANING));
+        $helped = $this->helpService->getCleaningBoosts($helpers, $cleaners);
+        $teams = $this->helpService->getCleaningHelpers($helpers, $cleaners);
+        $waiting = $this->describeWaiting($restaurant, $employees, $helpers, $teams);
 
         $stations = [];
         $tasks = [
@@ -97,7 +99,7 @@ class WorkStateService
         }
 
         // Employees with tables to clean are busy with those, while the others clean equipment as scheduled above
-        $tables = $this->describeTableCleaning($employees, $helped);
+        $tables = $this->describeTableCleaning($employees, $helped, $teams);
         $employeeTasks = array_merge($employeeTasks, $tables['tasks']);
 
         return [
@@ -213,9 +215,10 @@ class WorkStateService
      * clean, counting the tables before it for the same employee
      * @param Collection<Employee> $employees The restaurant's employees
      * @param array<string, float> $boosts The cleaning skill helpers add to a cleaner, keyed by their uuid
+     * @param array<string, Employee[]> $teams The helpers of each cleaner, keyed by the uuid of the cleaner
      * @return array The jobs, and the job each employee cleaning tables is on, keyed by their uuid
      */
-    private function describeTableCleaning(Collection $employees, array $boosts): array
+    private function describeTableCleaning(Collection $employees, array $boosts, array $teams): array
     {
         $jobs = [];
         $tasks = [];
@@ -229,6 +232,8 @@ class WorkStateService
                     'uuid' => $job->uuid,
                     'table_uuid' => $job->table_uuid,
                     'employee_uuid' => $cleaner->uuid,
+                    // The employees from the serving area who are helping to clean
+                    'helper_uuids' => array_map(fn (Employee $helper) => $helper->uuid, $teams[$cleaner->uuid] ?? []),
                     'task' => $this->describeTask($job),
                     'progress' => $this->getProgress($job),
                     'minutes_left' => Minutes::display($before),
@@ -249,10 +254,10 @@ class WorkStateService
      * @param Restaurant $restaurant The restaurant
      * @param Collection<Employee> $employees The restaurant's employees, with their tables
      * @param Collection<Employee> $helpers The employees working in the serving area, whose trips are described as well
-     * @param array<string, float> $boosts The cleaning skill helpers add to a cleaner, keyed by their uuid
+     * @param array<string, Employee[]> $teams The helpers of each table cleaner, keyed by the uuid of the cleaner
      * @return array The jobs, and the job each waiter or helper is on, keyed by their uuid
      */
-    private function describeWaiting(Restaurant $restaurant, Collection $employees, Collection $helpers, array $boosts): array
+    private function describeWaiting(Restaurant $restaurant, Collection $employees, Collection $helpers, array $teams): array
     {
         $jobs = [];
         $tasks = [];
@@ -284,8 +289,9 @@ class WorkStateService
 
             if ($queue->isNotEmpty()) {
                 $tasks[$helper->uuid] = $this->describeTask($queue->first());
-            } elseif ($boosts !== [] && $helper->cleaning_skill > 0) {
-                $tasks[$helper->uuid] = 'Helping to clean tables';
+            } else {
+                $cleaner = $employees->first(fn (Employee $employee) => collect($teams[$employee->uuid] ?? [])->contains('uuid', $helper->uuid));
+                if ($cleaner !== null) $tasks[$helper->uuid] = 'Helping ' . $cleaner->name . ' to clean tables';
             }
         }
 
@@ -313,6 +319,7 @@ class WorkStateService
             'order_uuid' => $job->order_uuid,
             'billing' => $job->billing,
             'served_meal_uuid' => $job->served_meal_uuid,
+            'employee_uuid' => $job->employee_uuid,
             'task' => $this->describeTask($job),
             'progress' => $this->getProgress($job),
             'minutes_left' => $minutesLeft,

@@ -130,6 +130,8 @@
                                     title="Swift mode: plating skill speeds up plating instead of adding quality">Swift</button>
                         </div>
                         <div class="kitchen-total-progress hidden" data-station-progress="serving"><div></div></div>
+                        {{--| What each employee in the serving area is helping with |--}}
+                        <div id="kitchen-serving-help" class="kitchen-help hidden"></div>
                         <div id="kitchen-serving" class="kitchen-meal-list kitchen-drop-zone"></div>
                     </section>
 

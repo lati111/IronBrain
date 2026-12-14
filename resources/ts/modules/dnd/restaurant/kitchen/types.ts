@@ -484,6 +484,8 @@ export interface TableCleaningJob {
     uuid: string;
     table_uuid: string;
     employee_uuid: string;
+    /** The employees from the serving area who help to clean it */
+    helper_uuids: string[];
     /** Such as "Cleaning Booth" */
     task: string;
     /** How far along the job is, from 0 to 1 */
@@ -558,6 +560,8 @@ export interface WaitingJob {
     /** Whether the job takes the bill of the order, instead of taking the order itself */
     billing: boolean;
     served_meal_uuid: string | null;
+    /** The employee who took over the trip from the waiter, if one did */
+    employee_uuid: string | null;
     /** Such as "Taking an order at Booth" or "Bringing Stew to Booth" */
     task: string;
     /** How far along the job is, from 0 to 1 */

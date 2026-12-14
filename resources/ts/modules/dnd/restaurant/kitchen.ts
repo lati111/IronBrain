@@ -4,6 +4,7 @@ import {
     addAction, cloneTemplate, createNote, createProgressBar, createSpan, describeJobTimer, formatMinutes, makeReadOnly,
 } from "./kitchen/elements";
 import {renderEquipment} from "./kitchen/equipment";
+import {renderHelping} from "./kitchen/helping";
 import {chooseCookingEquipment, reheatMeal} from "./kitchen/meal-planning";
 import {createMealCard} from "./kitchen/meals";
 import {closeMealMenu, onRightClick, setupMealMenuClosing} from "./kitchen/menu";
@@ -272,6 +273,8 @@ function renderServing(): void {
     swift.classList.toggle('hidden', isPlayer());
     swift.classList.toggle('active', getState().swift_plating);
     swift.setAttribute('aria-pressed', String(getState().swift_plating));
+
+    renderHelping(document.getElementById('kitchen-serving-help') as HTMLElement);
 
     const container = document.getElementById('kitchen-serving') as HTMLElement;
     const meals = getState().meals.filter((meal) => meal.status === 'serving');
