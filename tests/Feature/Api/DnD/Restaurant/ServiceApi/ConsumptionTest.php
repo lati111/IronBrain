@@ -125,6 +125,26 @@ class ConsumptionTest extends AbstractFeatureTester
         $this->assertEquals('12:20', $pie->fresh()->consumed_at->format('H:i'));
     }
 
+    public function test_two_portions_of_the_same_recipe_are_both_eaten(): void
+    {
+        $first = $this->serve($this->bilbo, 'Stew', 10);
+        $second = new OrderItem();
+        $second->order_uuid = $this->order->uuid;
+        $second->recipe_uuid = $first->recipe_uuid;
+        $second->customer_uuid = $this->bilbo->uuid;
+        $second->name = 'Stew';
+        $second->price = 5;
+        $second->served_at = $first->served_at;
+        $second->save();
+
+        $this->advance(10);
+        $this->assertNotNull($first->fresh()->consumed_at);
+        $this->assertEquals(0, $second->fresh()->consume_progress);
+
+        $this->advance(10);
+        $this->assertNotNull($second->fresh()->consumed_at);
+    }
+
     public function test_time_left_over_from_a_portion_goes_to_the_next(): void
     {
         $stew = $this->serve($this->bilbo, 'Stew', 10);
