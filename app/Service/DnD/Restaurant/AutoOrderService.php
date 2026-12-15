@@ -26,6 +26,12 @@ class AutoOrderService
     /** @var int The chance in percent that a customer who prefers the kitchen picks from what is in it */
     private const int KITCHEN_CHANCE = 75;
 
+    /** @var int The chance in percent that a customer who ignores the kitchen picks from what is in it anyway */
+    private const int IGNORED_KITCHEN_CHANCE = 50;
+
+    /** @var int How many items of a group are aimed to be of meals that aren't in the kitchen, so it isn't overwhelmed */
+    private const int OFF_KITCHEN_TARGET = 2;
+
     /** @var int How many minutes a table may wait for an order with a meal that wasn't in the kitchen */
     public const int COOKING_WAIT_OFFSET = 30;
 
@@ -66,15 +72,20 @@ class AutoOrderService
         $sales = $restaurant->getSalePrices();
         $prepared = $this->getPreparedRecipes($restaurant, $at);
 
+        // Besides one, the group may order a meal that isn't in the kitchen for everyone who is open to it
+        $limit = 1 + $customers->filter(fn (Customer $customer) => $customer->kitchen_preference !== KitchenPreference::ALWAYS)->count();
+        $off = 0;
+
         foreach ($ordering as $customer) {
             // What they want is rolled once, and a part they don't want is dropped for good
             $customer->auto_order = array_values(array_filter($customer->auto_order, fn (array $option) => $this->wants($option)));
 
-            [$chosen, $unfilled, $cooking] = $this->chooseRecipes($customer, $recipes, $sales, $prepared);
+            [$chosen, $unfilled, $cooking, $added] = $this->chooseRecipes($customer, $recipes, $sales, $prepared, $off, $limit);
             // A first try that leaves an option unfilled ran out of budget, so the second favours the cheaper recipes
             if ($unfilled !== []) {
-                [$chosen, $unfilled, $cooking] = $this->chooseRecipes($customer, $recipes, $sales, $prepared, true);
+                [$chosen, $unfilled, $cooking, $added] = $this->chooseRecipes($customer, $recipes, $sales, $prepared, $off, $limit, true);
             }
+            $off += $added;
             if ($cooking) {
                 $order->wait_offset = max($order->wait_offset, self::COOKING_WAIT_OFFSET);
             }
@@ -385,15 +396,19 @@ class AutoOrderService
      * @param Collection<int, Recipe> $recipes The recipes of the restaurant
      * @param array<string, float> $sales The sale prices, keyed by recipe uuid
      * @param array<string, bool> $prepared The recipes that are already cooking or cooked, keyed by recipe uuid
+     * @param int $off How many items of the group's order are already of meals that aren't in the kitchen
+     * @param int $limit How many of them the group may have, after which only what is in the kitchen is picked
      * @param bool $keepReserve Whether each option keeps back what the options after it cost at least
-     * @return array{0: Recipe[], 1: array[], 2: bool} The recipes to order, the options nothing fit, and whether a customer
-     *                                                 who prefers the kitchen picked a recipe that isn't in it
+     * @return array{0: Recipe[], 1: array[], 2: bool, 3: int} The recipes to order, the options nothing fit, whether a
+     *                                                         customer who prefers the kitchen picked a recipe that isn't
+     *                                                         in it, and how many of the recipes aren't in the kitchen
      */
-    private function chooseRecipes(Customer $customer, Collection $recipes, array $sales, array $prepared, bool $keepReserve = false): array
+    private function chooseRecipes(Customer $customer, Collection $recipes, array $sales, array $prepared, int $off, int $limit, bool $keepReserve = false): array
     {
         $chosen = [];
         $unfilled = [];
         $cooking = false;
+        $added = 0;
         $food = 0.0;
         $tips = 0.0;
 
@@ -406,7 +421,7 @@ class AutoOrderService
 
             $candidates = $recipes->filter(fn (Recipe $recipe) => $customer->ordersRecipe($recipe) && $this->matches($recipe, $option))
                 ->filter(fn (Recipe $recipe) => $this->affordable($customer, $recipe, $option, $sales, $food, $tips, $reserve));
-            if ($customer->kitchen_preference === KitchenPreference::ALWAYS) {
+            if ($customer->kitchen_preference === KitchenPreference::ALWAYS || $off + $added >= $limit) {
                 $candidates = $candidates->filter(fn (Recipe $recipe) => isset($prepared[$recipe->uuid]));
             }
             if ($candidates->isEmpty()) {
@@ -414,11 +429,13 @@ class AutoOrderService
                 continue;
             }
 
-            $candidates = $this->preferKitchen($customer, $candidates, $prepared);
+            $candidates = $this->preferKitchen($customer, $candidates, $prepared, $off + $added >= self::OFF_KITCHEN_TARGET);
             $candidates = $this->preferSales($customer, $candidates, $sales);
             // Every recipe that fits is as likely as the next, whatever it costs
             $recipe = $candidates->random();
             $cooking = $cooking || ($customer->kitchen_preference === KitchenPreference::PREFERS && !isset($prepared[$recipe->uuid]));
+
+            $added += isset($prepared[$recipe->uuid]) ? 0 : 1;
 
             $price = $sales[$recipe->uuid] ?? $recipe->price;
             $food += $price;
@@ -426,7 +443,7 @@ class AutoOrderService
             $chosen[] = $recipe;
         }
 
-        return [$chosen, $unfilled, $cooking];
+        return [$chosen, $unfilled, $cooking, $added];
     }
 
     /**
@@ -494,16 +511,22 @@ class AutoOrderService
     }
 
     /**
-     * Narrows the recipes that fit down to those in the kitchen, for a customer who prefers them and when they roll to
-     * pick from them
+     * Narrows the recipes that fit down to those in the kitchen, when the customer rolls to pick from them. Who prefers
+     * the kitchen rolls more often than who ignores it, and a group that has enough meals out of the kitchen always does
      * @param Customer $customer The customer
      * @param Collection<int, Recipe> $candidates The recipes that fit
      * @param array<string, bool> $prepared The recipes that are already cooking or cooked, keyed by recipe uuid
+     * @param bool $crowded Whether the group already has as many meals out of the kitchen as it is aimed to
      * @return Collection<int, Recipe> The recipes in the kitchen, or all of them when there are none or they don't roll
      */
-    private function preferKitchen(Customer $customer, Collection $candidates, array $prepared): Collection
+    private function preferKitchen(Customer $customer, Collection $candidates, array $prepared, bool $crowded): Collection
     {
-        if ($customer->kitchen_preference !== KitchenPreference::PREFERS || random_int(1, 100) > self::KITCHEN_CHANCE) {
+        $chance = $crowded ? 100 : match ($customer->kitchen_preference) {
+            KitchenPreference::PREFERS => self::KITCHEN_CHANCE,
+            KitchenPreference::IGNORES => self::IGNORED_KITCHEN_CHANCE,
+            default => 0,
+        };
+        if (random_int(1, 100) > $chance) {
             return $candidates;
         }
 

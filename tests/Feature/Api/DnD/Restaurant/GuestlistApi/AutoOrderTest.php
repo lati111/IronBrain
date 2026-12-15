@@ -304,7 +304,9 @@ class AutoOrderTest extends AbstractFeatureTester
     {
         $recipes = [$this->createRecipe('Water', 1, 'drink'), $this->createRecipe('Beer', 5, 'drink'), $this->createRecipe('Fine wine', 10, 'drink')];
         $this->createRecipe('Dragon blood', 50, 'drink');
-        $this->seatCustomer(array_fill(0, 40, ['type' => 'drink', 'budget' => 12]));
+        for ($seat = 1; $seat <= 40; $seat++) {
+            $this->seatCustomer([['type' => 'drink', 'budget' => 12]], null, KitchenPreference::IGNORES, $seat);
+        }
 
         [$items] = $this->placeOrders();
 
@@ -347,6 +349,34 @@ class AutoOrderTest extends AbstractFeatureTester
 
         $this->assertCount(6, $items);
         $this->assertEquals([$stew->uuid], $items->pluck('recipe_uuid')->unique()->values()->all());
+    }
+
+    public function test_a_group_asks_for_two_meals_out_of_the_kitchen_at_most_when_it_can_pick_from_it(): void
+    {
+        $this->createRecipe('Soup', 5);
+        $stew = $this->createRecipe('Stew', 5);
+        $this->createTestMeal($this->restaurant, $stew, Meal::STATUS_COOKING);
+        for ($seat = 1; $seat <= 8; $seat++) {
+            $this->seatCustomer([['type' => 'dish']], null, KitchenPreference::IGNORES, $seat);
+        }
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(8, $items);
+        $this->assertLessThanOrEqual(2, $items->where('recipe_uuid', '!=', $stew->uuid)->count());
+    }
+
+    public function test_a_group_asks_for_one_more_meal_out_of_the_kitchen_than_it_has_customers_open_to_it(): void
+    {
+        foreach (['Soup', 'Stew', 'Pie', 'Roast'] as $name) {
+            $this->createRecipe($name, 5);
+        }
+        $customer = $this->seatCustomer([['type' => 'dish'], ['type' => 'dish'], ['type' => 'dish'], ['type' => 'dish']]);
+
+        [$items] = $this->placeOrders();
+
+        $this->assertCount(2, $items);
+        $this->assertCount(2, $customer->fresh()->auto_order);
     }
 
     public function test_customers_who_always_want_the_kitchen_leave_the_rest_to_the_order_taker(): void
