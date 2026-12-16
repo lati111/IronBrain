@@ -118,7 +118,8 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.service.meal.serve')
                 ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/meal/{meal_uuid}/cancel', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'cancelMeal'])
-                ->name('api.dnd.restaurant.service.meal.cancel');
+                ->name('api.dnd.restaurant.service.meal.cancel')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/meal/{meal_uuid}/supply', [\App\Http\Api\Modules\DnD\Restaurant\MealApi::class, 'supplyMeal'])
                 ->name('api.dnd.restaurant.service.meal.supply')
                 ->withoutMiddleware('dnd.restaurant.manager');
@@ -179,7 +180,8 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.service.ingredient.add');
 
             Route::post('/work/{work_uuid}/prioritize', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'prioritizeWork'])
-                ->name('api.dnd.restaurant.service.work.prioritize');
+                ->name('api.dnd.restaurant.service.work.prioritize')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/conversion/{conversion_uuid}/queue', [\App\Http\Api\Modules\DnD\Restaurant\WorkApi::class, 'queueConversion'])
                 ->name('api.dnd.restaurant.service.conversion.queue')
                 ->withoutMiddleware('dnd.restaurant.manager');

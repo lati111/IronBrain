@@ -63,6 +63,8 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         // What their employees do in the kitchen, in the area they work in
         'api.dnd.restaurant.service.meal.plan',
         'api.dnd.restaurant.service.meal.prepare',
+        'api.dnd.restaurant.service.meal.cancel',
+        'api.dnd.restaurant.service.work.prioritize',
         'api.dnd.restaurant.service.meal.supply',
         'api.dnd.restaurant.service.conversion.queue',
         'api.dnd.restaurant.service.meal.cook',

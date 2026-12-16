@@ -219,6 +219,14 @@ class WorkApi extends AbstractServiceApi
             return $this->notFound('Job');
         }
 
+        // Players prioritize what is waiting to be prepped, while the other areas stay with whoever runs the service
+        $denied = $job->station === WorkStation::PREP
+            ? $this->denyPlayerUnlessWorking($restaurant, WorkStation::PREP)
+            : $this->denyPlayerUnless($restaurant, fn () => false, 'Only a manager can prioritize that');
+        if ($denied !== null) {
+            return $denied;
+        }
+
         $this->workService->prioritize($job);
         return $this->respond(Response::HTTP_OK, 'Prioritized', $this->getState($restaurant));
     }

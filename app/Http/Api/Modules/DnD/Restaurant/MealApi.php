@@ -223,6 +223,14 @@ class MealApi extends AbstractServiceApi
             return $this->notFound('Meal');
         }
 
+        // Players cancel meals that are only planned, while scrapping prepared meals stays with whoever runs the service
+        $denied = $meal->status === Meal::STATUS_PLANNED
+            ? $this->denyPlayerUnlessWorking($restaurant, WorkStation::PREP)
+            : $this->denyPlayerUnless($restaurant, fn () => false, 'Only a manager can scrap a meal that is prepared');
+        if ($denied !== null) {
+            return $denied;
+        }
+
         $refunded = $this->kitchenService->cancelMeal($restaurant, $meal);
 
         return $this->respond(Response::HTTP_OK, $refunded ? 'Meal cancelled, ingredients returned' : 'Meal scrapped', $this->getState($restaurant));

@@ -91,6 +91,52 @@ class PlayerStaffTest extends AbstractFeatureTester
         $this->assertTrue(Work::where('meal_uuid', $meal->uuid)->exists());
     }
 
+    public function test_players_cancel_planned_meals_from_the_prep_area(): void
+    {
+        $meal = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
+        $this->callApi('api.dnd.restaurant.service.meal.cancel', [], ['meal_uuid' => $meal->uuid])->assertForbidden();
+
+        $this->assign(WorkStation::PREP);
+        $this->callApi('api.dnd.restaurant.service.meal.cancel', [], ['meal_uuid' => $meal->uuid])->assertOk();
+
+        $this->assertNull(Meal::find($meal->uuid));
+    }
+
+    public function test_players_leave_scrapping_prepared_meals_to_the_managers(): void
+    {
+        $this->assign(WorkStation::PREP);
+        $meal = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PREPPED);
+
+        $this->callApi('api.dnd.restaurant.service.meal.cancel', [], ['meal_uuid' => $meal->uuid])->assertForbidden();
+
+        $this->assertNotNull(Meal::find($meal->uuid));
+    }
+
+    public function test_players_prioritize_a_meal_waiting_to_be_prepped(): void
+    {
+        $this->assign(WorkStation::PREP);
+        $first = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
+        $second = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
+        $this->callApi('api.dnd.restaurant.service.meal.prepare', [], ['meal_uuid' => $first->uuid])->assertOk();
+        $this->callApi('api.dnd.restaurant.service.meal.prepare', [], ['meal_uuid' => $second->uuid])->assertOk();
+        $job = Work::where('meal_uuid', $second->uuid)->first();
+
+        $this->callApi('api.dnd.restaurant.service.work.prioritize', [], ['work_uuid' => $job->uuid])->assertOk();
+
+        $this->assertLessThan(Work::where('meal_uuid', $first->uuid)->value('order'), $job->fresh()->order);
+    }
+
+    public function test_players_may_not_prioritize_without_working_in_prep(): void
+    {
+        $meal = $this->createTestMeal($this->restaurant, $this->stew, Meal::STATUS_PLANNED);
+        $this->assign(WorkStation::PREP);
+        $this->callApi('api.dnd.restaurant.service.meal.prepare', [], ['meal_uuid' => $meal->uuid])->assertOk();
+        $job = Work::where('meal_uuid', $meal->uuid)->first();
+        $this->assign(WorkStation::COOKING);
+
+        $this->callApi('api.dnd.restaurant.service.work.prioritize', [], ['work_uuid' => $job->uuid])->assertForbidden();
+    }
+
     public function test_the_message_says_where_an_employee_has_to_work(): void
     {
         $response = $this->callApi('api.dnd.restaurant.service.meal.plan', ['recipe_uuid' => $this->stew->uuid]);

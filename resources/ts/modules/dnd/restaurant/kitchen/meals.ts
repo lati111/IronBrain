@@ -53,7 +53,7 @@ export function createMealCard(meal: Meal): HTMLElement {
         });
     }
 
-    // Players do what the areas their employees work in let them, while cancelling stays with whoever runs the service
+    // Players do what the areas their employees work in let them, while scrapping prepared meals stays with whoever runs the service
     switch (meal.status) {
         case 'planned': {
             // Queued meals show how long until they are prepped, which depends on who works at prep
@@ -62,13 +62,13 @@ export function createMealCard(meal: Meal): HTMLElement {
                 card.dataset.queued = '';
                 setField(card, 'timer', describeJobTimer(job.minutes_left));
                 card.appendChild(createProgressBar(job.progress));
-                if (!isPlayer()) {
+                if (mayWorkAt('prep')) {
                     onRightClick(card, () => openPrioritizeMenu(card, meal.name, [job.uuid]));
                 }
             } else if (mayWorkAt('prep')) {
                 addAction(actions, `Prep (${formatMinutes(meal.prep_time)})`, () => post(`/meal/${meal.uuid}/prepare`));
             }
-            if (!isPlayer()) {
+            if (mayWorkAt('prep')) {
                 addAction(actions, 'Cancel', () => post(`/meal/${meal.uuid}/cancel`));
             }
             break;
