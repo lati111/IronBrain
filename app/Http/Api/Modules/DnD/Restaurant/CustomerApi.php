@@ -199,6 +199,43 @@ class CustomerApi extends AbstractFloorApi
         return $this->respondWithFloor(Response::HTTP_OK, $message, $restaurant);
     }
 
+    /**
+     * Sets the description of a customer, which players write down for the customers they get to know. Customers from
+     * a random guest are temporary, so there is nothing to keep it for
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $customer_uuid The uuid of the customer
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function describeCustomer(Request $request, string $restaurant_uuid, string $customer_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'description' => 'nullable|string|max:2000',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $customer = $this->findInRestaurant(Customer::class, $restaurant, $customer_uuid);
+        if ($customer === null) {
+            return $this->notFound('Customer');
+        }
+
+        if ($customer->guest_uuid !== null) {
+            return $this->respond(Response::HTTP_UNPROCESSABLE_ENTITY, 'Temporary customers can not be described');
+        }
+
+        $customer->description = $request->get('description');
+        $customer->save();
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Description saved', $restaurant);
+    }
+
     /** @var array The rules for the hidden name, whether it is revealed, how the customer tips, and how fast they eat */
     private const array CUSTOMER_RULES = [
         'hidden_name'     => 'nullable|string|max:64',

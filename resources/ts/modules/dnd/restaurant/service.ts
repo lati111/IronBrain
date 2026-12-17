@@ -115,6 +115,8 @@ let serviceUrl = '';
 let floor: Floor = {rooms: [], tables: [], customers: []};
 /** The floor last taken from the service state, so showing that state again doesn't undo a change made since */
 let fetchedFloor: Floor | null = null;
+/** The uuid of the customer whose description is being written */
+let describing: string | null = null;
 
 /** The customers waiting at the entrance, in order of arrival */
 function getEntrance(): Customer[] {
@@ -221,6 +223,16 @@ function renderSidebar(): void {
             toggle.title = customer.revealed ? `Show players ${describeHiddenName(customer)} again` : `Show players ${customer.name}`;
             toggle.addEventListener('click', () => setRevealed(customer.uuid, !customer.revealed));
             getAddButton(row).before(toggle);
+        }
+
+        // Players keep their own notes on the customers of the restaurant, which random guests don't stay around for
+        if (isPlayer() && !customer.temporary) {
+            const describe = document.createElement('button');
+            describe.className = 'interactive px-2 text-xs';
+            describe.textContent = 'Describe';
+            describe.dataset.dusk = 'customer-describe';
+            describe.addEventListener('click', () => openDescriptionModal(customer));
+            getAddButton(row).before(describe);
         }
 
         // Only customers that aren't on the floor yet can be brought to the entrance
@@ -910,6 +922,33 @@ async function setRevealed(uuid: string, revealed: boolean): Promise<void> {
     }
 }
 
+/** Opens the modal where a player writes the description of a customer */
+function openDescriptionModal(customer: Customer): void {
+    describing = customer.uuid;
+    document.getElementById('customer-description-title')!.textContent = `Describe ${customer.name}`;
+    (document.getElementById('customer-description') as HTMLTextAreaElement).value = customer.description ?? '';
+    openModal('customer-description-modal');
+}
+
+/** Saves the description of the customer the modal was opened for */
+async function saveDescription(): Promise<void> {
+    if (describing === null) return;
+
+    const formData = new FormData();
+    formData.append('description', (document.getElementById('customer-description') as HTMLTextAreaElement).value);
+
+    try {
+        const response = await postOnce(`${apiUrl}/customer/${describing}/describe`, formData);
+        if (response?.ok) {
+            response.announce();
+            closeModal('customer-description-modal');
+            setFloor(response.data.floor);
+        }
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
 //| Helpers
 
 /** What players know a customer as until their name is revealed */
@@ -995,3 +1034,4 @@ function describeLocation(customer: Customer): string {
 (<any>window).confirmLeaving           = confirmLeaving;
 (<any>window).stayLeaving              = stayLeaving;
 (<any>window).confirmVisit             = confirmVisit;
+(<any>window).saveDescription          = saveDescription;

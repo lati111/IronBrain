@@ -256,6 +256,9 @@ Route::prefix('/dnd/restaurant')
                 ->name('api.dnd.restaurant.floor.customer.create');
             Route::post('/customer/{customer_uuid}/edit', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'editCustomer'])
                 ->name('api.dnd.restaurant.floor.customer.edit');
+            Route::post('/customer/{customer_uuid}/describe', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'describeCustomer'])
+                ->name('api.dnd.restaurant.floor.customer.describe')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/customer/{customer_uuid}/seat', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'seatCustomer'])
                 ->name('api.dnd.restaurant.floor.customer.seat')
                 ->withoutMiddleware('dnd.restaurant.manager');

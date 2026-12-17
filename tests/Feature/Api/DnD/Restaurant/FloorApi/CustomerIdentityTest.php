@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\FloorApi;
 
 use App\Models\Auth\User;
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Guest;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Recipe;
@@ -104,6 +105,43 @@ class CustomerIdentityTest extends AbstractFeatureTester
         $this->assertArrayNotHasKey('hidden_name', $description);
         $this->assertArrayNotHasKey('tip_rate', $description);
         $this->assertArrayHasKey('tip_rate', $this->describe($this->getAdminUser()));
+    }
+
+    public function test_players_describe_customers_and_it_stays(): void
+    {
+        $response = $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->player)
+            ->postJson(route('api.dnd.restaurant.floor.customer.describe', ['restaurant_uuid' => $this->restaurant->uuid, 'customer_uuid' => $this->bilbo->uuid]),
+                ['description' => 'Fond of second breakfast'])->assertOk();
+
+        $this->assertEquals('Fond of second breakfast', $this->bilbo->fresh()->description);
+        $this->assertEquals('Fond of second breakfast', $this->describe($this->player)['description']);
+        $this->assertEquals('Description saved', $response->json('message'));
+    }
+
+    public function test_describing_a_customer_leaves_everything_else_alone(): void
+    {
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->player)
+            ->postJson(route('api.dnd.restaurant.floor.customer.describe', ['restaurant_uuid' => $this->restaurant->uuid, 'customer_uuid' => $this->bilbo->uuid]),
+                ['description' => 'Wears a hood', 'name' => 'Sauron', 'revealed' => true])->assertOk();
+
+        $bilbo = $this->bilbo->fresh();
+        $this->assertEquals(['Bilbo', false], [$bilbo->name, $bilbo->revealed]);
+    }
+
+    public function test_temporary_customers_cannot_be_described(): void
+    {
+        $guest = new Guest();
+        $guest->restaurant_uuid = $this->restaurant->uuid;
+        $guest->date = $this->restaurant->date;
+        $guest->save();
+        $this->bilbo->guest_uuid = $guest->uuid;
+        $this->bilbo->save();
+
+        $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->player)
+            ->postJson(route('api.dnd.restaurant.floor.customer.describe', ['restaurant_uuid' => $this->restaurant->uuid, 'customer_uuid' => $this->bilbo->uuid]),
+                ['description' => 'Gone soon'])->assertUnprocessable();
+
+        $this->assertNull($this->bilbo->fresh()->description);
     }
 
     public function test_new_customers_start_hidden(): void

@@ -50,6 +50,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         'api.dnd.restaurant.finances.transaction',
         // What their waiters do at the tables they wait
         'api.dnd.restaurant.floor.customer.seat',
+        'api.dnd.restaurant.floor.customer.describe',
         'api.dnd.restaurant.floor.guestgroup.seat',
         'api.dnd.restaurant.service.order.place',
         'api.dnd.restaurant.service.order.cancel',

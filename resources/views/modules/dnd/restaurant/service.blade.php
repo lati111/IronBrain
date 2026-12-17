@@ -424,6 +424,18 @@
         </x-slot:buttons>
     </x-modal>
 
+    {{--| Customer description modal, where players note down what they know of a customer |--}}
+    <x-modal id="customer-description-modal">
+        <h3 id="customer-description-title" class="title py-1">Describe</h3>
+        <form class="flex flex-col gap-3 w-full" onsubmit="event.preventDefault(); saveDescription()">
+            <textarea id="customer-description" class="underlined" rows="5" maxlength="2000" placeholder="Description..." dusk="customer-description"></textarea>
+        </form>
+        <x-slot:buttons>
+            <button class="cancel_interactive px-5 py-2.5" onclick="closeModal('customer-description-modal')">Cancel</button>
+            <button class="interactive px-5 py-2.5" dusk="customer-description-save" onclick="saveDescription()">Save</button>
+        </x-slot:buttons>
+    </x-modal>
+
     {{--| Take order modal. Recipes picked on the left each add a portion to the order on the right, for one customer |--}}
     <x-modal id="order-modal">
         <h3 id="order-modal-title" class="title py-1">Take order</h3>
