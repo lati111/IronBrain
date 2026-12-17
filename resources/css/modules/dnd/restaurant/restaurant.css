@@ -440,6 +440,12 @@
     border-color: rgb(245 158 11);
 }
 
+/* Seated customers a player picked to dismiss */
+.service-customer.picked {
+    border-color: rgb(220 38 38);
+    background-color: rgb(254 226 226);
+}
+
 .service-seat-number {
     position: absolute;
     left: 0.375rem;

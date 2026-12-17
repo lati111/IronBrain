@@ -92,6 +92,13 @@
             {{--| Floor |--}}
             <div class="service-floor flex-1 flex flex-col gap-2">
 
+                {{--| Shown while players have picked seated customers, who leave unsatisfied once dismissed |--}}
+                <div id="service-dismiss" class="hidden flex items-center justify-end gap-3 text-sm" dusk="service-dismiss">
+                    <span id="service-dismiss-count"></span>
+                    <button class="cancel_interactive px-3 py-1" dusk="dismiss-clear" onclick="clearDismissal()">Clear</button>
+                    <button class="interactive px-3 py-1" dusk="dismiss-confirm" onclick="dismissCustomers()">Dismiss</button>
+                </div>
+
                 {{--| Entrance |--}}
                 {{--| Hidden while nobody is waiting, which is always the case when the page loads |--}}
                 <section id="service-entrance" class="inventory-storage inventory-general empty">

@@ -264,6 +264,9 @@ Route::prefix('/dnd/restaurant')
                 ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/customer/{customer_uuid}/leave', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'sendOffGroup'])
                 ->name('api.dnd.restaurant.floor.customer.leave');
+            Route::post('/customer/dismiss', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'dismissCustomers'])
+                ->name('api.dnd.restaurant.floor.customer.dismiss')
+                ->withoutMiddleware('dnd.restaurant.manager');
             Route::post('/customer/{customer_uuid}/visit', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'editVisit'])
                 ->name('api.dnd.restaurant.floor.customer.visit');
             Route::post('/customer/{customer_uuid}/entrance', [\App\Http\Api\Modules\DnD\Restaurant\CustomerApi::class, 'moveToEntrance'])

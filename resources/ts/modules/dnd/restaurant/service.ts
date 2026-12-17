@@ -117,6 +117,8 @@ let floor: Floor = {rooms: [], tables: [], customers: []};
 let fetchedFloor: Floor | null = null;
 /** The uuid of the customer whose description is being written */
 let describing: string | null = null;
+/** The uuids of the seated customers a player picked to dismiss */
+const picked = new Set<string>();
 
 /** The customers waiting at the entrance, in order of arrival */
 function getEntrance(): Customer[] {
@@ -146,6 +148,7 @@ async function init(): Promise<void> {
             render();
         } else {
             renderFloor();
+            renderDismissal();
             if (activeTab !== 'customer') renderSidebar();
         }
         renderNotifications();
@@ -191,6 +194,7 @@ function render(): void {
     renderSidebar();
     renderEntrance();
     renderFloor();
+    renderDismissal();
 }
 
 function renderSidebar(): void {
@@ -625,6 +629,12 @@ function createCustomerChip(customer: Customer): HTMLElement {
         chip.classList.add('on-the-way');
     }
 
+    // Players pick seated customers to dismiss them
+    if (isPlayer() && customer.table_uuid !== null && seating === null) {
+        chip.classList.toggle('picked', picked.has(customer.uuid));
+        chip.addEventListener('click', () => togglePicked(customer.uuid));
+    }
+
     // Customers are seated by whoever runs the floor, and by players from the entrance at the tables they wait, where a
     // party is dragged as a whole. The attribute is removed rather than set to false, as false would also stop the party
     // box around the chip from being dragged by it
@@ -807,6 +817,47 @@ async function sendOffGroup(uuid: string, uuids: string[]): Promise<void> {
         const response = await postOnce(`${apiUrl}/customer/${uuid}/leave`, formData);
         if (!response?.ok) return;
 
+        setFloor(response.data.floor);
+        await refreshServiceState();
+    } catch {
+        // The error has already been shown to the user
+    }
+}
+
+/** Picks a seated customer to dismiss, or takes them off the pick again */
+function togglePicked(uuid: string): void {
+    if (!picked.delete(uuid)) picked.add(uuid);
+    renderFloor();
+    renderDismissal();
+}
+
+/** Shows how many customers are picked, once any are, and forgets the ones that were seated no more */
+function renderDismissal(): void {
+    for (const uuid of picked) {
+        if (!floor.customers.some((customer) => customer.uuid === uuid && customer.table_uuid !== null)) picked.delete(uuid);
+    }
+
+    document.getElementById('service-dismiss')!.classList.toggle('hidden', picked.size === 0);
+    document.getElementById('service-dismiss-count')!.textContent = `${pluralize(picked.size, 'customer', 'customers')} picked`;
+}
+
+/** Puts the picked customers back, so nobody is picked */
+function clearDismissal(): void {
+    picked.clear();
+    renderFloor();
+    renderDismissal();
+}
+
+/** Dismisses the picked customers, who leave unsatisfied */
+async function dismissCustomers(): Promise<void> {
+    const formData = new FormData();
+    for (const uuid of picked) formData.append('uuids[]', uuid);
+
+    try {
+        const response = await postOnce(`${apiUrl}/customer/dismiss`, formData);
+        if (!response?.ok) return;
+
+        picked.clear();
         setFloor(response.data.floor);
         await refreshServiceState();
     } catch {
@@ -1035,3 +1086,5 @@ function describeLocation(customer: Customer): string {
 (<any>window).stayLeaving              = stayLeaving;
 (<any>window).confirmVisit             = confirmVisit;
 (<any>window).saveDescription          = saveDescription;
+(<any>window).dismissCustomers         = dismissCustomers;
+(<any>window).clearDismissal           = clearDismissal;

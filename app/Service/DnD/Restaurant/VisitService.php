@@ -44,6 +44,7 @@ class VisitService
         private readonly FloorService $floorService,
         private readonly WorkQueueService $workQueueService,
         private readonly EventService $eventService,
+        private readonly SatisfactionService $satisfactionService,
     ) {
     }
 
@@ -522,6 +523,19 @@ class VisitService
                 $member->visit = null;
                 $member->save();
             }
+        }
+    }
+
+    /**
+     * Sends seated customers away at once, whatever their visit, which leaves them dissatisfied with what they were served
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer[] $customers The seated customers that leave
+     */
+    public function dismiss(Restaurant $restaurant, iterable $customers): void
+    {
+        foreach ($customers as $customer) {
+            $this->satisfactionService->rateDismissed($customer, $restaurant->getNow());
+            $this->leave($restaurant, $customer);
         }
     }
 

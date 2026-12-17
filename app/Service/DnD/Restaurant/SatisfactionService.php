@@ -44,6 +44,8 @@ class SatisfactionService
     private const int SERVED_IN_TIME = 1;
     /** @var float The share of the waiters' hospitality that counts towards the service */
     public const float HOSPITALITY_SHARE = 0.5;
+    /** @var int How much satisfaction a customer who is sent away loses on every portion they were served */
+    public const int DISMISSED_PENALTY = 5;
     /** @var float The share of the cleaning skill of whoever cleaned a table that counts as satisfaction */
     public const float CLEANING_SHARE = 0.5;
     /** @var float The share of the service lost for each table a waiter waits beside this one, within their capacity */
@@ -162,11 +164,28 @@ class SatisfactionService
     {
         $service = $this->getServiceQuality($order, $now);
         foreach ($order->Items as $item) {
-            if ($item->meal_satisfaction === null) {
+            // Portions of customers who were sent away are rated already
+            if ($item->meal_satisfaction === null || $item->satisfaction !== null) {
                 continue;
             }
 
             $item->satisfaction = $this->combine($item->meal_satisfaction, $service);
+            $item->save();
+        }
+    }
+
+    /**
+     * Rates the served portions of a customer who is sent away, with the service as it stands and the dismissal taken
+     * off, which can leave them below the lowest rating
+     * @param Customer $customer The customer
+     * @param Carbon $now The restaurant's current time
+     */
+    public function rateDismissed(Customer $customer, Carbon $now): void
+    {
+        $items = OrderItem::where('customer_uuid', $customer->uuid)->whereNull('satisfaction')->whereNotNull('meal_satisfaction')
+            ->whereHas('Order', fn ($orders) => $orders->whereIn('status', Order::ACTIVE_STATUSES))->with('Order')->get();
+        foreach ($items as $item) {
+            $item->satisfaction = round($this->combine($item->meal_satisfaction, $this->getServiceQuality($item->Order, $now)) - self::DISMISSED_PENALTY, 2);
             $item->save();
         }
     }

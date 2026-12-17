@@ -498,6 +498,37 @@ class CustomerApi extends AbstractFloorApi
     }
 
     /**
+     * Dismisses the picked seated customers, who leave unsatisfied with the portions they were served
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function dismissCustomers(Request $request, string $restaurant_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            'uuids'   => 'required|array|min:1',
+            'uuids.*' => 'string|max:255',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $customers = Customer::where('restaurant_uuid', $restaurant->uuid)->whereIn('uuid', $request->get('uuids'))->whereNotNull('table_uuid')->get();
+        if ($customers->count() !== count(array_unique($request->get('uuids')))) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, 'Only seated customers can be dismissed');
+        }
+
+        DB::transaction(fn () => $this->visitService->dismiss($restaurant, $customers));
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Customers dismissed', $restaurant);
+    }
+
+    /**
      * Changes when the group of a seated customer plans to leave, and whether they stay on for another meal
      * @param Request $request The request parameters as given by Laravel
      * @param string $restaurant_uuid The uuid of the restaurant
