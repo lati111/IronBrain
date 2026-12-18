@@ -19,8 +19,10 @@ use InvalidArgumentException;
 
 class FloorService
 {
-    public function __construct(private readonly GuestlistService $guestlistService)
-    {
+    public function __construct(
+        private readonly GuestlistService $guestlistService,
+        private readonly CustomerHistoryService $historyService,
+    ) {
     }
 
     /**
@@ -67,6 +69,8 @@ class FloorService
                 'revealed' => $customer->revealed,
                 'temporary' => $customer->guest_uuid !== null,
                 'description' => $customer->description,
+                // What they went through at the restaurant, or null for a temporary customer
+                'history' => $this->historyService->describe($customer),
                 'table_uuid' => $customer->table_uuid,
                 'seat' => $customer->seat,
                 'group' => $customer->table_group,

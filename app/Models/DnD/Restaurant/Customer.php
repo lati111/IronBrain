@@ -44,6 +44,11 @@ use Illuminate\Support\Facades\Auth;
  * @property string|null guest_uuid The uuid of the random guest the customer arrived from. Such a customer is temporary,
  *                              and is deleted along with the guest
  * @property string|null guest_group_uuid The uuid of the guestlist group the customer arrived with, when it was more than one
+ * @property integer visits How many times the customer left after a visit
+ * @property integer ratings How many of the customer's portions were rated
+ * @property float satisfaction_total What all of those ratings add up to
+ * @property float tips_total What the customer tipped over all their visits, in bits
+ * @property integer dismissals How many times the customer was dismissed
  */
 class Customer extends RestaurantDataModel
 {
@@ -74,6 +79,11 @@ class Customer extends RestaurantDataModel
         'auto_order' => 'array',
         'guest_order' => 'array',
         'visit' => 'array',
+        'visits' => 'integer',
+        'ratings' => 'integer',
+        'satisfaction_total' => 'float',
+        'tips_total' => 'float',
+        'dismissals' => 'integer',
     ];
 
     /** @var array<string, bool> Whether the names of a restaurant's customers are hidden from the one looking, by restaurant and user */

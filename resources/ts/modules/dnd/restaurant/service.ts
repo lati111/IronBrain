@@ -1,6 +1,6 @@
 import {getData} from "../../../main";
 import {openModal, init as initModals, closeModal} from "../../../components/modal";
-import {postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
+import {formatMoney, formatSatisfaction, postOnce, restoreSidebar, setField, setupDropTarget, setupMoneyInput, showWhileDragging, submitForm, toggleSidebar} from "./shared";
 import {confirmGrouping, Guest, initGrouping, openGroupingModal, SeatedGuest} from "./grouping";
 import {initKitchen} from "./kitchen";
 import {confirmLeaving, openLeavingModal, stayLeaving} from "./leaving";
@@ -45,6 +45,8 @@ interface Customer {
     /** What players see until the name is revealed, only sent to whoever runs the restaurant */
     hidden_name?: string | null;
     description: string | null;
+    /** What they went through at the restaurant, which is null for temporary customers */
+    history: CustomerHistory | null;
     /** Both null while the customer is not seated */
     table_uuid: string | null;
     seat: number | null;
@@ -61,6 +63,15 @@ interface Customer {
     visit?: Visit | null;
     /** Whether they leave within half an hour, which is all players get to know of their visit */
     leaving_soon?: boolean;
+}
+
+/** What a recurring customer went through at the restaurant */
+interface CustomerHistory {
+    visits: number;
+    /** The average of what their portions were rated, or null while none was */
+    satisfaction: number | null;
+    tips: number;
+    dismissals: number;
 }
 
 /** What a customer plans to do during their visit, with times as H:i */
@@ -848,8 +859,15 @@ function clearDismissal(): void {
     renderDismissal();
 }
 
+/** Asks whether to dismiss the picked customers, who leave unsatisfied */
+function openDismissal(): void {
+    document.getElementById('dismiss-modal-title')!.textContent = `Dismiss ${pluralize(picked.size, 'customer', 'customers')}`;
+    openModal('dismiss-modal');
+}
+
 /** Dismisses the picked customers, who leave unsatisfied */
 async function dismissCustomers(): Promise<void> {
+    closeModal('dismiss-modal');
     const formData = new FormData();
     for (const uuid of picked) formData.append('uuids[]', uuid);
 
@@ -1034,6 +1052,13 @@ function describeCustomerDetails(customer: Customer): TooltipContent {
     // Customers from the guestlist are temporary, so the rest were added by hand
     const rows: [string, string][] = !isPlayer() && !customer.temporary ? [['Type', 'Manual customer']] : [];
     if (plan !== null) rows.push(['Visit', plan]);
+    const history = customer.history;
+    if (history !== null && (history.visits > 0 || history.dismissals > 0)) {
+        rows.push(['Visits', String(history.visits)]);
+        if (history.satisfaction !== null) rows.push(['Average satisfaction', formatSatisfaction(history.satisfaction)]);
+        rows.push(['Tips', formatMoney(history.tips)]);
+        if (history.dismissals > 0) rows.push(['Dismissed', `${history.dismissals}x`]);
+    }
 
     return {
         title: customer.name,
@@ -1086,5 +1111,6 @@ function describeLocation(customer: Customer): string {
 (<any>window).stayLeaving              = stayLeaving;
 (<any>window).confirmVisit             = confirmVisit;
 (<any>window).saveDescription          = saveDescription;
+(<any>window).openDismissal              = openDismissal;
 (<any>window).dismissCustomers         = dismissCustomers;
 (<any>window).clearDismissal           = clearDismissal;

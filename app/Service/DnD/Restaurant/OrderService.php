@@ -39,6 +39,8 @@ class OrderService
         private readonly AutoOrderService $autoOrderService,
         private readonly ConsumptionService $consumptionService,
         private readonly EventService $eventService,
+        private readonly CustomerHistoryService $historyService,
+        private readonly ReputationService $reputationService,
     )
     {
     }
@@ -109,6 +111,7 @@ class OrderService
                         'quality_stages' => $item->quality_stages,
                         'meal_satisfaction' => $item->meal_satisfaction,
                         'satisfaction' => $this->satisfactionService->estimate($item, $service),
+                        'dismissed' => $item->dismissed,
                     ])->values()->all(),
                 ];
             })->values()->all();
@@ -180,6 +183,7 @@ class OrderService
                 'quality_stages' => $item->quality_stages,
                 'meal_satisfaction' => $item->meal_satisfaction,
                 'satisfaction' => $item->satisfaction,
+                'dismissed' => $item->dismissed,
             ])->values()->all(),
             'food' => round($order->total_price - $order->discount, 2),
             'tip' => $order->tip,
@@ -521,13 +525,17 @@ class OrderService
             if ($waiveUnserved) {
                 $this->waiveUnserved($restaurant, $order);
             }
-            $this->satisfactionService->rateOrder($order, $restaurant->getNow());
+            $rated = $this->satisfactionService->rateOrder($order, $restaurant->getNow());
+            $this->historyService->recordRatings($rated);
+            $this->reputationService->rate($restaurant, $rated);
 
             // Orders placed before they were paid on finishing are already in the shift total. The customers tip as
             // they pay, for the portions that satisfied them enough
             $tips = 0.0;
             if ($order->paid_at === null) {
-                $tips = $this->getCustomerTips($order);
+                $customerTips = $this->getTipsByCustomer($order);
+                $this->historyService->recordTips($customerTips);
+                $tips = ceil(array_sum($customerTips));
                 $order->tip = round($order->tip + $tips, 2);
                 $restaurant->shift_total = round($restaurant->shift_total + $order->getPayable(), 2);
                 $restaurant->save();
@@ -553,7 +561,17 @@ class OrderService
      */
     public function getCustomerTips(Order $order): float
     {
-        $tips = 0.0;
+        return ceil(array_sum($this->getTipsByCustomer($order)));
+    }
+
+    /**
+     * Works out what each customer of an order tips as they pay, before it is rounded up
+     * @param Order $order The order
+     * @return array<string, float> What each tips, in bits, by customer uuid
+     */
+    public function getTipsByCustomer(Order $order): array
+    {
+        $tips = [];
         foreach ($order->Items()->with('Customer')->get()->whereNotNull('customer_uuid')->groupBy('customer_uuid') as $items) {
             $customer = $items->first()->Customer;
             if ($customer === null) {
@@ -565,10 +583,10 @@ class OrderService
                 ->sum(fn (OrderItem $item) => $item->price * $customer->tip_rate / 100 * (floor($item->satisfaction) - $customer->tip_expectation + 1));
             // A customer with a budget never goes over it with their tip
             $cap = $customer->budget === null ? $customer->tip_cap : min($customer->tip_cap, max(0, $customer->budget - $items->sum('price')));
-            $tips += min($tip, $cap);
+            $tips[$customer->uuid] = min($tip, $cap);
         }
 
-        return ceil($tips);
+        return $tips;
     }
 
     /**

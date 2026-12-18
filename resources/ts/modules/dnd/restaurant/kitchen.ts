@@ -1,4 +1,4 @@
-import {describeSpeedBonus, formatMoney, setField, setupDropTarget} from "./shared";
+import {describeSpeedBonus, formatMoney, formatSatisfaction, setField, setupDropTarget} from "./shared";
 import {getDraggedMeal, MEAL_MIME, setupBoostTarget} from "./kitchen/drag";
 import {
     addAction, cloneTemplate, createNote, createProgressBar, createSpan, describeJobTimer, formatMinutes, makeReadOnly,
@@ -113,6 +113,7 @@ function renderClock(): void {
     const date = new Date(`${clock.date}T00:00:00`);
     document.getElementById('service-date')!.textContent = date.toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'});
     document.getElementById('service-shift-total')!.textContent = formatMoney(clock.shift_total);
+    document.getElementById('service-reputation')!.textContent = formatSatisfaction(clock.reputation);
     renderSkipMenu();
 }
 

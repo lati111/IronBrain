@@ -10,6 +10,8 @@ interface Clock {
     closing_time: string;
     /** What the orders placed during the current service are worth */
     shift_total: number;
+    /** How well the restaurant is thought of, from 1 to 5 */
+    reputation: number;
 }
 
 /** An ingredient, with how much is in the storage spaces and how much in the pile brought in during service */
@@ -268,6 +270,8 @@ export interface OrderItem {
     meal_satisfaction: number | null;
     /** How satisfied the customer is, from 1 up, with the service as it stands until the order is finished */
     satisfaction: number | null;
+    /** Whether the customer was dismissed by the players, which lowered the rating */
+    dismissed: boolean;
 }
 
 /** A part of a customer's auto-order that is left to the one taking the order */
@@ -373,6 +377,7 @@ export interface BillItem {
     quality_stages: QualityStages | null;
     meal_satisfaction: number | null;
     satisfaction: number | null;
+    dismissed: boolean;
 }
 
 /** The work areas employees can work in */

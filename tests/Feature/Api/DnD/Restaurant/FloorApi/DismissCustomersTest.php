@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\DnD\Restaurant\FloorApi;
 
 use App\Models\Auth\User;
 use App\Models\DnD\Restaurant\Customer;
+use App\Models\DnD\Restaurant\Event;
 use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
@@ -136,6 +137,20 @@ class DismissCustomersTest extends AbstractFeatureTester
         $this->dismiss([$this->bilbo], $this->getAdminUser())->assertOk();
 
         $this->assertNull($this->bilbo->fresh()->table_uuid);
+    }
+
+    public function test_dismissed_portions_are_marked_and_the_dismissal_is_logged(): void
+    {
+        $dismissed = $this->serve($this->bilbo);
+        $staying = $this->serve($this->frodo);
+
+        $this->dismiss([$this->bilbo])->assertOk();
+
+        $this->assertTrue($dismissed->fresh()->dismissed);
+        $this->assertFalse($staying->fresh()->dismissed);
+        $event = Event::where('restaurant_uuid', $this->restaurant->uuid)->where('subject_uuid', $this->bilbo->uuid)->first();
+        $this->assertEquals('{customer} was dismissed and left unhappy', $event->label);
+        $this->assertEquals(Event::SUBJECT_CUSTOMER, $event->subject_type);
     }
 
     public function test_someone_must_be_picked(): void

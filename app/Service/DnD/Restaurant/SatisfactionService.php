@@ -159,10 +159,12 @@ class SatisfactionService
      * finishes. Entries that were never served go without
      * @param Order $order The order
      * @param Carbon $now The restaurant's current time
+     * @return OrderItem[] The entries that were rated now
      */
-    public function rateOrder(Order $order, Carbon $now): void
+    public function rateOrder(Order $order, Carbon $now): array
     {
         $service = $this->getServiceQuality($order, $now);
+        $rated = [];
         foreach ($order->Items as $item) {
             // Portions of customers who were sent away are rated already
             if ($item->meal_satisfaction === null || $item->satisfaction !== null) {
@@ -171,7 +173,10 @@ class SatisfactionService
 
             $item->satisfaction = $this->combine($item->meal_satisfaction, $service);
             $item->save();
+            $rated[] = $item;
         }
+
+        return $rated;
     }
 
     /**
@@ -179,15 +184,19 @@ class SatisfactionService
      * off, which can leave them below the lowest rating
      * @param Customer $customer The customer
      * @param Carbon $now The restaurant's current time
+     * @return OrderItem[] The entries that were rated
      */
-    public function rateDismissed(Customer $customer, Carbon $now): void
+    public function rateDismissed(Customer $customer, Carbon $now): array
     {
         $items = OrderItem::where('customer_uuid', $customer->uuid)->whereNull('satisfaction')->whereNotNull('meal_satisfaction')
             ->whereHas('Order', fn ($orders) => $orders->whereIn('status', Order::ACTIVE_STATUSES))->with('Order')->get();
         foreach ($items as $item) {
             $item->satisfaction = round($this->combine($item->meal_satisfaction, $this->getServiceQuality($item->Order, $now)) - self::DISMISSED_PENALTY, 2);
+            $item->dismissed = true;
             $item->save();
         }
+
+        return $items->all();
     }
 
     /**

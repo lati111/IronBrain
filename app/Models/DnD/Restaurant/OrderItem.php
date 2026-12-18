@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property float|null meal_satisfaction How satisfied the customer was with the meal alone, rated once served
  * @property float|null quality The quality of the portion served, kept for the bill as its plate is gone once eaten
  * @property array|null quality_stages What each stage of the meal added to that quality, keyed by stage
+ * @property bool dismissed Whether the customer was sent away by the players before the order was done
  */
 class OrderItem extends DndRestaurantModel
 {
@@ -46,6 +47,7 @@ class OrderItem extends DndRestaurantModel
         'meal_satisfaction' => 'float',
         'quality' => 'float',
         'quality_stages' => 'array',
+        'dismissed' => 'boolean',
     ];
 
     /**

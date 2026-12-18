@@ -69,7 +69,8 @@ function renderOrderDetails(): void {
         }
 
         const eating = item.served && !item.consumed && item.eaten > 0 ? ` (${Math.round(item.eaten * 100)}% eaten)` : '';
-        const name = item.served ? `✓ ${item.name}${eating}` : item.on_the_way ? `${item.name} (on its way)` : item.name;
+        const dismissed = item.dismissed ? ' (dismissed)' : '';
+        const name = item.served ? `✓ ${item.name}${eating}${dismissed}` : item.on_the_way ? `${item.name} (on its way)` : item.name;
         const satisfaction = createSpan(item.meal_satisfaction !== null ? formatSatisfaction(item.meal_satisfaction) : '', 'order-satisfaction w-10 text-right');
         satisfaction.title = 'How much the meal was liked, without the service';
         row.title = describeQualityStages(item.quality_stages ?? {}).join('\n');
@@ -240,7 +241,8 @@ function createBillItem(item: BillItem): HTMLElement {
     const liked = item.meal_satisfaction !== null
         ? `Q${item.quality} · ${formatSatisfaction(item.satisfaction)}`
         : 'Not served';
-    const rating = createSpan(liked, 'order-satisfaction');
+    const rating = createSpan(item.dismissed ? `${liked} · dismissed` : liked, 'order-satisfaction');
+    if (item.dismissed) rating.classList.add('text-red-600');
     if (item.meal_satisfaction !== null) {
         rating.title = `Q${item.quality} is the quality it was served at, which makes the meal worth ${item.meal_satisfaction} satisfaction. `
             + 'The stars add the service to that';

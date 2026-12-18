@@ -25,6 +25,7 @@ use InvalidArgumentException;
  * @property float shift_total What the orders placed during the current service are worth
  * @property bool swift_plating Whether the serving area plates in swift mode, where the plating skill of employees makes
  *                           them plate faster instead of adding quality
+ * @property float reputation How well the restaurant is thought of, from 1 to 5, as moved by what customers rate it
  * @property integer state_version How many changes have been made to the restaurant, so refreshing pages can tell when
  *                                 nothing changed
  */
@@ -44,6 +45,7 @@ class Restaurant extends DndRestaurantModel
         'gold'   => 'integer',
         'shift_total' => 'float',
         'swift_plating' => 'boolean',
+        'reputation' => 'float',
         'state_version' => 'integer',
     ];
 

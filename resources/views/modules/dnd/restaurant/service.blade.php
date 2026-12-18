@@ -48,6 +48,7 @@
                 <small class="text-gray-500">
                     Open {{substr($restaurant->opening_time, 0, 5)}} &ndash; {{substr($restaurant->closing_time, 0, 5)}}
                     &middot; shift total <span id="service-shift-total" class="font-semibold">0b</span>
+                    &middot; reputation <span id="service-reputation" class="font-semibold" dusk="service-reputation"></span>
                 </small>
             </div>
         </div>
@@ -96,7 +97,7 @@
                 <div id="service-dismiss" class="hidden flex items-center justify-end gap-3 text-sm" dusk="service-dismiss">
                     <span id="service-dismiss-count"></span>
                     <button class="cancel_interactive px-3 py-1" dusk="dismiss-clear" onclick="clearDismissal()">Clear</button>
-                    <button class="interactive px-3 py-1" dusk="dismiss-confirm" onclick="dismissCustomers()">Dismiss</button>
+                    <button class="interactive px-3 py-1" dusk="dismiss-confirm" onclick="openDismissal()">Dismiss</button>
                 </div>
 
                 {{--| Entrance |--}}
@@ -404,6 +405,18 @@
         <x-slot:buttons>
             <button class="cancel_interactive px-5 py-2.5" dusk="leaving-cancel" onclick="stayLeaving()">Stay</button>
             <button class="interactive px-5 py-2.5" dusk="leaving-confirm" onclick="confirmLeaving()">Leave</button>
+        </x-slot:buttons>
+    </x-modal>
+
+    {{--| Dismiss modal, which says what dismissing the picked customers costs |--}}
+    <x-modal id="dismiss-modal">
+        <h3 id="dismiss-modal-title" class="title py-1">Dismiss customers</h3>
+        <p class="text-center text-sm text-gray-500">
+            They leave at once and rate what they were served {{\App\Service\DnD\Restaurant\SatisfactionService::DISMISSED_PENALTY}} satisfaction lower
+        </p>
+        <x-slot:buttons>
+            <button class="cancel_interactive px-5 py-2.5" dusk="dismiss-cancel" onclick="closeModal('dismiss-modal')">Cancel</button>
+            <button class="interactive px-5 py-2.5" dusk="dismiss-modal-confirm" onclick="dismissCustomers()">Dismiss</button>
         </x-slot:buttons>
     </x-modal>
 

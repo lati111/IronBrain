@@ -94,6 +94,7 @@ class ServiceStateService
                 'opening_time' => substr($restaurant->opening_time, 0, 5),
                 'closing_time' => substr($restaurant->closing_time, 0, 5),
                 'shift_total' => $restaurant->shift_total,
+                'reputation' => $restaurant->reputation,
             ],
             'ingredients' => $ingredients,
             // The boosts that can be activated, and those active now

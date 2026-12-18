@@ -45,6 +45,8 @@ class VisitService
         private readonly WorkQueueService $workQueueService,
         private readonly EventService $eventService,
         private readonly SatisfactionService $satisfactionService,
+        private readonly CustomerHistoryService $historyService,
+        private readonly ReputationService $reputationService,
     ) {
     }
 
@@ -534,7 +536,12 @@ class VisitService
     public function dismiss(Restaurant $restaurant, iterable $customers): void
     {
         foreach ($customers as $customer) {
-            $this->satisfactionService->rateDismissed($customer, $restaurant->getNow());
+            $rated = $this->satisfactionService->rateDismissed($customer, $restaurant->getNow());
+            $this->historyService->recordRatings($rated);
+            $this->historyService->recordDismissal($customer);
+            $this->reputationService->rate($restaurant, $rated);
+            $this->reputationService->dismiss($restaurant);
+            $this->eventService->log($restaurant, EventService::CUSTOMER_TAG . ' was dismissed and left unhappy', Event::SUBJECT_CUSTOMER, $customer->uuid);
             $this->leave($restaurant, $customer);
         }
     }
@@ -646,6 +653,7 @@ class VisitService
         $table = $customer->Table;
         $group = $customer->table_group;
         $customer->visit = null;
+        $this->historyService->recordVisit($customer);
         $this->floorService->unseatCustomer($customer, null);
 
         if ($table === null || Customer::where('table_uuid', $table->uuid)->where('table_group', $group)->exists()) return;
