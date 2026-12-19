@@ -53,6 +53,7 @@ class WorkService
         private readonly EquipmentService $equipmentService,
         private readonly PlatingService $platingService,
         private readonly MovingService $movingService,
+        private readonly SupplyOrderService $supplyOrderService,
     ) {
     }
 
@@ -541,8 +542,11 @@ class WorkService
         DB::transaction(function () use ($restaurant, $minutes) {
             $this->doWork($restaurant, $minutes);
 
+            $date = $restaurant->date->format('Y-m-d');
             $restaurant->setNow($restaurant->getNow()->addMinutes($minutes));
             $restaurant->save();
+            // Supply orders arrive when the clock passes midnight onto their day
+            if ($restaurant->date->format('Y-m-d') !== $date) $this->supplyOrderService->deliverDue($restaurant);
             $this->guestlistService->admitArrivals($restaurant);
         });
     }

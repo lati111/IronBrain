@@ -47,6 +47,7 @@ class PlayerRouteAccessTest extends AbstractFeatureTester
         // The finances, and adding transactions to them
         'api.dnd.restaurant.finances.get',
         'api.dnd.restaurant.finances.create',
+        'api.dnd.restaurant.finances.overview',
         'api.dnd.restaurant.finances.transaction',
         // What their waiters do at the tables they wait
         'api.dnd.restaurant.floor.customer.seat',

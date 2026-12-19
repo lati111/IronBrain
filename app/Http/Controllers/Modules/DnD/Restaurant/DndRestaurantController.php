@@ -72,8 +72,12 @@ class DndRestaurantController extends Controller
      */
     public function showFinances(string $restaurant_uuid): View
     {
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+
         return $this->view('modules.dnd.restaurant.finances', [
-            'restaurant' => $this->getRestaurant($restaurant_uuid),
+            'restaurant' => $restaurant,
+            // Players can look at the finances, while supply orders are for managers
+            'isPlayer' => $restaurant->isPlayer(Auth::user()),
         ]);
     }
 

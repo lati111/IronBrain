@@ -13,6 +13,7 @@ use App\Service\DnD\Restaurant\OrderService;
 use App\Service\DnD\Restaurant\PresenceService;
 use App\Service\DnD\Restaurant\ServiceStateService;
 use App\Service\DnD\Restaurant\ShiftService;
+use App\Service\DnD\Restaurant\SupplyOrderService;
 use App\Service\DnD\Restaurant\VisitService;
 use Closure;
 use Illuminate\Http\JsonResponse;
@@ -39,6 +40,7 @@ class ServiceApi extends AbstractServiceApi
         private readonly InventoryService $inventoryService,
         private readonly GuestlistService $guestlistService,
         private readonly FloorService $floorService,
+        private readonly SupplyOrderService $supplyOrderService,
     )
     {
         parent::__construct($serviceStateService);
@@ -277,6 +279,7 @@ class ServiceApi extends AbstractServiceApi
         if ($request->boolean('advance_day')) {
             $this->guestlistService->clearGuestlist($restaurant->fresh());
             $expired = $this->inventoryService->advanceDay($restaurant->fresh());
+            $this->supplyOrderService->deliverDue($restaurant->fresh());
         }
 
         return $this->respond(Response::HTTP_OK, 'Service ended', $summary + [

@@ -6,6 +6,7 @@ use App\Models\DnD\Restaurant\Order;
 use App\Models\DnD\Restaurant\OrderItem;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\Transaction;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -18,6 +19,13 @@ class FinanceService
     public function __construct(private readonly SatisfactionService $satisfactionService)
     {
     }
+
+    /** @var array What each type of transaction is grouped under in the overview */
+    private const array OVERVIEW_GROUPS = [
+        Transaction::TYPE_SERVICE => 'Restaurant income',
+        Transaction::TYPE_SUPPLY => 'Supply orders',
+        Transaction::TYPE_MANUAL => 'Manual transactions',
+    ];
 
     /** @var string What portions ordered for the table as a whole, or for customers that no longer exist, count under */
     private const string UNASSIGNED = 'Unassigned';
@@ -35,6 +43,48 @@ class FinanceService
             ->get()
             ->map(fn (Transaction $transaction) => $this->describeTransaction($transaction))
             ->values()->all();
+    }
+
+    /**
+     * Gathers the transactions between two dates into groups: the restaurant's income from its services, its supply
+     * orders and what was added by hand. Groups without transactions are left out
+     * @param Restaurant $restaurant The restaurant
+     * @param Carbon $from The first date, counting all of it
+     * @param Carbon $to The last date, counting all of it
+     * @return array The groups, each with its income, expenses, net and transactions, and the totals over all of them
+     */
+    public function getOverview(Restaurant $restaurant, Carbon $from, Carbon $to): array
+    {
+        $transactions = Transaction::where('restaurant_uuid', $restaurant->uuid)
+            ->whereBetween('occurred_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->orderBy('occurred_at')
+            ->orderBy('created_at')
+            ->get();
+
+        $groups = [];
+        foreach (self::OVERVIEW_GROUPS as $type => $title) {
+            $grouped = $transactions->where('type', $type);
+            if ($grouped->isEmpty()) continue;
+
+            $groups[] = [
+                'type' => $type,
+                'title' => $title,
+                'count' => $grouped->count(),
+                'income' => round($grouped->where('amount', '>', 0)->sum('amount'), 2),
+                'expenses' => round(-$grouped->where('amount', '<', 0)->sum('amount'), 2),
+                'net' => round($grouped->sum('amount'), 2),
+                'transactions' => $grouped->map(fn (Transaction $transaction) => $this->describeTransaction($transaction))->values()->all(),
+            ];
+        }
+
+        return [
+            'from' => $from->format('Y-m-d'),
+            'to' => $to->format('Y-m-d'),
+            'groups' => $groups,
+            'income' => round(array_sum(array_column($groups, 'income')), 2),
+            'expenses' => round(array_sum(array_column($groups, 'expenses')), 2),
+            'net' => round(array_sum(array_column($groups, 'net')), 2),
+        ];
     }
 
     /**

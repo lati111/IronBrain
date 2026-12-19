@@ -6,6 +6,7 @@ use App\Http\Api\AbstractApi;
 use App\Http\Api\Modules\DnD\Restaurant\Traits\ResolvesRestaurant;
 use App\Models\DnD\Restaurant\Transaction;
 use App\Service\DnD\Restaurant\FinanceService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -35,6 +36,32 @@ class FinanceApi extends AbstractApi
         return $this->respond(Response::HTTP_OK, 'Transactions retrieved', [
             'transactions' => $this->financeService->getTransactions($restaurant),
         ]);
+    }
+
+    /**
+     * Gathers the transactions between two dates into groups
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @return JsonResponse The groups with their totals in JSON format
+     */
+    public function getOverview(Request $request, string $restaurant_uuid): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'from' => 'required|date_format:Y-m-d',
+            'to'   => 'required|date_format:Y-m-d|after_or_equal:from',
+        ]);
+
+        if ($validator->fails()) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, ErrorEnum::VALIDATION_FAIL, $validator->errors());
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->respond(Response::HTTP_NOT_FOUND, 'Restaurant not found');
+        }
+
+        return $this->respond(Response::HTTP_OK, 'Overview retrieved', $this->financeService->getOverview(
+            $restaurant, Carbon::parse($request->get('from')), Carbon::parse($request->get('to'))));
     }
 
     /**

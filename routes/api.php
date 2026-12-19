@@ -322,6 +322,15 @@ Route::prefix('/dnd/restaurant')
             Route::post('/create', [\App\Http\Api\Modules\DnD\Restaurant\FinanceApi::class, 'createTransaction'])
                 ->name('api.dnd.restaurant.finances.create')
                 ->withoutMiddleware('dnd.restaurant.manager');
+            Route::get('/overview', [\App\Http\Api\Modules\DnD\Restaurant\FinanceApi::class, 'getOverview'])
+                ->name('api.dnd.restaurant.finances.overview')
+                ->withoutMiddleware('dnd.restaurant.manager');
+            Route::get('/supply', [\App\Http\Api\Modules\DnD\Restaurant\SupplyOrderApi::class, 'getOrders'])
+                ->name('api.dnd.restaurant.finances.supply.get');
+            Route::post('/supply/create', [\App\Http\Api\Modules\DnD\Restaurant\SupplyOrderApi::class, 'createOrder'])
+                ->name('api.dnd.restaurant.finances.supply.create');
+            Route::post('/supply/{order_uuid}/delete', [\App\Http\Api\Modules\DnD\Restaurant\SupplyOrderApi::class, 'deleteOrder'])
+                ->name('api.dnd.restaurant.finances.supply.delete');
             Route::get('/{transaction_uuid}', [\App\Http\Api\Modules\DnD\Restaurant\FinanceApi::class, 'getTransaction'])
                 ->name('api.dnd.restaurant.finances.transaction')
                 ->withoutMiddleware('dnd.restaurant.manager');

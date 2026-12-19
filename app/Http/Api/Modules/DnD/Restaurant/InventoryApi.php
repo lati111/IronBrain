@@ -7,6 +7,8 @@ use App\Models\DnD\Restaurant\Ingredient;
 use App\Models\DnD\Restaurant\Restaurant;
 use App\Models\DnD\Restaurant\Storage;
 use App\Service\DnD\Restaurant\InventoryService;
+use App\Service\DnD\Restaurant\InventoryStateService;
+use App\Service\DnD\Restaurant\SupplyOrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,6 +27,15 @@ class InventoryApi extends AbstractInventoryApi
 
     /** @var string The folder storage background images are saved in */
     private const string STORAGE_IMAGE_PATH = 'modules/dnd/restaurant/storage';
+
+    public function __construct(
+        InventoryService $inventoryService,
+        InventoryStateService $inventoryStateService,
+        private readonly SupplyOrderService $supplyOrderService,
+    )
+    {
+        parent::__construct($inventoryService, $inventoryStateService);
+    }
 
     /**
      * Gets the full inventory state of a restaurant
@@ -117,6 +128,7 @@ class InventoryApi extends AbstractInventoryApi
         }
 
         $expired = $this->inventoryService->advanceDay($restaurant);
+        $this->supplyOrderService->deliverDue($restaurant);
 
         return $this->respondWithInventory(Response::HTTP_OK, 'A day has passed', $restaurant, ['expired' => $expired]);
     }

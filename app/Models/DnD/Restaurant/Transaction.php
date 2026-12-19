@@ -22,6 +22,8 @@ class Transaction extends RestaurantDataModel
     public const string TYPE_SERVICE = 'service';
     /** @var string Added to the log by hand, for money going in or out outside of service */
     public const string TYPE_MANUAL = 'manual';
+    /** @var string Paid for a supply order when it was delivered */
+    public const string TYPE_SUPPLY = 'supply';
 
     /** @inheritdoc */
     public const string TABLE_NAME = 'dnd__restaurant_transaction';
