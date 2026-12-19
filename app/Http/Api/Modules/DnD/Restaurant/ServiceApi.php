@@ -77,7 +77,7 @@ class ServiceApi extends AbstractServiceApi
      * work areas get work done while it moves forward
      * @param Request $request The request parameters as given by Laravel
      * @param string $restaurant_uuid The uuid of the restaurant
-     * @return JsonResponse The updated service state in JSON format
+     * @return JsonResponse The updated service state, with the floor, in JSON format
      */
     public function setTime(Request $request, string $restaurant_uuid): JsonResponse
     {
@@ -101,7 +101,8 @@ class ServiceApi extends AbstractServiceApi
             $this->visitService->setTime($restaurant, $request->get('time'));
         }
 
-        return $this->respond(Response::HTTP_OK, 'Time updated', $this->getState($restaurant));
+        // The floor comes along, as moving the clock cleans tables and brings in customers
+        return $this->respond(Response::HTTP_OK, 'Time updated', $this->getState($restaurant) + ['floor' => $this->floorService->getFloor($restaurant)]);
     }
 
     //| Ingredients
