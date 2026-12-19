@@ -19,6 +19,7 @@ import {LogEvent, Order, ServiceState} from "./kitchen/types";
 import {openOrderModal, SeatedCustomer} from "./orders";
 import {describePhase} from "./phases";
 import "./shift";
+import {confirmVisit, openVisitModal} from "./visit";
 
 interface Room {
     uuid: string;
@@ -455,6 +456,13 @@ function openTableMenu(table: Table, anchor: HTMLElement): void {
             }
         }
 
+        // Whoever runs the service changes when a group leaves and whether they stay on, at any time
+        for (const group of isPlayer() ? [] : groups) {
+            const members = floor.customers.filter((customer) => customer.table_uuid === table.uuid && (customer.group ?? 1) === group);
+            addMenuSeparator(options);
+            option(`Change visit${groups.length > 1 ? ` (group ${group})` : ''}`, () => editVisit(members));
+        }
+
         addMenuSeparator(options);
         for (const order of [...orders].sort((a, b) => a.group - b.group)) {
             const suffix = groups.length > 1 ? ` (group ${order.group})` : '';
@@ -794,6 +802,31 @@ async function sendOffGroup(uuid: string, uuids: string[]): Promise<void> {
     }
 }
 
+/**
+ * Asks when a group leaves and whether they stay on, and saves it for the whole group. Customers made by hand have no
+ * visit to begin with, and can only be given a time to leave
+ */
+function editVisit(group: Customer[]): void {
+    const customer = group.find((member) => member.visit) ?? group[0];
+    const table = floor.tables.find((candidate) => candidate.uuid === customer.table_uuid);
+    openVisitModal(table?.name ?? 'the table', customer.visit?.ends_at ?? '', customer.visit !== null && customer.visit !== undefined, async (endsAt, extend) => {
+        const formData = new FormData();
+        formData.append('ends_at', endsAt);
+        formData.append('extends', extend);
+
+        try {
+            const response = await postOnce(`${apiUrl}/customer/${customer.uuid}/visit`, formData);
+            if (!response?.ok) return;
+
+            response.announce();
+            setFloor(response.data.floor);
+            await refreshServiceState();
+        } catch {
+            // The error has already been shown to the user
+        }
+    });
+}
+
 /** The most minutes the clock is moved forward by itself while customers are being seated */
 const MAX_SEATING_MINUTES = 30;
 
@@ -961,3 +994,4 @@ function describeLocation(customer: Customer): string {
 (<any>window).confirmGrouping          = confirmGrouping;
 (<any>window).confirmLeaving           = confirmLeaving;
 (<any>window).stayLeaving              = stayLeaving;
+(<any>window).confirmVisit             = confirmVisit;

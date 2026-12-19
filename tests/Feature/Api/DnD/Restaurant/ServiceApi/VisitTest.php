@@ -171,6 +171,61 @@ class VisitTest extends AbstractFeatureTester
         $this->assertEquals(Order::STATUS_FINISHED, $order->fresh()->status);
     }
 
+    /** Has the owner change the visit of the group of Bilbo */
+    private function editVisit(array $data): TestResponse
+    {
+        return $this->withHeaders(['Accept' => 'application/json'])->actingAs($this->getAdminUser())
+            ->postJson(route('api.dnd.restaurant.floor.customer.visit', ['restaurant_uuid' => $this->restaurant->uuid, 'customer_uuid' => $this->bilbo->uuid]), $data);
+    }
+
+    public function test_the_owner_changes_when_a_group_leaves(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 0]);
+
+        $this->editVisit(['ends_at' => '12:30'])->assertOk();
+
+        $visit = $this->bilbo->fresh()->visit;
+        $this->assertEquals('12:30', substr($visit['ends_at'], 11, 5));
+        $this->assertEquals('12:30', substr($visit['hard_end'], 11, 5));
+    }
+
+    public function test_the_owner_has_a_group_leave_without_staying_on(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 120, [OrderMeal::EXTENDED => 100]);
+
+        $this->editVisit(['extends' => false])->assertOk();
+        $this->advance(30);
+
+        $this->assertEquals(VisitStage::FINAL, $this->bilbo->fresh()->visit['stage']);
+    }
+
+    public function test_the_owner_has_a_group_stay_on(): void
+    {
+        $this->startAt('09:00');
+        $this->visit('09:00', 60, 180, [OrderMeal::EXTENDED => 0]);
+
+        $this->editVisit(['extends' => true])->assertOk();
+        $this->advance(30);
+
+        $this->assertEquals(VisitStage::ORDERING, $this->bilbo->fresh()->visit['stage']);
+    }
+
+    public function test_the_owner_gives_a_customer_without_a_visit_a_time_to_leave(): void
+    {
+        $this->startAt('09:00');
+
+        $this->editVisit(['ends_at' => '10:00', 'extends' => true])->assertOk();
+
+        $visit = $this->bilbo->fresh()->visit;
+        $this->assertEquals('10:00', substr($visit['ends_at'], 11, 5));
+        $this->assertEquals(VisitStage::FINAL, $visit['stage']);
+
+        $this->advance(61);
+        $this->assertContains($this->bilbo->fresh()->visit['stage'], [VisitStage::BILL, VisitStage::LEAVING]);
+    }
+
     public function test_customers_ready_to_leave_stay_when_the_owner_does_not_pick_them(): void
     {
         $this->startAt('09:00');

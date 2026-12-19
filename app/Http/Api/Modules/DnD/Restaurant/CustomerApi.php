@@ -461,6 +461,42 @@ class CustomerApi extends AbstractFloorApi
     }
 
     /**
+     * Changes when the group of a seated customer plans to leave, and whether they stay on for another meal
+     * @param Request $request The request parameters as given by Laravel
+     * @param string $restaurant_uuid The uuid of the restaurant
+     * @param string $customer_uuid The uuid of a customer of the group
+     * @return JsonResponse The updated floor state in JSON format
+     */
+    public function editVisit(Request $request, string $restaurant_uuid, string $customer_uuid): JsonResponse
+    {
+        $invalid = $this->validateRequest($request, [
+            // Leaving either out keeps it as it is
+            'ends_at' => 'nullable|date_format:H:i',
+            'extends' => 'nullable|boolean',
+        ]);
+        if ($invalid !== null) {
+            return $invalid;
+        }
+
+        $restaurant = $this->getRestaurant($restaurant_uuid);
+        if ($restaurant === null) {
+            return $this->notFound('Restaurant');
+        }
+
+        $customer = $this->findInRestaurant(Customer::class, $restaurant, $customer_uuid);
+        if ($customer === null) {
+            return $this->notFound('Customer');
+        }
+        if ($customer->table_uuid === null) {
+            return $this->respond(Response::HTTP_BAD_REQUEST, 'Customer is not seated');
+        }
+
+        $this->visitService->editVisit($restaurant, $customer, $request->get('ends_at'), $request->filled('extends') ? $request->boolean('extends') : null);
+
+        return $this->respondWithFloor(Response::HTTP_OK, 'Visit updated', $restaurant);
+    }
+
+    /**
      * Deletes a customer
      * @param string $restaurant_uuid The uuid of the restaurant
      * @param string $customer_uuid The uuid of the customer

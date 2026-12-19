@@ -526,6 +526,89 @@ class VisitService
     }
 
     /**
+     * Changes when the customers of a seated customer's group plan to leave and whether they stay on for another meal.
+     * Those already asking for the bill or ready to leave are left alone
+     * @param Restaurant $restaurant The restaurant
+     * @param Customer $customer A seated customer of the group
+     * @param string|null $endsAt The time they leave as H:i, or null to keep it
+     * @param bool|null $extends Whether they stay on, or null to leave it up to them
+     */
+    public function editVisit(Restaurant $restaurant, Customer $customer, ?string $endsAt, ?bool $extends): void
+    {
+        $leaveAt = $endsAt === null ? null : Carbon::parse($restaurant->getNow()->format('Y-m-d') . ' ' . $endsAt);
+        $members = Customer::where('table_uuid', $customer->table_uuid)->where('table_group', $customer->table_group)->get();
+        foreach ($members as $member) {
+            $visit = $member->visit ?? ($leaveAt === null ? null : $this->startManualVisit($restaurant, $leaveAt));
+            if ($visit === null) continue;
+
+            if ($leaveAt !== null) {
+                $visit['ends_at'] = $this->format($leaveAt);
+                // The owner decides how long they stay, whatever their longest stay was
+                $visit['hard_end'] = $this->format($leaveAt->max($this->time($visit['hard_end'])));
+            }
+            // A visit made for a customer without one has no meals to stay on for, and one that asked for the bill is over
+            $over = in_array($visit['stage'], [VisitStage::BILL, VisitStage::LEAVING], true);
+            if ($extends !== null && $visit['meals'] !== [] && !$over) {
+                $visit = $extends ? $this->allowExtension($visit) : $this->declineExtension($visit);
+            }
+
+            $member->visit = $visit;
+            $member->save();
+        }
+    }
+
+    /**
+     * Starts the visit of a customer made by hand, who stays until the time they were given and has nothing more to order
+     * @param Restaurant $restaurant The restaurant
+     * @param Carbon $leaveAt When they leave
+     * @return array The visit
+     */
+    private function startManualVisit(Restaurant $restaurant, Carbon $leaveAt): array
+    {
+        return [
+            'stage' => VisitStage::FINAL,
+            'since' => $this->format($restaurant->getNow()),
+            'at' => null,
+            'meal' => OrderMeal::MAIN,
+            'rolled' => [],
+            'extension' => [0, 0],
+            'ends_at' => $this->format($leaveAt),
+            'hard_end' => $this->format($leaveAt),
+            'meals' => [],
+        ];
+    }
+
+    /**
+     * Has a customer look into staying on again, which they are sure to do
+     * @param array $visit The visit of the customer
+     * @return array The visit
+     */
+    private function allowExtension(array $visit): array
+    {
+        $visit['rolled'] = array_values(array_diff($visit['rolled'], [OrderMeal::LUNCH, OrderMeal::EXTENDED]));
+        foreach ([OrderMeal::LUNCH, OrderMeal::EXTENDED] as $meal) {
+            $visit['meals'][$meal]['chance'] = 100;
+        }
+        if ($visit['stage'] === VisitStage::FINAL) {
+            $visit['stage'] = VisitStage::EATING;
+        }
+
+        return $visit;
+    }
+
+    /**
+     * Has a customer stay until their stay is over, without looking into staying on
+     * @param array $visit The visit of the customer
+     * @return array The visit
+     */
+    private function declineExtension(array $visit): array
+    {
+        $visit['rolled'] = array_values(array_unique([...$visit['rolled'], OrderMeal::LUNCH, OrderMeal::EXTENDED]));
+
+        return $visit['stage'] === VisitStage::ORDERING ? $this->finish($visit) : $visit;
+    }
+
+    /**
      * Has a customer get ready to leave, waiting at their table for the owner to send them off
      * @param Customer $customer The customer
      */
