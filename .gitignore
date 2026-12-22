@@ -4,6 +4,7 @@
 /vendor
 .env
 .env.backup
+.env.command
 .env.production
 .env.testing
 .phpunit.result.cache
